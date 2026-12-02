@@ -25,10 +25,14 @@
 
 namespace funshi {
 
+// Cada proyecto tiene su propio historial de diagnósticos
+// (Proyects/<P>/Memory/Diagnosticos/diagnosticos.jsonl); sin args.project se
+// usa el global de la raíz de datos del motor.
+
 // diagnostics.list: lee los últimos eventos del historial de diagnósticos.
 ResultadoComando diagnosticoListar(const nlohmann::json& argumentos);
 
-// diagnostics.clear: borra el archivo de diagnósticos.
+// diagnostics.clear: borra el archivo de diagnósticos (del proyecto o el global).
 ResultadoComando diagnosticoLimpiar(const nlohmann::json& argumentos);
 
 }  // namespace funshi

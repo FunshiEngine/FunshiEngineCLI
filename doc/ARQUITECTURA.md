@@ -333,7 +333,10 @@ documentación de los comandos que nombran.
 
 - **Errores de uso vs operacionales** (`Nucleo/Registro.h`): los de uso solo se
   devuelven al cliente; los operacionales además se registran en el historial
-  de diagnósticos que consulta el editor. Códigos de salida en `codigosSalida`.
+  de diagnósticos que consulta el editor. Un evento de un proyecto
+  (`registrarEvento(mensaje, proyecto)`) va al historial de ese proyecto
+  (`RegistroDiagnosticos::archivoDeProyecto`), no al global. Códigos de salida
+  en `codigosSalida`.
 - **Sin conexión, nunca un crash**: HF usa la caché vencida; el instalador
   se queda con el binario ya instalado; la descarga se reanuda desde `.part`.
 - **Archivos dañados**: `inspeccionarArchivoModelo()` detecta GGUF truncados

@@ -63,7 +63,7 @@ La pantalla tiene **seis pestañas** en el panel lateral (navegables con `←`/`
 1. **Proyectos** — lista y selección de proyecto activo
 2. **Escena** — objetos, jerarquía, componentes
 3. **Scripts** — listado y compilación
-4. **Diagnósticos** — registro de eventos
+4. **Diagnósticos** — registro de eventos del proyecto activo
 5. **Chat Silvy** — agente conversacional unificado
 6. **Modelos HF** — explorador nativo de Hugging Face
 
@@ -739,8 +739,8 @@ agregar funcionalidad; los campos nuevos se agregan al final.
 | `trash.empty` | `args.project` (string, requerido), `args.id` (int, opcional) | Borra para siempre una entrada o toda la papelera. |
 | `script.list` | `args.project` (string, requerido) | Lista los scripts del proyecto (`.cpp` y `.java` en `src<proyecto>/Scripts/`). |
 | `script.compile` | `args.project` (string, requerido) | Compila **todos** los scripts (C++ y Java) del proyecto vía `ScriptRuntime`. |
-| `diagnostics.list` | `args.limit` (opcional, máx 1000, default 100) | Devuelve los últimos eventos del registro de diagnósticos. |
-| `diagnostics.clear` | ninguno | Borra el archivo de diagnósticos. |
+| `diagnostics.list` | `args.project` (opcional), `args.limit` (opcional, máx 1000, default 100) | Devuelve los últimos eventos del registro de diagnósticos del proyecto (sin `project`, el global). |
+| `diagnostics.clear` | `args.project` (opcional) | Borra el archivo de diagnósticos del proyecto (sin `project`, el global). |
 | `cli.config.get` | ninguno | Devuelve rutas/configuración efectiva; incluye bloque `llm` con secretos enmascarados. |
 | `cli.config.set` | `args.*` (rutas/contexto y/o `provider`, `remoteBaseUrl`, `modelName`, `modelRef`, `apiKey`, `googleApiKey`, `nvidiaApiKey`, `thinking`, `power`) | Persiste configuración y la aplica al entorno. |
 | `cli.models.list` | `provider`/`remoteBaseUrl`/keys opcionales | Lista modelos consultando el endpoint OpenAI-compatible configurado. |
@@ -992,16 +992,30 @@ Respuesta:
 
 ## Consultar diagnósticos
 
-`diagnostics.list` devuelve los eventos del registro de diagnósticos compartido
-con el editor. Admite un único filtro:
+Cada proyecto tiene su propio registro de diagnósticos, compartido con el
+editor: `Proyects/<Proyecto>/Memory/Diagnosticos/diagnosticos.jsonl`. Lo que no
+pertenece a un proyecto va al registro global de la raíz de datos del motor
+(`logs/FunshiEngineGL_diagnosticos.jsonl`).
 
+`diagnostics.list` devuelve los eventos de uno de esos registros:
+
+- `args.project` (opcional): proyecto cuyo registro se lee. Sin él se lee el
+  global. Un proyecto inexistente responde `invalid_project`.
 - `args.limit` (opcional): cantidad máxima de eventos a devolver, con techo en
   1000. Default 100.
 
 Cada evento incluye `timestamp`, `level`, `module`, `message`, `project`,
-`exception` y `stack`.
+`exception` y `stack`; el resultado lleva además `project` (vacío si es el
+global). En la TUI, la sección Diagnósticos muestra el registro del proyecto
+activo y lo nombra en su título; la caja de comandos y Silvy completan
+`project` con el proyecto activo.
 
-`diagnostics.clear` borra el archivo de diagnósticos.
+`diagnostics.clear` borra el registro del proyecto indicado (o el global sin
+`project`); los demás registros no se tocan.
+
+```json
+{"command": "diagnostics.list", "args": {"project": "MiProyecto", "limit": 20}}
+```
 
 ## Validar extensiones de archivo (assets)
 

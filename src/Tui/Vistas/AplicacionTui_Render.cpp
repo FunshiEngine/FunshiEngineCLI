@@ -142,9 +142,12 @@ ftxui::Element AplicacionTui::panelCentral() {
         estado.desplazamiento = 0;
     }
 
+    // Los diagnósticos son los del proyecto activo: el título lo nombra.
+    std::string titulo = nombreSeccion(seccion);
+    if (seccion == SeccionTui::Diagnosticos && !proyectoActivo_.empty()) titulo += " · " + proyectoActivo_;
     std::vector<ftxui::Element> filas;
     filas.push_back(ftxui::hbox({
-                       ftxui::text(" " + std::string(nombreSeccion(seccion)) + "  (" +
+                       ftxui::text(" " + titulo + "  (" +
                                    std::to_string(total) + ")") |
                            ftxui::bold,
                        ftxui::filler(),

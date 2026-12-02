@@ -49,7 +49,15 @@ void registrarEvento(const std::string& mensaje,
     evento.modulo = kModuloCli;
     evento.proyecto = proyecto;
     evento.mensaje = mensaje;
-    RegistroDiagnosticos::global().registrar(std::move(evento));
+    // Cada proyecto tiene su propio historial: el evento de un proyecto no
+    // va al global (salvo que el global ya esté apuntando a ese proyecto).
+    RegistroDiagnosticos& global = RegistroDiagnosticos::global();
+    if (proyecto.empty() || global.proyecto() == proyecto) {
+        global.registrar(std::move(evento));
+        return;
+    }
+    RegistroDiagnosticos delProyecto(RegistroDiagnosticos::archivoDeProyecto(proyecto), 1);
+    delProyecto.registrar(std::move(evento));
 }
 
 }  // namespace funshi

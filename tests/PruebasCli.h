@@ -68,5 +68,7 @@ void probarEscenaYArchivos(const EntornoAislado& env);
 void probarAgente(const EntornoAislado& env);
 // PruebasCliBorrado.cpp
 void probarBorrado(const EntornoAislado& env);
+// PruebasCliDiagnosticos.cpp
+void probarDiagnosticos(const EntornoAislado& env);
 
 }  // namespace pruebas_cli

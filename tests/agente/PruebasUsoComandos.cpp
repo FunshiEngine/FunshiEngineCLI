@@ -51,8 +51,9 @@ void probarUsoDeComandos() {
 
     // 1. Esquemas = ayuda del comando.
     const auto diag = esquemaDe(*reg, "diagnostics.list");
-    CHECK(claves(diag) == (std::vector<std::string>{"limit"}) && !diag.contains("required"),
-          "esquemas: diagnostics.list sin project y con limit");
+    CHECK(claves(diag) == (std::vector<std::string>{"project", "limit"}) &&
+              diag["required"] == nlohmann::ordered_json::array({"project"}),
+          "esquemas: diagnostics.list con project (log del proyecto) y limit opcional");
     const auto crear = esquemaDe(*reg, "project.create");
     CHECK(crear["required"] == nlohmann::ordered_json::array({"name"}), "esquemas: dimension opcional en project.create");
     const auto obj = esquemaDe(*reg, "scene.object.create");

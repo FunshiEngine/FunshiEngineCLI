@@ -20,6 +20,7 @@
 
 #include <Diagnosticos/RegistroDiagnosticos.h>
 
+#include "Comandos/ComandosComun.h"
 #include "Nucleo/Registro.h"
 
 #include <algorithm>
@@ -38,6 +39,19 @@ nlohmann::json eventoJson(const EventoDiagnostico& evento) {
             {"project", evento.proyecto},
             {"exception", evento.tipoExcepcion},
             {"stack", evento.traza}};
+}
+
+// Archivo de diagnósticos que corresponde a la solicitud: el del proyecto si
+// args.project viene (y existe), si no el global de la raíz de datos.
+bool archivoDeLaSolicitud(const nlohmann::json& argumentos, std::filesystem::path& archivo,
+                          std::string& proyecto, ResultadoComando& resultado)
+{
+    proyecto.clear();
+    if (argumentos.contains("project")) {
+        if (!resolverProyectoDesdeArgs(argumentos, proyecto, resultado)) return false;
+    }
+    archivo = RegistroDiagnosticos::archivoDeProyecto(proyecto);
+    return true;
 }
 
 }  // namespace
@@ -67,17 +81,24 @@ ResultadoComando diagnosticoListar(const nlohmann::json& argumentosIn) {
             limite = static_cast<std::size_t>(std::min<long long>(valorEntero, 1000));
         }
     }
-    const auto eventos = RegistroDiagnosticos::leerArchivo(
-        RegistroDiagnosticos::archivoPorDefecto(), limite);
+    std::filesystem::path archivo;
+    std::string proyecto;
+    ResultadoComando fallo;
+    if (!archivoDeLaSolicitud(argumentos, archivo, proyecto, fallo)) return fallo;
+    const auto eventos = RegistroDiagnosticos::leerArchivo(archivo, limite);
     nlohmann::json resultado = nlohmann::json::array();
     for (const auto& evento : eventos) resultado.push_back(eventoJson(evento));
     return ResultadoComando::exito(
-        {{"items", std::move(resultado)}, {"count", eventos.size()}});
+        {{"items", std::move(resultado)}, {"count", eventos.size()}, {"project", proyecto}});
 }
 
-ResultadoComando diagnosticoLimpiar(const nlohmann::json&) {
+ResultadoComando diagnosticoLimpiar(const nlohmann::json& argumentos) {
+    std::filesystem::path archivo;
+    std::string proyecto;
+    ResultadoComando fallo;
+    if (!archivoDeLaSolicitud(argumentos, archivo, proyecto, fallo)) return fallo;
     std::error_code ec;
-    std::filesystem::remove(RegistroDiagnosticos::archivoPorDefecto(), ec);
+    std::filesystem::remove(archivo, ec);
     if (ec) {
         const std::string mensaje =
             "No se pudo borrar el archivo de diagnosticos: " + ec.message();
@@ -85,9 +106,9 @@ ResultadoComando diagnosticoLimpiar(const nlohmann::json&) {
         return ResultadoComando::fallo("clear_failed", mensaje,
                                        codigosSalida::kFalloEscritura);
     }
-    registrarEvento("Archivo de diagnosticos limpiado");
+    registrarEvento("Archivo de diagnosticos limpiado", proyecto);
     return ResultadoComando::exito(
-        {{"message", "Archivo de diagnosticos limpiado"}});
+        {{"message", "Archivo de diagnosticos limpiado"}, {"project", proyecto}});
 }
 
 }  // namespace funshi
