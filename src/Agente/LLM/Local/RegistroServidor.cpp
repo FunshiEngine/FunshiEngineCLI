@@ -14,7 +14,9 @@
 #include <string>
 #include <thread>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include "Agente/LLM/Local/ProcesosWindows.h"
+#else
 #include <signal.h>
 #include <unistd.h>
 #endif
@@ -59,7 +61,7 @@ void borrarRegistro(const std::filesystem::path& baseDir, const std::string& nom
 
 int pidPropio() {
 #ifdef _WIN32
-    return -1;
+    return static_cast<int>(GetCurrentProcessId());
 #else
     return static_cast<int>(::getpid());
 #endif
@@ -67,8 +69,7 @@ int pidPropio() {
 
 bool vivo(int pid) {
 #ifdef _WIN32
-    (void)pid;
-    return false;  // TODO(FW): OpenProcess/GetExitCodeProcess
+    return win::procesoVivo(pid);
 #else
     return pid > 0 && ::kill(static_cast<pid_t>(pid), 0) == 0;
 #endif
@@ -100,7 +101,8 @@ bool esLlamaServer(int) { return true; }
 
 void terminar(int pid) {
 #ifdef _WIN32
-    (void)pid;  // TODO(FW): TerminateProcess
+    if (!vivo(pid)) return;
+    win::terminarProceso(pid);
 #else
     if (!vivo(pid) || !esLlamaServer(pid)) return;
     ::kill(static_cast<pid_t>(pid), SIGTERM);

@@ -42,6 +42,11 @@
 #include <vector>
 
 // Network/socket headers
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include "Agente/LLM/Local/ProcesosWindows.h"
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -49,6 +54,7 @@
 #include <sys/wait.h>
 #include <signal.h>
 #include <sys/types.h>
+#endif
 
 namespace funshi::agente::llm {
 

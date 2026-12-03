@@ -43,6 +43,11 @@
 #include <vector>
 
 // Network/socket headers
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include "Agente/LLM/Local/ProcesosWindows.h"
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -50,6 +55,7 @@
 #include <sys/wait.h>
 #include <signal.h>
 #include <sys/types.h>
+#endif
 
 namespace funshi::agente::llm {
 
@@ -65,9 +71,16 @@ struct CommandResult {
 CommandResult runCommandCapture(const std::string& cmd, const std::filesystem::path& cwd) {
     CommandResult result;
     
+#ifdef _WIN32
+    // cmd.exe: /d cambia tambien de unidad; las comillas externas protegen las
+    // internas del comando.
+    std::string fullCmd = "\"cd /d \"" + cwd.string() + "\" && " + cmd + " 2>&1\"";
+    FILE* pipe = _popen(fullCmd.c_str(), "r");
+#else
     std::string fullCmd = "cd \"" + cwd.string() + "\" && " + cmd + " 2>&1";
     
     FILE* pipe = popen(fullCmd.c_str(), "r");
+#endif
     if (!pipe) {
         result.exitCode = -1;
         return result;
@@ -78,10 +91,14 @@ CommandResult runCommandCapture(const std::string& cmd, const std::filesystem::p
         result.stdoutOutput += buffer;
     }
     
+#ifdef _WIN32
+    result.exitCode = _pclose(pipe);
+#else
     result.exitCode = pclose(pipe);
     if (result.exitCode != -1) {
         result.exitCode = WEXITSTATUS(result.exitCode);
     }
+#endif
     return result;
 }
 
@@ -91,7 +108,11 @@ size_t HealthCheckWrite(void* ptr, size_t size, size_t nmemb, void* userdata) {
 
 bool procesoVivo(int pid) {
     if (pid <= 0) return true;  // sin PID no se puede saber: se asume vivo
+#ifdef _WIN32
+    return win::procesoVivo(pid);
+#else
     return ::kill(static_cast<pid_t>(pid), 0) == 0;
+#endif
 }
 
 // Espera a que el servidor responda. Sondea cada 150 ms y termina antes si el
@@ -246,6 +267,16 @@ bool LocalInferenceManager::startServer(const std::filesystem::path& modelPath,
     // Log persistente (append) en lugar de sobrescribir
     std::filesystem::path logFile = baseDir_ / (modoEmbeddings_ ? "embeddings-server.log" : "llama-server.log");
     
+#ifdef _WIN32
+    // Proceso sin ventana con la salida agregada al log; el PID sale de
+    // CreateProcess.
+    const int pid = win::lanzarEnSegundoPlano(cmd.str(), baseDir_, logFile);
+    if (pid <= 0) {
+        setState(LocalInferenceState::ERROR,
+                 "Error lanzando llama-server (codigo " + std::to_string(GetLastError()) + ")");
+        return false;
+    }
+#else
     // Usar nohup + setsid para daemonizar correctamente y evitar SIGHUP al salir el shell padre
     cmd << " >> \"" << logFile.string() << "\" 2>&1 </dev/null & echo $!";
     
@@ -264,6 +295,7 @@ bool LocalInferenceManager::startServer(const std::filesystem::path& modelPath,
     } catch (...) {
         pid = -1;
     }
+#endif
     
     if (progress) progress(0.5, "Esperando health check...");
     
@@ -315,6 +347,9 @@ void LocalInferenceManager::stopServer() {
     setState(LocalInferenceState::STOPPING, "Parando servidor...");
     
     // Usar PID capturado para matar proceso espec\u00edfico
+#ifdef _WIN32
+    if (serverInfo_.pid > 0) win::terminarProceso(serverInfo_.pid);
+#else
     if (serverInfo_.pid > 0) {
         std::string killCmd = "kill " + std::to_string(serverInfo_.pid) + " 2>/dev/null || true";
         system(killCmd.c_str());
@@ -331,6 +366,7 @@ void LocalInferenceManager::stopServer() {
         std::string killCmd = "fuser -k " + std::to_string(serverInfo_.port) + "/tcp 2>/dev/null || true";
         system(killCmd.c_str());
     }
+#endif
     
     detenerServidorRegistrado(baseDir_, modoEmbeddings_ ? kRegistroEmbeddings : kRegistroChat);
     serverInfo_.isRunning = false;
