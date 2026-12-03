@@ -41,6 +41,11 @@
 #include <vector>
 
 // Network/socket headers
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include "Agente/LLM/Local/ProcesosWindows.h"
+#else
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -48,6 +53,7 @@
 #include <sys/wait.h>
 #include <signal.h>
 #include <sys/types.h>
+#endif
 
 namespace funshi::agente::llm {
 
@@ -104,8 +110,20 @@ void LocalInferenceManager::setState(LocalInferenceState s, const std::string& m
 }
 
 bool LocalInferenceManager::isPortInUse(int port) const {
+#ifdef _WIN32
+    // Winsock exige WSAStartup una vez por proceso (curl tambien lo hace, pero
+    // esta comprobacion puede correr antes que cualquier peticion).
+    static const bool winsockListo = [] {
+        WSADATA datos;
+        return WSAStartup(MAKEWORD(2, 2), &datos) == 0;
+    }();
+    if (!winsockListo) return false;
+    SOCKET sock = socket(AF_INET, SOCK_STREAM, 0);
+    if (sock == INVALID_SOCKET) return false;
+#else
     int sock = socket(AF_INET, SOCK_STREAM, 0);
     if (sock < 0) return false;
+#endif
     
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
@@ -113,7 +131,11 @@ bool LocalInferenceManager::isPortInUse(int port) const {
     addr.sin_port = htons(port);
     
     int result = connect(sock, (sockaddr*)&addr, sizeof(addr));
+#ifdef _WIN32
+    closesocket(sock);
+#else
     close(sock);
+#endif
     return result == 0;
 }
 

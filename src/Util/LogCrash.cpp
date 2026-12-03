@@ -28,6 +28,9 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <dbghelp.h>
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
 #endif
 
 namespace funshi::util {
@@ -149,7 +152,7 @@ void manejarCrash(const char* motivo, int sig) {
     }
 
 #if defined(_WIN32)
-    int fd = _open(ruta.c_str(), _O_CREAT | _O_WRONLY | _O_TRUNC, 0644);
+    int fd = _open(ruta.c_str(), _O_CREAT | _O_WRONLY | _O_TRUNC, _S_IREAD | _S_IWRITE);
 #else
     int fd = ::open(ruta.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
 #endif

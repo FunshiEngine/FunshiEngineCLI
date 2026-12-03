@@ -233,6 +233,14 @@ target_include_directories(funshi_cli_core PUBLIC
     ${ftxui_SOURCE_DIR}/src
 )
 
+# Windows: windows.h (que entra por curl y por las APIs de procesos) define
+# macros como ERROR, RGB, min y max que chocan con enums y con FTXUI. La CLI no
+# usa GDI, asi que se excluye; los sockets del sondeo de puertos son de Winsock.
+if(WIN32)
+    target_compile_definitions(funshi_cli_core PUBLIC NOGDI NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_link_libraries(funshi_cli_core PUBLIC ws2_32)
+endif()
+
 target_compile_definitions(funshi_cli_core PUBLIC
     FUNSHI_VERSION="0.5.4"
 )
