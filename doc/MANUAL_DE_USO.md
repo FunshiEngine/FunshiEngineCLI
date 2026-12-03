@@ -13,7 +13,8 @@ de la arquitectura.
 
 ## Compilar
 
-La CLI se clona con su submódulo del motor y se compila con CMake:
+La CLI se clona con sus submódulos (`extern/FunshiEngine` y
+`extern/FunshiEngineAssets`) y se compila con CMake:
 
 ```bash
 git submodule update --init --recursive
@@ -24,12 +25,13 @@ cmake --build build -j$(nproc)
 El ejecutable queda en `build/FunshiCLI` (Linux) o `build/FunshiCLI.exe`
 (Windows).
 
-> Nota: el motor se compila desde el submódulo `extern/FunshiEngine`, que el
-> CMake incluye con `add_subdirectory`; la CLI enlaza contra esa misma
-> biblioteca. Cabeceras y biblioteca salen siempre del mismo commit del
-> submódulo, así que no hace falta mantener un build aparte del motor para
-> poder compilar la CLI. Si actualizás el submódulo
-> (`git submodule update --init --recursive`), reconstruí la CLI entera.
+> Nota: tanto el motor (`extern/FunshiEngine`) como la librería de generación e
+> inspección de assets (`extern/FunshiEngineAssets`) se compilan desde sus
+> submódulos mediante `add_subdirectory` y se enlazan estáticamente en
+> `FunshiCLI`. Cabeceras y bibliotecas salen siempre de los commits fijados en
+> los submódulos, así que no hace falta mantener builds aparte. Si actualizás
+> los submódulos (`git submodule update --init --recursive`), reconstruí la CLI
+> entera.
 
 > Nota (Windows): el build copia junto al ejecutable las DLLs de runtime que
 > necesita al arrancar, tomadas del directorio del compilador (en MSYS2,
@@ -257,6 +259,38 @@ Ahora: agregar un RigidBody al objeto Cubo (id 1).
 
 Cada tarea suma dos llamadas cortas al modelo (el objetivo y el cierre). La
 tarea anterior se guarda con la sesión y `/limpiar` la borra.
+
+#### Pedidos grandes: plan de trabajo y continuidad
+
+Para un pedido de muchas partes (un juego entero), Silvy primero fija un
+**plan** con la herramienta `plan_trabajo` (`{"pasos": [...]}`) y marca cada
+paso al terminarlo (`{"hecho": N}`). Cada resultado de herramienta le recuerda
+en qué va (`Plan: 2/6 hechos. Siguiente: 3. …`), así no repite lo hecho.
+
+El turno no se corta a mitad de camino:
+
+- si la respuesta llega **vacía**, si solo **anuncia** lo que va a hacer
+  («Ahora voy a crear…») sin llamar a la herramienta, o si el **plan tiene
+  pasos pendientes**, el bucle le manda un aviso automático y sigue (hasta 4
+  avisos por pedido, 2 seguidos sin ninguna herramienta en medio; una
+  respuesta que termina en pregunta cierra el turno);
+- un **error reintentable** del modelo (tiempo agotado, servidor ocupado)
+  repite la ronda hasta 2 veces, con una espera creciente;
+- una **llamada repetida** que ya salió bien (la misma herramienta con los
+  mismos argumentos justo después, una tercera vez, o una creación igual) no se
+  ejecuta: el modelo recibe el resultado de entonces; tres repeticiones cortan
+  el pedido;
+- los **resultados viejos** de herramientas se achican en el historial (quedan
+  los 4 últimos completos), así el contexto no crece con salidas ya usadas, y
+  las líneas que el modelo repite seguidas se quitan de su respuesta;
+- el tope es de 40 rondas; si se alcanza, la respuesta dice qué faltaba del
+  plan y que se le puede pedir que siga.
+
+La base de conocimiento trae las guías **Hacer un juego 2D completo** (qué ve
+la cámara 2D, sprites de color, scripts de movimiento y choques, puntaje) y
+**Juego Pong completo** (objetos, los scripts `Paleta.cpp` y `Pelota.cpp` listos
+para compilar, teclas y cómo probarlo). Para ver un asset Silvy usa
+`asset.info` y para crear sprites o sonidos simples, `asset.create`.
 
 #### Qué sabe Silvy de los comandos (RAG)
 
@@ -728,9 +762,19 @@ agregar funcionalidad; los campos nuevos se agregan al final.
 | `scene.objects` | `args.project` (string, requerido) | Devuelve la jerarquía completa de objetos de la escena con sus componentes. |
 | `scene.object.get` | `args.project` (string, requerido), `args.id` (int) **o** `args.tag` (string) | Obtiene un objeto específico por id o tag (búsqueda recursiva). |
 | `scene.hierarchy` | `args.project` (string, requerido) | Devuelve la jerarquía completa de objetos (mismo contenido que `scene.objects`). |
+| `scene.viewport` | `args.project` (string, requerido), `args.width` / `args.height` (enteros opcionales, default `1280×720`) | Límites visibles exactos de la cámara activa en mundo y píxeles (`minX`, `maxX`, `minY`, `maxY`, `pixelsPerUnit`). |
+| `scene.bounds` | `args.project` (string, requerido), opcionales `id`, `width`, `height`, `onlyWarnings`, `includeInactive` | Mide tamaño efectivo en mundo, AABB global, píxeles en pantalla, ratio texel/píxel y alertas (`out_of_viewport`, `blurry_upscale`, `aspect_distortion`, `zero_scale`). |
+| `scene.render` | `args.project` (string, requerido), opcionales `output` (ruta PNG), `width` (640), `height` (360), `background` | Renderiza los sprites 2D activos a un PNG por software sin abrir ventana gráfica. |
+| `scene.simulate` | `args.project` (string, requerido), opcionales `frames` (60), `dt`, `keys` (array de teclas), `renderOutput`, `renderWidth`, `renderHeight` | Compila y ejecuta `onStart` + `frames` iteraciones de `onUpdate`, captura la consola y opcionalmente guarda un PNG del último frame. |
 | `asset.import` | `args.project` (string, requerido), `args.source` (string, requerido, ruta absoluta al archivo) | Importa un modelo/textura/audio al proyecto y devuelve su ruta relativa y tipo. |
 | `asset.list` | `args.project` (string, requerido), `args.type` (string, opcional: `modelo`, `imagen`, `audio`, `prefab`, `tileset`, `particulas`, `interfaz`) | Lista los assets de `src/` con su tipo y tamaño (sin scripts). |
 | `asset.delete` | `args.project` (string, requerido), `args.path` (string, ruta dentro de `src/`, como la da `asset.list`) | Borra el asset y quita de los objetos los componentes que lo usaban (en un Material solo vacía el mapa). |
+| `scene.objects.create` | `args.project` (string, requerido), `args.objects` (array de `{name, parentId?, position?, rotation?, scale?, components?}`) | Crea varios objetos con su transform y sus componentes cargando y guardando la escena una sola vez. |
+| `scene.object.addcomponents` | `args.project` (string, requerido), `args.id` (int) **o** `args.ids` (array<int>), `args.components` (array de `{componentType, ...}`) | Agrega los mismos componentes a uno o varios objetos. |
+| `scene.object.removecomponents` | `args.project` (string, requerido), `args.id` (int) **o** `args.ids` (array<int>), `args.componentTypes` (array<string>) | Quita esos tipos de componente de uno o varios objetos. |
+| `project.export` | `args.project` (string, requerido), `args.platform` (opcional: `linux`/`windows`), `args.executable` y `args.name` (opcionales, por defecto el nombre del proyecto) | Exporta el juego como el editor (bloquea hasta terminar; tarda minutos). |
+| `asset.info` | `args.project` (string, requerido), `args.path` (string, ruta dentro de `src/`) | Describe el archivo en texto (imagen: medidas, colores dominantes y una vista en letras; WAV: duración, volumen y envolvente; tileset: medidas; script: lenguaje y líneas) y lista en `usedBy` los objetos que lo usan. |
+| `asset.create` | `args.project` (string, requerido), `args.path` (string, `.png` o `.wav` dentro de `src/`), opcionales de imagen (`shape`, `width`, `height`, `color`, `background`) o de sonido (`wave`, `frequency`, `frequencyEnd`, `duration`, `volume`), `args.overwrite` (bool) | Genera una imagen PNG de una forma simple o un sonido WAV y devuelve la misma descripción que `asset.info`. |
 | `script.delete` | `args.project` (string, requerido), `args.path` (string, ruta del `.java`/`.cpp` dentro de `src/`) | Borra el script y quita el componente Script de los objetos que lo usaban. |
 | `scene.object.delete` | `args.project` (string, requerido), `args.id` (int, no 0) | Borra el objeto con sus hijos (a la papelera); `scene.undo` lo restaura (con un id nuevo) y `scene.redo` lo vuelve a borrar. |
 | `scene.objects.delete` | `args.project` (string, requerido), `args.ids` (array<int>, opcional) o `args.all` (bool, opcional) | Borra varios objetos o todos (excepto raíz) en una sola operación/confirmación. Omite ids inexistentes o ya borrados como hijos. |
@@ -783,6 +827,57 @@ Respuesta:
 {"ok": true, "result": {"project": "MiProyecto", "path": "Modelos/modelo.fbx", "type": "model", "exists": true}}
 ```
 
+## Exportar el juego
+
+`project.export` hace lo mismo que **Exportar** en el editor, con su
+`GameExporter`: genera el proyecto de build, compila el runtime del motor y
+el juego, y copia assets y dependencias a
+`<datos>/Exportaciones/<name>/`. Bloquea hasta terminar (son minutos). La
+respuesta trae `outputDir`, `platform`, `executable`, `message`, `logFile`
+(la traza completa) y `lastLog` (sus últimas líneas); si falla, el error
+viene con el mismo detalle.
+
+```json
+{"command": "project.export", "args": {"project": "Pong", "platform": "linux"}}
+```
+
+## Crear y ver assets
+
+`asset.create` genera assets simples sin salir de la CLI. La extensión decide
+qué se crea; sin carpeta, la imagen va a `Texturas/` y el sonido a `Sonidos/`
+(como en `asset.import`). No pisa un archivo existente salvo `overwrite: true`.
+
+- **Imagen `.png`**: `shape` = `rect` (por defecto), `circle`, `triangle` o
+  `frame`; `width`/`height` en píxeles (32 por defecto, máximo 1024); `color` y
+  `background` como `[r,g,b,a]` entre 0 y 1 (o 0–255) o un nombre (`"blanco"`,
+  `"rojo"`, `"transparente"`…). El fondo es transparente por defecto.
+- **Sonido `.wav`** (PCM 16 bits mono): `wave` = `sine` (por defecto), `square`,
+  `triangle`, `saw` o `noise`; `frequency` en Hz (440), `frequencyEnd` para un
+  barrido, `duration` en segundos (0.2, máximo 10) y `volume` de 0 a 1 (0.6).
+
+```json
+{"command": "asset.create", "args": {"project": "MiJuego", "path": "Texturas/pelota.png", "shape": "circle", "width": 16, "color": "blanco"}}
+```
+
+`asset.info` describe cualquier archivo de `src/` para quien no puede verlo y
+dice quién lo usa:
+
+```json
+{"ok": true, "result": {"project": "MiJuego", "path": "Texturas/pelota.png", "type": "Imagen", "size": 112,
+  "image": {"width": 16, "height": 16, "channels": 4, "hasAlpha": true, "transparentPercent": 19,
+            "averageColor": {"name": "blanco", "rgba": [1, 1, 1, 1]},
+            "colors": [{"key": "A", "name": "blanco", "rgba": [1, 1, 1, 1], "percent": 81}],
+            "opaqueBounds": {"x": 0, "y": 0, "width": 16, "height": 16},
+            "preview": ["...AAAAAAAAAA...", ".AAAAAAAAAAAAAA.", "AAAAAAAAAAAAAAAA", "..."],
+            "previewLegend": "cada letra es el color de \"colors\" con esa key; \".\" es transparente"},
+  "usedBy": [{"id": 3, "name": "Pelota", "componentType": "SpriteRenderer"}]}}
+```
+
+Un WAV trae `audio` con `sampleRate`, `channels`, `bitsPerSample`,
+`durationSeconds`, `peak`, `rms`, `silent` y `envelope` (20 dígitos de 0 a 9
+con el volumen a lo largo del sonido); un tileset, sus medidas; un script, su
+lenguaje y sus líneas. Otros formatos de audio solo informan el formato.
+
 ## Consultar escenas y objetos
 
 `scene.objects` (y su alias `scene.hierarchy`) carga la escena completa y
@@ -825,13 +920,63 @@ pasa `args.id`) o todos los scripts del proyecto (sin `id`):
 
 Respuesta: `{"id": 9, "name": "Enemigo", "parentId": 0, "created": true}`.
 
-`scene.object.clone` clona un objeto existente con todos sus componentes (Script, Model, Color, AudioSource, Collider, RigidBody):
+**Por conjuntos.** Para armar una escena con menos llamadas:
+
+- `scene.object.create` acepta `position` (y `rotation`, `scale`) y
+  `components`: una lista de componentes, cada uno con los argumentos de
+  `scene.object.addcomponent` (`componentType`, `value`, `tint`, `size`…).
+- `scene.objects.create` crea muchos objetos de una vez, cada uno como en
+  `scene.object.create`.
+- `scene.object.addcomponents` agrega los mismos componentes a un objeto
+  (`id`) o a varios (`ids`); `scene.object.removecomponents` quita varios tipos
+  (`componentTypes`).
+
+Cada lote carga y guarda la escena una sola vez. Lo que falla de un elemento
+(un objeto sin nombre, un componente desconocido, un id que no existe) queda
+con su `error` en la entrada correspondiente y no frena al resto; la respuesta
+dice cuántos se aplicaron (`applied`) y cuántos fallaron (`failed`). Si no se
+aplicó nada, el comando devuelve error.
 
 ```json
-{"command": "scene.object.clone", "args": {"project": "MiProyecto", "id": 6, "parentId": 0}}
+{"command": "scene.objects.create", "args": {"project": "Invaders", "objects": [
+  {"name": "Alien1", "position": [-4, 3, 0], "components": [{"componentType": "SpriteRenderer", "tint": [0, 1, 0, 1], "size": [0.6, 0.4]}]},
+  {"name": "Alien2", "position": [-3, 3, 0], "components": [{"componentType": "SpriteRenderer", "tint": [0, 1, 0, 1], "size": [0.6, 0.4]}]}]}}
 ```
 
-Respuesta: `{"id": 10, "name": "Enemigo", "parentId": 0, "cloned": true}`.
+```json
+{"command": "scene.object.addcomponents", "args": {"project": "Invaders", "ids": [3, 4], "components": [{"componentType": "Script", "value": "Scripts/Alien.cpp"}]}}
+```
+
+`scene.object.clone` clona un objeto existente con todos sus componentes (Script, Model, Color, AudioSource, SpriteRenderer, Collider, RigidBody). Con `name` el clon recibe ese nombre; sin él, el del original:
+
+```json
+{"command": "scene.object.clone", "args": {"project": "MiProyecto", "id": 6, "name": "Enemigo2", "parentId": 0}}
+```
+
+Respuesta: `{"id": 10, "name": "Enemigo2", "parentId": 0, "cloned": true}`.
+
+**Rutas de assets en componentes.** `scene.object.addcomponent` y
+`scene.object.setcomponent` reciben la ruta de un script, modelo, textura,
+clip o tileset relativa a `src/` (`Scripts/Jugador.cpp`, `Texturas/bola.png`);
+también se acepta con `src/` o `src<proyecto>/` delante, como la muestra
+`script.list`. Mientras trabaja con la escena, la CLI fija la raíz de assets
+del proyecto igual que el editor: en memoria la ruta queda absoluta (así
+`scene.script.compile` encuentra el fuente) y al guardar el motor la vuelve
+relativa. Las respuestas muestran siempre la ruta relativa. Un `Script` cuyo
+archivo no existe se rechaza con `script_not_found`.
+
+**Sprites.** `SpriteRenderer` sin textura dibuja un rectángulo del color
+`tint` y del tamaño `size` (en unidades del mundo). Un objeto lleva un solo
+sprite: un segundo `addcomponent` de `SpriteRenderer` actualiza el que ya tiene
+(`"updated": true`). `scene.object.setcomponent` cambia `texture`, `tint` o
+`size`:
+
+```json
+{"command": "scene.object.setcomponent", "args": {"project": "MiProyecto", "id": 6, "componentType": "SpriteRenderer", "field": "size", "value": [0.3, 2]}}
+```
+
+En `scene.object.get` el sprite se ve con `texture`, `tint` y `size`, y cada
+componente trae `typeName` legible (`SpriteRenderer`, `Transform`…).
 
 `scene.object.removecomponent` quita un componente de un objeto por tipo:
 

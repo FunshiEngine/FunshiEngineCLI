@@ -64,8 +64,9 @@ Reglas:
 | `Nucleo/` | Modelo de petición/respuesta, catálogo cerrado de comandos, dispatch, ayuda de cada comando y sintaxis de línea | `Solicitud`, `ResultadoComando`, `ComandoCLI`, `ejecutarSolicitud()`, `ayudaComandos()`, `construirArgumentos()` | `Comandos/` |
 | `Validacion/` | Validación de argumentos por tabla | `validarArgumentos()`, `argumentoProyecto()` | — |
 | `Proyectos/` | Resolver un proyecto por nombre o ruta | `resolverProyectoPorNombre()` | motor |
-| `Escena/` | Armazón RAII de escena y serialización a JSON | `ContextoEscena`, `sceneHierarchyJson()` | motor |
-| `Comandos/` | Un manejador por comando (`ResultadoComando f(const json&)`); `ComandosBorrado`: borrar objetos (con copia para deshacer), scripts y assets quitando sus referencias, y listar assets; `ComandosPapelera`: lo borrado va a `<proyecto>/Memory/papelera` con un índice (`indice.json`) y se recupera con sus referencias | `escena*`, `proyecto*`, `script*`, `escenaObjetoBorrar()`, `quitarReferenciasA()`, `moverAPapelera()`, `papeleraRestaurar()`… | Validacion, Proyectos, Escena, motor |
+| `Escena/` | Armazón RAII de escena y serialización a JSON; mientras vive fija la raíz de assets del proyecto (como el editor), así las rutas de los componentes se resuelven contra `src/` y se guardan relativas | `ContextoEscena`, `sceneHierarchyJson()`, `componenteJson()` | motor |
+| `FunshiEngine::Assets` (externo) | Generación e inspección de assets (imágenes PNG, texturas PBR, skybox, mallas `.obj`, sonidos WAV, música y terrenos `.ftern`) provistos por el repositorio `FunshiEngineAssets` | `crearImagen()`, `describirImagen()`, `crearPaqueteMaterialPbr()`, `crearMallaObj()`, `crearSonido()`, `crearMusicaWav()`, `generarTerreno()` | `funshi_miniz` (motor), `stb_image` |
+| `Comandos/` | Un manejador por comando (`ResultadoComando f(const json&)`); `ComandosBorrado`: borrar objetos (con copia para deshacer), scripts y assets quitando sus referencias, y listar assets; `ComandosPapelera`: lo borrado va a `<proyecto>/Memory/papelera` con un índice (`indice.json`) y se recupera con sus referencias; `ComandosAssetsVista`: `asset.info` y `asset.create` sobre `Recursos/`; `Escena/ComandosEscenaLotes`: crear objetos y agregar/quitar componentes por conjuntos sobre los núcleos `crearObjetoEnEscena`, `agregarComponenteAObjeto` y `quitarComponenteDeObjeto` (una carga y un guardado por lote); `ComandosExportar`: `project.export` con el `GameExporter` del motor | `escena*`, `proyecto*`, `script*`, `escenaObjetoBorrar()`, `quitarReferenciasA()`, `objetosQueUsan()`, `moverAPapelera()`, `papeleraRestaurar()`, `assetInfo()`, `assetCrear()`… | Validacion, Proyectos, Escena, motor |
 | `Agente/` | Silvy (enrutado y armado de cada pedido), Harness (ejecución auditada y serializada), Auditoría | `Silvy::procesar(texto, SesionAgente&, onEvent)`, `Harness::ejecutar()` | Nucleo, Agente/LLM |
 | `Agente/Conocimiento` | RAG: índice BM25 sobre la ayuda de los comandos, guías (incluidas la de lenguajes y extensiones, armada con `TiposArchivo` del motor, y la de scripts del motor, armada con `FileManager::plantillaScript`) y documentos del usuario; validación de scripts | `BaseConocimiento::global()`, `contextoParaPedido()`, `documentoScripts()`, `problemaDeScript()` | Nucleo/AyudaComandos, motor |
 | `Agente/Subagentes` | Instrucciones de Silvy y subagentes; delegación de tareas | `GestorSubagentes`, `LanzarSubagentesTool`, `instruccionesPrincipal()` | Agente/LLM, Conocimiento |
@@ -73,7 +74,7 @@ Reglas:
 | `Agente/Tareas` | Tarea del agente: objetivo y cierre que escribe el modelo, formato del contexto, respaldo | `TareaAgente`, `bloqueTareaAnterior()`, `pedidoDeObjetivo()`, `leerCierre()`, `consultar()` | Agente/LLM |
 | `Agente/LLM/Config` | Configuración persistida y tipos del chat | `LlmConfig`, `ChatMessage`, `AgentEvent` | — |
 | `Agente/LLM/Cliente` | Cliente HTTP OpenAI-compatible con streaming SSE; descargas; túneles (slots) por sesión hacia un servidor local | `LlmGateway`, `LlmGateway::setTunel()`, `AsignadorTuneles`, `http::descargar()`, `http::post()` | libcurl |
-| `Agente/LLM/Bucle` | Bucle modelo → herramientas → modelo; aclaraciones del usuario durante el turno | `AgentLoop`, `ToolRegistry`, `PromptToolParser`, `BuzonInstrucciones`, `FormatoAclaracion` | Cliente, Config |
+| `Agente/LLM/Bucle` | Bucle modelo → herramientas → modelo; aclaraciones del usuario durante el turno; continuidad de pedidos grandes (plan de trabajo, avisos para seguir, reintentos, llamadas repetidas, compactación de resultados) | `AgentLoop`, `ToolRegistry`, `PromptToolParser`, `BuzonInstrucciones`, `FormatoAclaracion`, `PlanTrabajo`, `PlanTrabajoTool` | Cliente, Config |
 | `Agente/LLM/Herramientas` | Comandos del motor como tools, `buscar_comandos`, `ejecutar_comando` y perfiles | `EngineTool`, `crearRegistroPerfil(harness, perfil)`, `comandoPermitido()` | Bucle, Harness, Conocimiento |
 | `Agente/LLM/HuggingFace` | Búsqueda, metadatos, variantes y descarga verificada | `HfApi` | Cliente |
 | `Agente/LLM/Local` | Binario llama-server, modelos locales, ciclo de vida del servidor | `LocalInferenceManager`, `InstaladorLlama`, `RegistroServidor` | Cliente, HuggingFace |
@@ -215,6 +216,25 @@ no respeta el formato, el pedido se canceló o ninguna herramienta salió bien,
 `cierreDeRespaldo` lo arma con las herramientas. La tarea queda en `SesionAgente::tareaAnterior` y se
 persiste con la sesión. El objetivo en una llamada aparte evita que el modelo
 escriba el «Ahora:» y termine el turno sin actuar.
+
+**Continuidad de pedidos grandes.** `Silvy::enviarAlLlm` crea un
+`PlanTrabajo` por pedido, registra `plan_trabajo` y se lo pasa al bucle
+(`AgentLoop::setPlan`); el tope del bucle principal es de 40 rondas. En
+`AgentLoop::run`, una respuesta sin herramientas pasa por
+`motivoParaSeguir`: vacía, un anuncio sin llamada (`detalle::pareceAnuncio`)
+o un plan con pasos pendientes (salvo que termine en pregunta) agregan un
+mensaje de usuario marcado como aviso automático y el bucle sigue
+(`kMaxAvisosContinuar`, como mucho 2 seguidos sin herramientas). Un
+`LlmException` reintentable repite la ronda (`kMaxReintentos`, espera
+`setEsperaReintentoMs` por intento) sin guardar lo que llegó a medias. Antes
+de ejecutar, cada llamada se compara por firma (herramienta + argumentos
+ordenados): una que repite a la anterior exitosa, una tercera igual o una
+creación igual (`detalle::esCreacion`) devuelve el resultado de entonces sin
+ejecutarse; tres repeticiones cortan el turno. Los resultados llevan al final
+el estado del plan (`PlanTrabajo::estadoCorto`), y antes de cada llamada al
+modelo `detalle::compactarResultados` achica los resultados viejos (quedan
+los 4 últimos completos). Si se agotan las rondas, la respuesta lo dice con
+lo que falta del plan.
 
 **Información de los comandos para el modelo.** Los esquemas de las
 herramientas del motor se generan de `AyudaComandos` (`specDesdeAyuda`):

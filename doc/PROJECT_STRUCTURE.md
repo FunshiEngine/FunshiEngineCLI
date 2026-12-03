@@ -23,6 +23,7 @@ FunshiEngineCLI/
 │   ├── MANUAL_DE_USO.md      #   referencia de comandos y de la TUI
 │   └── uml/                  #   diagramas Mermaid (es / eng)
 ├── extern/FunshiEngine/      # Submódulo: motor FunshiEngineGL
+├── extern/FunshiEngineAssets/# Submódulo: librería estática de generación e inspección de assets
 ├── tests/                    # cli-tests (binario de punta a punta) y agente-tests
 │   ├── CliTests.cpp          #   main
 │   ├── PruebasCli.h          #   CHECK, utilidades y grupos
@@ -183,6 +184,11 @@ stdin/stdout es un front-end más sobre el mismo núcleo.
   structs que cruzan la frontera (por ejemplo `ConfigPersistence::Proyecto`,
   que se devuelve por valor) tienen layouts distintos y corrompen la memoria
   al liberarse.
+- **`extern/FunshiEngineAssets`** es un submódulo apuntando a
+  `FunshiEngine/FunshiEngineAssets` (rama `main`). Aporta la librería estática
+  `FunshiEngine::Assets` (`funshi_assets`), que queda embebida en
+  `funshi_cli_core` y reutiliza `funshi_miniz` y `stb_image` del motor para
+  evitar símbolos duplicados.
 - La CLI consume la API interna del motor (proyectos, escenas, assets, scripts,
   diagnósticos). Si esa API cambia, hay que actualizar el submódulo y
   reconstruir la CLI.
