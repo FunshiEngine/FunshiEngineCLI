@@ -105,8 +105,9 @@ jobs:
       - name: Configurar
         run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 
+      # -k 0: ante un error sigue compilando y los muestra todos juntos.
       - name: Compilar
-        run: cmake --build build --target FunshiCLI cli-tests agente-tests
+        run: cmake --build build --target FunshiCLI cli-tests agente-tests -- -k 0
 
       - name: Pruebas
         run: ctest --test-dir build --output-on-failure

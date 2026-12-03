@@ -91,19 +91,19 @@ struct Artifact {
  * Resultado de ejecutar una herramienta.
  */
 struct ToolResult {
-    enum class Type { OK, ERROR } type;
+    enum class Type { Ok, Error } type; // sin OK/ERROR: windows.h define ERROR
     std::string text;                       // Texto para devolver al modelo
     std::vector<Artifact> artifacts;        // Archivos producidos
-    std::string errorMessage;               // Solo si type == ERROR
+    std::string errorMessage;               // Solo si type == Error
 
     static ToolResult ok(std::string text, std::vector<Artifact> artifacts = {}) {
-        ToolResult r; r.type = Type::OK; r.text = std::move(text); r.artifacts = std::move(artifacts); return r;
+        ToolResult r; r.type = Type::Ok; r.text = std::move(text); r.artifacts = std::move(artifacts); return r;
     }
     static ToolResult error(std::string msg) {
-        ToolResult r; r.type = Type::ERROR; r.errorMessage = std::move(msg); return r;
+        ToolResult r; r.type = Type::Error; r.errorMessage = std::move(msg); return r;
     }
 
-    bool ok() const { return type == Type::OK; }
+    bool ok() const { return type == Type::Ok; }
     std::string render() const { return ok() ? text : errorMessage; }
 };
 
