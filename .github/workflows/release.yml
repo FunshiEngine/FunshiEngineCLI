@@ -112,19 +112,23 @@ jobs:
       - name: Pruebas
         run: ctest --test-dir build --output-on-failure
 
-      # Todas las DLL que FunshiCLI.exe carga desde MSYS2 (toolchain, motor,
-      # curl, openssl y sus dependencias) van junto al ejecutable.
+      # Todas las DLL que FunshiCLI.exe carga fuera de Windows (toolchain,
+      # motor, curl, openssl y sus dependencias) van junto al ejecutable. Las
+      # que CMake ya copio a build/ aparecen con esa ruta y no con /ucrt64.
+      # Al final se arranca con un PATH que solo tiene Windows: si falta una
+      # DLL, falla aca y no en la maquina del usuario.
       - name: Armar el paquete
         run: |
           set -euo pipefail
           D=dist/FunshiEngineCLI
           mkdir -p "$D"
           cp build/FunshiCLI.exe "$D/"
-          ldd build/FunshiCLI.exe | awk '$3 ~ /^\/ucrt64\// {print $3}' | sort -u | while read -r dll; do
+          ldd build/FunshiCLI.exe | awk '{print $3}' | grep -Eiv '^/c/windows/|^$|not' | sort -u | while read -r dll; do
             cp "$dll" "$D/"
           done
           cp LICENSE README.md "$D/"
           ls -la "$D"
+          (cd "$D" && PATH=/c/Windows/System32:/c/Windows ./FunshiCLI.exe --help > /dev/null)
           (cd dist && zip -qr ../FunshiEngineCLI-windows-x64.zip FunshiEngineCLI)
 
       - uses: actions/upload-artifact@v4
