@@ -152,6 +152,17 @@ std::string raiz(const std::string& p) {
     return p.size() > 3 ? p.substr(0, p.size() - 1) : p;
 }
 
+// Lo que sigue a la raíz en una conjugación, un plural o un pronombre pegado
+// ("elimin|a", "rot|alo", "hij|as"). Así "pong" (pon|g) no pasa por "poner".
+bool esTerminacion(const std::string& resto) {
+    static const std::unordered_set<std::string> terminaciones = {
+        "", "a", "e", "o", "i", "as", "es", "os", "an", "en", "amos", "emos", "imos", "ado", "ada", "ados", "adas",
+        "ido", "ida", "idos", "idas", "ando", "iendo", "alo", "ala", "alos", "alas", "elo", "ela", "elos", "elas",
+        "ilo", "ila", "ame", "eme", "ime", "ate", "ete", "ite", "aron", "ieron", "ara", "iera", "are", "ere", "ire",
+        "aras", "ieras", "e", "le", "lo", "la", "los", "las", "les", "selo", "sela"};
+    return terminaciones.count(resto) > 0;
+}
+
 }  // namespace
 
 std::vector<std::string> IndiceBm25::expandirConsulta(const std::string& consulta) {
@@ -164,7 +175,8 @@ std::vector<std::string> IndiceBm25::expandirConsulta(const std::string& consult
             // Conjugaciones y plurales: el token empieza con la raíz de la clave.
             for (auto c = sinonimos().begin(); c != sinonimos().end(); ++c) {
                 const std::string r = raiz(c->first);
-                if (r.size() >= 3 && r != c->first && t.size() >= r.size() && t.compare(0, r.size(), r) == 0) {
+                if (r.size() >= 3 && r != c->first && t.size() >= r.size() && t.compare(0, r.size(), r) == 0 &&
+                    (t.compare(0, c->first.size(), c->first) == 0 || esTerminacion(t.substr(r.size())))) {
                     it = c;
                     break;
                 }

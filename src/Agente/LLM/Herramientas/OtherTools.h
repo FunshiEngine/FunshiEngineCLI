@@ -32,6 +32,33 @@ public:
     }
 };
 
+// Describe un asset en texto (la imagen como letras por color) y quién lo usa.
+class AssetInfoTool : public EngineTool {
+public:
+    using EngineTool::EngineTool;
+    ToolSpec spec() const override {
+        return ToolSpec{"asset.info", "Muestra cómo es un asset y qué objetos lo usan",
+            R"({"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string"}},"required":["project","path"]})"};
+    }
+    ToolCategory category() const override { return ToolCategory::NONE; }
+    ToolResult execute(const nlohmann::json& args, const ToolContext&) override {
+        return executeCommand("asset.info", args);
+    }
+};
+
+// Genera una imagen PNG o un sonido WAV simple en src/.
+class AssetCreateTool : public EngineTool {
+public:
+    using EngineTool::EngineTool;
+    ToolSpec spec() const override {
+        return ToolSpec{"asset.create", "Crea una imagen PNG o un sonido WAV simple",
+            R"({"type":"object","properties":{"project":{"type":"string"},"path":{"type":"string"}},"required":["project","path"]})"};
+    }
+    ToolResult execute(const nlohmann::json& args, const ToolContext&) override {
+        return executeCommand("asset.create", args);
+    }
+};
+
 class ScriptListTool : public EngineTool {
 public:
     using EngineTool::EngineTool;

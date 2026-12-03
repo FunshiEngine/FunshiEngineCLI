@@ -74,7 +74,8 @@ std::string pedidoDeObjetivo(const TareaAgente& anterior, const std::string& ped
     s += bloqueTareaAnterior(anterior);
     if (!s.empty()) s += "\n";
     return s + kEncabezadoTareaActual + "\n" + pedido +
-           "\n\nEscribe SOLO una línea: \"Ahora: <lo que debes hacer en la tarea actual>\".";
+           "\n\nEscribe SOLO una línea: \"Ahora: <lo que debes hacer en la tarea actual>\". Si el pedido tiene "
+           "varias partes, nómbralas todas: el objetivo es el pedido completo, no solo su primera parte.";
 }
 
 std::string leerObjetivo(const std::string& respuesta) {
@@ -140,7 +141,10 @@ std::string consultar(llm::LlmGateway& gateway, const std::string& pedido, const
         "Eres Silvy, el agente del motor de juegos FunshiEngine. Trabajas con comandos sobre el proyecto del "
         "usuario: escenas con objetos y sus componentes (RigidBody, Collider…), y scripts en src/ (.java o .cpp). "
         "\"Objeto\" es un objeto de la escena.";
-    if (!proyecto.empty()) sistema += " Proyecto de trabajo: \"" + proyecto + "\".";
+    if (!proyecto.empty()) {
+        sistema += " Proyecto de trabajo: \"" + proyecto + "\" (ya existe y está abierto: el trabajo va dentro de él, "
+                   "no hay que crear otro proyecto salvo que el usuario lo pida con esas palabras).";
+    }
     sistema += " Responde en español, breve.";
     const std::vector<llm::ChatMessage> mensajes = {llm::ChatMessage::system(sistema), llm::ChatMessage::user(pedido)};
     std::string texto;

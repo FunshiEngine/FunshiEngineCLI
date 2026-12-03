@@ -6,6 +6,7 @@
 #include "Agente/LLM/Herramientas/HerramientasConocimiento.h"
 
 #include "Agente/Conocimiento/BaseConocimiento.h"
+#include "Nucleo/AyudaComandos.h"
 #include "Nucleo/CatalogoComandos.h"
 
 #include <algorithm>
@@ -106,12 +107,92 @@ std::string EjecutarComandoTool::descripcionDeBorrado(const std::string& comando
     return "borrar " + ruta + " de src/" + enProyecto;
 }
 
+namespace {
+
+// Distancia de edición entre dos nombres de comando.
+std::size_t distanciaEdicion(const std::string& a, const std::string& b) {
+    std::vector<std::size_t> fila(b.size() + 1);
+    for (std::size_t j = 0; j <= b.size(); ++j) fila[j] = j;
+    for (std::size_t i = 1; i <= a.size(); ++i) {
+        std::size_t diag = fila[0];
+        fila[0] = i;
+        for (std::size_t j = 1; j <= b.size(); ++j) {
+            const std::size_t arriba = fila[j];
+            fila[j] = std::min({fila[j] + 1, fila[j - 1] + 1, diag + (a[i - 1] == b[j - 1] ? 0 : 1)});
+            diag = arriba;
+        }
+    }
+    return fila[b.size()];
+}
+
+// El único comando del catálogo a una letra del nombre ("scene.objects.addcomponent"
+// → "scene.object.addcomponent"); vacío si no hay uno solo.
+std::string comandoAUnaLetra(const std::string& nombre) {
+    std::string encontrado;
+    for (ComandoCLI c : todosLosComandos()) {
+        const std::string real = textoDesdeComando(c);
+        if (distanciaEdicion(nombre, real) != 1) continue;
+        if (!encontrado.empty()) return {};
+        encontrado = real;
+    }
+    return encontrado;
+}
+
+}  // namespace
+
 ToolResult EjecutarComandoTool::execute(const nlohmann::json& args, const ToolContext& ctx) {
-    const std::string comando = args.value("comando", std::string());
-    if (comando.empty()) return ToolResult::error("Falta 'comando'");
+    std::string comando = args.value("comando", std::string());
+    std::string corregido;  // nombre pedido, si se corrigió
+    if (!comando.empty() && comandoDesdeTexto(comando) == ComandoCLI::Desconocido) {
+        const std::string real = comandoAUnaLetra(comando);
+        if (!real.empty()) {
+            corregido = comando;
+            comando = real;
+        }
+    }
+    if (comando.empty()) {
+        // Sugerencia por los argumentos que sí mandó: los comandos que usan
+        // más de esos nombres.
+        nlohmann::json dados = args;
+        for (const char* clave : {"argumentos", "arguments", "args"}) {
+            if (args.contains(clave) && args[clave].is_object()) dados = args[clave];
+        }
+        std::vector<std::pair<int, std::string>> candidatos;
+        for (const auto& a : funshi::ayudaComandos()) {
+            int coincidencias = 0;
+            for (const auto& arg : a.argumentos) coincidencias += dados.is_object() && dados.contains(arg.nombre);
+            if (coincidencias >= 2) candidatos.push_back({coincidencias, a.comando});
+        }
+        std::sort(candidatos.begin(), candidatos.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
+        std::string msg = "Falta 'comando': ejecutar_comando necesita {\"comando\":\"nombre.exacto\",\"argumentos\":{...}}.";
+        if (!candidatos.empty()) {
+            msg += " Por los argumentos, quizá sea " + candidatos[0].second;
+            if (candidatos.size() > 1 && candidatos[1].first == candidatos[0].first) msg += " o " + candidatos[1].second;
+            msg += ".";
+        }
+        return ToolResult::error(msg);
+    }
     if (comandoDesdeTexto(comando) == ComandoCLI::Desconocido) {
-        return ToolResult::error("Comando desconocido: " + comando +
-                                 ". Usa buscar_comandos para encontrar el nombre correcto.");
+        std::string msg = "Comando desconocido: " + comando + ".";
+        std::string bajo = comando;
+        std::transform(bajo.begin(), bajo.end(), bajo.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (bajo.find("script") != std::string::npos || bajo.find("code") != std::string::npos ||
+            bajo.find("codigo") != std::string::npos || bajo.find("file") != std::string::npos) {
+            // Los inventados más comunes: el código de un script es un archivo de src/.
+            msg += " El código de un script se escribe con project.src.create {\"project\":P,\"path\":\"Scripts/Nombre.cpp\","
+                   "\"file\":true,\"content\":CODIGO} (o project.src.write si ya existe), y se compila con script.compile.";
+        } else {
+            // Los comandos más parecidos por sus palabras.
+            std::string consulta = comando;
+            std::replace(consulta.begin(), consulta.end(), '.', ' ');
+            std::string sugeridos;
+            for (const auto& r : conocimiento::BaseConocimiento::global()->buscar(consulta, 6)) {
+                if (r.documento->tipo != conocimiento::Documento::Tipo::Comando) continue;
+                sugeridos += (sugeridos.empty() ? "" : ", ") + r.documento->id;
+            }
+            if (!sugeridos.empty()) msg += " Comandos parecidos: " + sugeridos + ".";
+        }
+        return ToolResult::error(msg + " Usa buscar_comandos si no es ninguno de estos.");
     }
     if (bloqueados().count(comando)) {
         return ToolResult::error("El agente no puede ejecutar " + comando +
@@ -144,6 +225,11 @@ ToolResult EjecutarComandoTool::execute(const nlohmann::json& args, const ToolCo
     }
 
     ToolResult r = executeCommand(comando, argumentos);
+    if (!corregido.empty()) {
+        const std::string nota = "[Corregí el comando " + corregido + " → " + comando + "; usa ese nombre.]\n";
+        if (r.ok()) r.text = nota + r.text;
+        else r.errorMessage = nota + r.errorMessage;
+    }
     if (r.ok() && r.text.size() > kMaxResultado) {
         r.text = r.text.substr(0, kMaxResultado) +
                  "…[resultado recortado: usa un comando más específico para ver el resto]";

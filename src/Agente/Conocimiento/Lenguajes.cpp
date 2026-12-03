@@ -50,7 +50,7 @@ const std::vector<Lenguaje>& lenguajes() {
         {"SQL", {".sql"}, "consultas a bases de datos", true},
         {"HTML", {".html", ".htm"}, "interfaces HTML del motor", false},
         {"CSS", {".css"}, "estilos de interfaces HTML", false},
-        {"JSON", {".json"}, "datos; el motor lo usa para tilesets y perfiles de partículas", false},
+        {"JSON", {".json"}, "datos; el motor lo usa para tilesets, perfiles de partículas y clips de animación (.anim.json)", false},
         {"XML", {".xml"}, "datos", false},
         {"YAML", {".yaml", ".yml"}, "configuración", false},
         {"TOML", {".toml"}, "configuración", false},
@@ -115,7 +115,7 @@ std::string documentoLenguajes() {
     }
     s += "\nArchivos que reconoce el motor:\n";
     for (const auto& [tipo, exts] : porTipo) s += "- " + tipo + ": " + exts + "\n";
-    s += "- Tileset / Perfil de partículas: .json (según su contenido)\n"
+    s += "- Tileset / Perfil de partículas / Clip de animación: .json / .anim.json (según su contenido)\n"
          "- Escenas: las guarda el propio motor (SceneBBDDObjetos.txt y Scene/Object*.db); se "
          "modifican con los comandos scene.*, nunca editando esos archivos.\n";
 

@@ -57,8 +57,8 @@ void probarUsoDeComandos() {
     const auto crear = esquemaDe(*reg, "project.create");
     CHECK(crear["required"] == nlohmann::ordered_json::array({"name"}), "esquemas: dimension opcional en project.create");
     const auto obj = esquemaDe(*reg, "scene.object.create");
-    CHECK(claves(obj) == (std::vector<std::string>{"project", "name", "parentId"}) &&
-              obj["properties"]["parentId"]["type"] == "integer",
+    CHECK(claves(obj) == (std::vector<std::string>{"project", "name", "parentId", "position", "components"}) &&
+              obj["properties"]["parentId"]["type"] == "integer" && obj["properties"]["components"]["type"] == "array",
           "esquemas: project primero, tipos de la ayuda");
     bool todasDescritas = true;
     for (const auto& s : reg->specs()) {
@@ -83,7 +83,7 @@ void probarUsoDeComandos() {
         std::vector<llm::ChatMessage> h{llm::ChatMessage::user("hola")};
         bucle.run(h);
         const std::string sistema = registro->llamadas.at(0).mensajes.front().content;
-        CHECK(sistema.find("scene.object.create(project*:texto, name*:texto, parentId:entero)") != std::string::npos,
+        CHECK(sistema.find("scene.object.create(project*:texto, name*:texto, parentId:entero, position:[x,y,z], components:[{componentType,...}])") != std::string::npos,
               "firma: tipos y orden de la ayuda");
         CHECK(sistema.find("scene.object.settag(project*:texto, id*:entero, tag*:texto)") != std::string::npos,
               "firma: obligatorios marcados");
@@ -118,6 +118,28 @@ void probarUsoDeComandos() {
           "proyecto reconocido: ruta sin proyecto conocido");
     CHECK(!harness->ejecutarTexto("scene.list", {{"project", "NoExiste"}}).respuesta.correcta,
           "proyecto reconocido: un nombre desconocido sigue fallando");
+    // Con las correcciones del agente y un proyecto activo, un nombre que no
+    // existe se lleva al activo y el resultado lo avisa.
+    harness->setCorreccionesDelAgente(true);
+    harness->setProyectoPorDefecto("Pdef");
+    {
+        const auto r = harness->ejecutarTexto("scene.list", {{"project", "Space Invaders"}});
+        CHECK(r.respuesta.correcta && r.respuesta.resultado.value("nota", "").find("\"Pdef\"") != std::string::npos,
+              "proyecto inexistente con proyecto activo: usa el activo y lo avisa");
+    }
+    {
+        // Un proyecto creado en el pedido pasa a ser conocido: no se redirige al activo.
+        funshi::Solicitud nuevo;
+        nuevo.comando = "project.create";
+        nuevo.argumentos = {{"name", "PNuevoPedido"}, {"dimension", 2}};
+        harness->ejecutar(nuevo);
+        const auto r = harness->ejecutarTexto("scene.list", {{"project", "PNuevoPedido"}});
+        CHECK(r.respuesta.correcta && r.respuesta.resultado.value("project", "") == "PNuevoPedido" &&
+                  !r.respuesta.resultado.contains("nota"),
+              "proyecto creado en el pedido: los comandos siguientes lo usan");
+    }
+    harness->setCorreccionesDelAgente(false);
+    harness->setProyectoPorDefecto("");
     harness->setProyectosConocidos({});
 
     // 4. Error de argumentos: el resultado enseña el uso correcto.
@@ -148,6 +170,45 @@ void probarUsoDeComandos() {
         CHECK(sc.ok() && sc.name == "ejecutar_comando", "sanitizador: llamada envuelta en tool_call");
         llm::ToolContext ctx;
         CHECK(sc.ok() && reg->byName("ejecutar_comando")->execute(sc.args, ctx).ok(), "ejecutar_comando: acepta \"arguments\"");
+    }
+
+    // 4a. Sin "comando": el error sugiere uno por los argumentos; listas
+    // escritas como texto llegan al comando como listas.
+    {
+        llm::ToolContext ctx;
+        const auto tool = reg->byName("ejecutar_comando");
+        const auto sin = tool->execute({{"argumentos", {{"componentType", "SpriteRenderer"}, {"tint", "[1,0,0,1]"}, {"id", 1}}}}, ctx);
+        CHECK(!sin.ok() && sin.render().find("quizá sea scene.object.addcomponent") != std::string::npos,
+              "ejecutar_comando: sin comando sugiere el que usa esos argumentos (" + sin.render() + ")");
+        const auto creado = tool->execute({{"comando", "scene.object.create"}, {"argumentos", {{"project", "Pdef"}, {"name", "Texto"}}}}, ctx);
+        const int id = creado.ok() ? nlohmann::json::parse(creado.text).value("id", 0) : 0;
+        const auto sprite = tool->execute({{"comando", "scene.object.addcomponent"},
+                                           {"argumentos", {{"project", "Pdef"}, {"id", id}, {"componentType", "SpriteRenderer"},
+                                                           {"tint", "[1, 0, 0, 1]"}, {"size", "[2,1]"}}}}, ctx);
+        const auto obj = tool->execute({{"comando", "scene.object.get"}, {"argumentos", {{"project", "Pdef"}, {"id", id}}}}, ctx);
+        bool rojo = false;
+        if (obj.ok()) {
+            const auto leido = nlohmann::json::parse(obj.text);
+            for (const auto& c : leido["object"]["components"]) {
+                if (c.value("typeName", "") == "SpriteRenderer") rojo = c["tint"][1] == 0.0 && c["size"][0] == 2.0;
+            }
+        }
+        CHECK(sprite.ok() && rojo, "ejecutar_comando: \"tint\":\"[1,0,0,1]\" como texto llega como lista");
+    }
+
+    {
+        llm::ToolContext ctx;
+        const auto tool = reg->byName("ejecutar_comando");
+        const auto inventado = tool->execute({{"comando", "script.create"}, {"argumentos", {{"project", "Pdef"}}}}, ctx);
+        CHECK(!inventado.ok() && inventado.render().find("project.src.create") != std::string::npos,
+              "ejecutar_comando: script.create inventado orienta a project.src.create");
+        const auto letra = tool->execute({{"comando", "scene.objects.list"}, {"argumentos", {{"project", "Pdef"}}}}, ctx);
+        const auto typo = tool->execute({{"comando", "scene.lists"}, {"argumentos", {{"project", "Pdef"}}}}, ctx);
+        CHECK(typo.ok() && typo.text.find("Corregí el comando scene.lists → scene.list") != std::string::npos && !letra.ok(),
+              "ejecutar_comando: un nombre a una letra de un solo comando se corrige");
+        const auto otro = tool->execute({{"comando", "scene.object.move"}, {"argumentos", {{"project", "Pdef"}}}}, ctx);
+        CHECK(!otro.ok() && otro.render().find("Comandos parecidos: scene.object") != std::string::npos,
+              "ejecutar_comando: un comando desconocido sugiere los parecidos (" + otro.render() + ")");
     }
 
     // 4b. Formatos de llamada de modelos chicos.

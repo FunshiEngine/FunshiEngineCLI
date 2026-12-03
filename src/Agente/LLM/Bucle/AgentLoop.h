@@ -113,7 +113,33 @@ std::string inferirLlamadaSinNombre(const std::string& texto, const ToolRegistry
 // final ("fin de la respuesta", "Respuesta al usuario" con un único texto):
 // devuelve ese texto, o vacío si no lo parece.
 std::string respuestaDisfrazada(const std::string& herramienta, const nlohmann::json& args);
+// La respuesta termina anunciando lo que va a hacer ("Ahora voy a crear…")
+// en lugar de hacerlo. No cuenta si termina en pregunta.
+bool pareceAnuncio(const std::string& texto);
+// La respuesta termina preguntando si seguir ("¿Te gustaría continuar?"):
+// el pedido ya lo pidió.
+bool pidePermisoParaSeguir(const std::string& texto);
+// El texto trae el comienzo de una llamada ({"comando"…, {"tool"…) que no se
+// pudo leer como tal.
+bool pareceLlamadaRota(const std::string& texto);
+// La respuesta cierra diciendo que algo falta o que lo haga otro
+// ("Necesitamos los scripts…", "no se pudo…", "deberás crear…").
+bool dejaTrabajoPendiente(const std::string& texto);
+// Quita las líneas que repiten (con contenido) a la anterior.
+std::string sinLineasRepetidas(const std::string& texto);
+// Achica los resultados de herramientas del historial salvo los `conservar`
+// más recientes: los de más de `largoMaximo` caracteres quedan en su comienzo
+// y una nota. Así el contexto no crece con salidas que ya se usaron.
+void compactarResultados(std::vector<ChatMessage>& messages, std::size_t conservar, std::size_t largoMaximo = 900);
+// Comando que ejecuta la llamada (el de ejecutar_comando, o la herramienta).
+std::string comandoEfectivo(const std::string& herramienta, const nlohmann::json& args);
+// Firma de una llamada: herramienta y argumentos (sin importar el orden de las claves).
+std::string firmaLlamada(const std::string& herramienta, const nlohmann::json& args);
+// Comandos que crean algo: repetirlos con los mismos argumentos lo duplica.
+bool esCreacion(const std::string& comando);
 }  // namespace detalle
+
+class PlanTrabajo;
 
 /**
  * Bucle principal: modelo → tool → modelo → tool...
@@ -149,6 +175,11 @@ public:
 
     // Máximo de rondas modelo+herramienta
     int maxIterations = 8;
+    // Avisos para seguir trabajando que puede recibir el modelo en un turno
+    // (respuesta vacía, anuncio sin herramienta, plan con pasos pendientes).
+    static constexpr int kMaxAvisosContinuar = 4;
+    // Reintentos de una ronda tras un error reintentable del modelo.
+    static constexpr int kMaxReintentos = 2;
 
     /**
      * Ejecuta el loop con callback de eventos para UI en vivo.
@@ -188,6 +219,11 @@ public:
     // ejemplo). Sin esto, se niegan.
     using SolicitudPermiso = std::function<PermissionDecision(const PermissionRequest&)>;
     void setSolicitudPermiso(SolicitudPermiso s) { solicitudPermiso_ = std::move(s); }
+    // Plan de trabajo del turno (el de la herramienta plan_trabajo): con pasos
+    // pendientes el turno no termina y cada resultado lleva en qué va.
+    void setPlan(std::shared_ptr<PlanTrabajo> plan) { plan_ = std::move(plan); }
+    // Espera entre reintentos (ms por intento); las pruebas la ponen en 0.
+    void setEsperaReintentoMs(long ms) { esperaReintentoMs_ = ms; }
 
 private:
     std::shared_ptr<LlmGateway> gateway_;
@@ -202,6 +238,11 @@ private:
     FormatoAclaracion formatoAclaracion_ = FormatoAclaracion::MensajeNuevo;
     DocumentacionPara documentacionAclaracion_;
     SolicitudPermiso solicitudPermiso_;
+    std::shared_ptr<PlanTrabajo> plan_;
+    long esperaReintentoMs_ = 1500;
+    // Motivo para no cerrar el turno con esta respuesta sin herramientas
+    // (vacío = la respuesta cierra el turno).
+    std::string motivoParaSeguir(const std::string& respuesta) const;
     // Mensajes a los que se agregó documentación en el turno: (índice,
     // largo sin ella). Al terminar el turno se recortan.
     std::vector<std::pair<std::size_t, std::size_t>> recortesTurno_;

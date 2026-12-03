@@ -93,10 +93,17 @@ Solicitud Harness::conProyectoPorDefecto(const Solicitud& solicitud) const {
         const bool existe = std::find(proyectosConocidos_.begin(), proyectosConocidos_.end(), valor) !=
                             proyectosConocidos_.end();
         if (existe) return solicitud;
-        const std::string real = proyectoReconocido(valor, proyectosConocidos_);
+        std::string real = proyectoReconocido(valor, proyectosConocidos_);
+        // Un nombre que no existe con un proyecto activo: el agente trabaja
+        // sobre el activo (los modelos chicos inventan un nombre a partir del
+        // pedido, "Space Invaders", y no lo corrigen con el error).
+        const bool alActivo = real.empty() && correccionesAgente_ && !proyectoPorDefecto_.empty() &&
+                              solicitud.comando != "project.create";
+        if (alActivo) real = proyectoPorDefecto_;
         if (real.empty()) return solicitud;
         Solicitud copia = solicitud;
         copia.argumentos["project"] = real;
+        if (alActivo) copia.argumentos["__proyectoPedido"] = valor;
         return copia;
     }
     if (proyectoPorDefecto_.empty()) return solicitud;
@@ -224,6 +231,12 @@ ResultadoComando Harness::ejecutar(const Solicitud& solicitud,
     }
 
     Solicitud efectiva = conProyectoPorDefecto(solicitud);
+    // Proyecto inexistente reemplazado por el activo: se avisa en el resultado.
+    std::string proyectoPedido;
+    if (efectiva.argumentos.is_object() && efectiva.argumentos.contains("__proyectoPedido")) {
+        proyectoPedido = efectiva.argumentos["__proyectoPedido"].get<std::string>();
+        efectiva.argumentos.erase("__proyectoPedido");
+    }
     if (correccionesAgente_ && efectiva.argumentos.is_object()) {
         // Un argumento en null es un argumento ausente (los comandos esperan
         // el tipo declarado o nada).
@@ -247,6 +260,19 @@ ResultadoComando Harness::ejecutar(const Solicitud& solicitud,
     // rechazoDeArchivo puede marcar sobrescribir=true para el caso "conserva contenido";
     // se pasa al comando solo cuando la protección del agente lo permitió explícitamente.
     ResultadoComando resultado = motivo ? *motivo : ejecutarSolicitud(efectiva);
+    // Un proyecto creado en este pedido pasa a ser conocido: los comandos que
+    // siguen lo nombran y no deben tomarse por inexistentes.
+    if (resultado.respuesta.correcta && efectiva.comando == "project.create" && resultado.respuesta.resultado.is_object()) {
+        const std::string creado = resultado.respuesta.resultado.value("name", std::string());
+        if (!creado.empty() && std::find(proyectosConocidos_.begin(), proyectosConocidos_.end(), creado) ==
+                                   proyectosConocidos_.end()) {
+            proyectosConocidos_.push_back(creado);
+        }
+    }
+    if (!proyectoPedido.empty() && resultado.respuesta.correcta && resultado.respuesta.resultado.is_object()) {
+        resultado.respuesta.resultado["nota"] = "El proyecto \"" + proyectoPedido + "\" no existe: usé el proyecto activo \"" +
+                                               proyectoPorDefecto_ + "\". Usa ese nombre.";
+    }
 
     EntradaAuditoria entrada;
     entrada.marcaTiempo = auditoria_.ahoraIso8601();

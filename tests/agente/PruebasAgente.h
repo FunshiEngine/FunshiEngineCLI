@@ -85,5 +85,6 @@ void probarDocumentos();
 void probarTareas();
 void probarTuneles();
 void probarChat();
+void probarContinuidad();
 
 }  // namespace pruebas_agente

@@ -5,6 +5,7 @@
 */
 #include "Agente/Conocimiento/BaseConocimiento.h"
 #include "Agente/Conocimiento/Lenguajes.h"
+#include "Agente/Conocimiento/GuiaJuegos.h"
 #include "Agente/Conocimiento/GuiaScripts.h"
 #include "Agente/Conocimiento/GuiasEjecutables.h"
 
@@ -127,6 +128,28 @@ BaseConocimiento::BaseConocimiento(const fs::path& dirUsuario) {
                        "movimiento rotar rote gire girar saltar salte disparar dispare atacar imprimir imprima consola "
                        "teclado tecla teclas wasd espacio colision choque jugador enemigo plantilla estructura api "
                        "nativo iniciar actualizar onstart onupdate");
+    }
+    {
+        Documento d;
+        d.tipo = Documento::Tipo::Guia;
+        d.id = "guia.juego-2d";
+        d.titulo = "Hacer un juego 2D completo: cámara, sprites, scripts y puntaje";
+        d.contenido = "## Guía: " + d.titulo + "\n" + documentoJuego2D();
+        agregar(d, d.titulo + " " + d.titulo +
+                       " juego juego juegos completo entero 2d plataformas arcade sprite sprites camara cámara "
+                       "pantalla limites límites visible color tamano tamaño puntaje puntos marcador choque "
+                       "colision rebote teclado jugador enemigo pelota nave " + d.contenido);
+    }
+    {
+        Documento d;
+        d.tipo = Documento::Tipo::Guia;
+        d.id = "guia.juego-pong";
+        d.titulo = "Juego Pong completo (paletas, pelota, marcador)";
+        d.contenido = "## Guía: " + d.titulo + "\n" + documentoPong();
+        // Sin el código en el índice: es largo y diluiría las palabras clave.
+        agregar(d, d.titulo + " " + d.titulo +
+                       " pong pong pong ping tenis paleta paletas raqueta raquetas pelota bola rebote rebota "
+                       "marcador puntos dos jugadores arcade clasico clásico juego juego completo 2d");
     }
     if (!dirUsuario.empty()) cargarDocumentosUsuario(dirUsuario);
     indice_.construir();

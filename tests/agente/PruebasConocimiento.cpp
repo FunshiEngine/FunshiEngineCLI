@@ -36,8 +36,8 @@ bool apareceEntre(const con::BaseConocimiento& base, const std::string& pedido, 
 
 void probarConocimiento() {
     const con::BaseConocimiento base;
-    CHECK(base.tamano() == funshi::ayudaComandos().size() + con::guiasIncluidas().size() + 2,
-          "la base contiene todos los comandos, las guías, la de lenguajes y la de scripts");
+    CHECK(base.tamano() == funshi::ayudaComandos().size() + con::guiasIncluidas().size() + 4,
+          "la base contiene todos los comandos, las guías, la de lenguajes, la de scripts y las de juegos");
 
     // Lenguajes y archivos del motor (la parte del motor sale de TiposArchivo).
     const std::string doc = con::documentoLenguajes();
@@ -59,8 +59,13 @@ void probarConocimiento() {
         const std::string g = con::documentoScripts();
         CHECK(g.find("implements Comportamiento") != std::string::npos &&
                   g.find("FUNSHI_CREAR_COMPORTAMIENTO") != std::string::npos &&
-                  g.find("Nativo.teclaSostiene") != std::string::npos && g.find("public void actualizar(long objeto") != std::string::npos,
-              "scripts: la guía trae plantillas del motor, reglas y API");
+                  g.find("Nativo.teclaSostiene") != std::string::npos && g.find("public void actualizar(long objeto") != std::string::npos &&
+                  g.find("emisorEmitirRafaga") != std::string::npos &&
+                  g.find("fijarCursorBloqueado") != std::string::npos &&
+                  g.find("interfazNativaEstablecerTamanoWidget") != std::string::npos &&
+                  g.find("animadorClip") != std::string::npos &&
+                  g.find("esqueletoReproducirClip") != std::string::npos,
+              "scripts: la guía trae plantillas del motor, reglas y API v16");
         const auto r = base.buscar("crea un script que mueva al jugador con WASD", 3);
         bool encontrada = false;
         for (const auto& x : r) encontrada = encontrada || x.documento->id == "guia.scripts-motor";

@@ -16,6 +16,7 @@
 #include "Agente/Conocimiento/BaseConocimiento.h"
 #include "Agente/Documentos/BaseDocumentos.h"
 #include "Agente/LLM/Bucle/AgentLoop.h"
+#include "Agente/LLM/Bucle/PlanTrabajo.h"
 #include "Agente/LLM/Cliente/LlmGateway.h"
 #include "Agente/LLM/Herramientas/PerfilesHerramientas.h"
 #include "Agente/Subagentes/HerramientaSubagentes.h"
@@ -32,6 +33,8 @@ namespace funshi {
 namespace llm = agente::llm;
 
 namespace {
+
+constexpr int kMaxRondasPrincipal = 40;
 
 std::set<std::string> nombresHerramientas(const llm::ToolRegistry& registro) {
     std::set<std::string> nombres;
@@ -228,8 +231,14 @@ Silvy::RespuestaProcesada Silvy::enviarAlLlm(const std::string& mensaje, SesionA
 
     auto registro = llm::crearRegistroPerfil(harness, "completo");
     registro->add(std::make_shared<agente::LanzarSubagentesTool>(gestor));
+    // Plan del pedido: con pasos pendientes el bucle no cierra el turno.
+    auto plan = std::make_shared<llm::PlanTrabajo>();
+    registro->add(std::make_shared<llm::PlanTrabajoTool>(plan));
     llm::AgentLoop bucle(crearGateway(), registro, estado->nativas, estado->toolTimeoutMs);
-    bucle.setMaxIterations(10);
+    // Un pedido grande (un juego) lleva decenas de llamadas; el plan y los
+    // avisos del bucle deciden cuándo termina, el tope solo evita bucles sin fin.
+    bucle.setMaxIterations(kMaxRondasPrincipal);
+    bucle.setPlan(plan);
     bucle.setInstrucciones(agente::instruccionesPrincipal(true, proyecto));
     sesion.cancelar->store(false);
     bucle.setCancelFlag(sesion.cancelar);
