@@ -18,6 +18,7 @@
 */
 #include "Escena/SerializacionEscena.h"
 
+#include <Configuracion/EditorConfig.h>
 #include <Objetos/Componentes/Render/Color.h>
 #include <Objetos/Componentes/Render/Model.h>
 #include <Objetos/Componentes/Scripting/Script.h>
@@ -25,21 +26,54 @@
 #include <Objetos/Componentes/Audio/AudioSource.h>
 #include <Objetos/Componentes/Interfaz/InterfaceComponent.h>
 #include <Objetos/Componentes/Juego2D/Tilemap.h>
+#include <Objetos/Componentes/Colliders/CubeCollider.h>
+#include <Objetos/Componentes/Escena/CameraComponent.h>
 #include <Objetos/Componentes/Render/Material.h>
+#include <Objetos/Componentes/Render/Skybox.h>
 #include <Objetos/Componentes/Render/SpriteRenderer.h>
 
+#include <cmath>
 #include <functional>
 #include <typeinfo>
 
+#if defined(__GNUG__)
+#include <cxxabi.h>
+
+#include <cstdlib>
+#include <memory>
+#endif
+
 namespace funshi {
+
+namespace {
+
+// Nombre legible de la clase: GCC/Clang dan el nombre "mangled"
+// (14SpriteRenderer) y MSVC "class SpriteRenderer".
+std::string nombreDeClase(const std::type_info& tipo) {
+    std::string nombre = tipo.name();
+#if defined(__GNUG__)
+    int estado = 0;
+    std::unique_ptr<char, void (*)(void*)> legible(abi::__cxa_demangle(nombre.c_str(), nullptr, nullptr, &estado),
+                                                   std::free);
+    if (estado == 0 && legible) nombre = legible.get();
+#endif
+    if (nombre.rfind("class ", 0) == 0) nombre = nombre.substr(6);
+    else if (nombre.rfind("struct ", 0) == 0) nombre = nombre.substr(7);
+    return nombre;
+}
+
+nlohmann::json floats(const float* v, int n) {
+    nlohmann::json a = nlohmann::json::array();
+    for (int i = 0; i < n; ++i) a.push_back(std::round(static_cast<double>(v[i]) * 1000.0) / 1000.0);
+    return a;
+}
+
+}  // namespace
 
 nlohmann::json componenteJson(Component* comp) {
     nlohmann::json result;
     result["type"] = typeid(*comp).name();
-    std::string typeName = typeid(*comp).name();
-    if (typeName.rfind("class ", 0) == 0) typeName = typeName.substr(6);
-    else if (typeName.rfind("struct ", 0) == 0) typeName = typeName.substr(7);
-    result["typeName"] = typeName;
+    result["typeName"] = nombreDeClase(typeid(*comp));
 
     if (auto* transform = dynamic_cast<Transform*>(comp)) {
         float* pos = transform->getTranslatef();
@@ -49,7 +83,7 @@ nlohmann::json componenteJson(Component* comp) {
         result["rotation"] = {rot[0], rot[1], rot[2], rot[3]};
         result["scale"] = {scale[0], scale[1], scale[2]};
     } else if (auto* script = dynamic_cast<Script*>(comp)) {
-        result["scriptPath"] = script->getPath();
+        result["scriptPath"] = EditorConfig::relativizarRuta(script->getPath());
         result["className"] = script->getNameClass();
         nlohmann::json campos = nlohmann::json::array();
         for (const auto& def : script->obtenerCampos()) {
@@ -60,26 +94,53 @@ nlohmann::json componenteJson(Component* comp) {
         }
         result["serializeFields"] = std::move(campos);
     } else if (auto* model = dynamic_cast<Model*>(comp)) {
-        result["modelPath"] = model->getPath();
+        result["modelPath"] = EditorConfig::relativizarRuta(model->getPath());
     } else if (auto* color = dynamic_cast<Color*>(comp)) {
         const float* c = color->getColor();
         if (c) result["color"] = {c[0], c[1], c[2], c[3]};
     } else if (auto* audio = dynamic_cast<AudioSource*>(comp)) {
-        result["clip"] = audio->getRutaClip();
+        result["clip"] = EditorConfig::relativizarRuta(audio->getRutaClip());
     } else if (auto* interfaz = dynamic_cast<InterfaceComponent*>(comp)) {
-        result["html"] = interfaz->getRutaHtml();
+        result["html"] = EditorConfig::relativizarRuta(interfaz->getRutaHtml());
     } else if (auto* sprite = dynamic_cast<SpriteRenderer*>(comp)) {
-        result["texture"] = sprite->getRutaTextura();
+        result["texture"] = EditorConfig::relativizarRuta(sprite->getRutaTextura());
+        result["tint"] = floats(sprite->getTint(), 4);
+        result["size"] = floats(sprite->getTamano(), 2);
+        result["filter"] = sprite->getFiltroCercano() ? "nearest" : "linear";
     } else if (auto* tilemap = dynamic_cast<Tilemap*>(comp)) {
-        result["tileset"] = tilemap->getRutaTileset();
+        result["tileset"] = EditorConfig::relativizarRuta(tilemap->getRutaTileset());
     } else if (auto* material = dynamic_cast<Material*>(comp)) {
-        // Solo los mapas que tiene (texturas que usa).
+        // Solo los mapas que tiene (texturas que usa) + tiling UV.
         for (const auto& [clave, ruta] : {std::pair<const char*, const std::string*>{"diffuseMap", &material->getDiffuseMapPath()},
                                           {"specularMap", &material->getSpecularMapPath()},
                                           {"normalMap", &material->getNormalMapPath()},
                                           {"emissionMap", &material->getEmissionMapPath()}}) {
-            if (!ruta->empty()) result[clave] = *ruta;
+            if (!ruta->empty()) result[clave] = EditorConfig::relativizarRuta(*ruta);
         }
+        result["uvScale"] = floats(material->getUvScale(), 2);
+        result["uvOffset"] = floats(material->getUvOffset(), 2);
+        result["shininess"] = std::round(static_cast<double>(material->getShininess()) * 1000.0) / 1000.0;
+    } else if (auto* sky = dynamic_cast<Skybox*>(comp)) {
+        result["visible"] = sky->getVisible();
+        result["fogEnabled"] = sky->getFogEnabled();
+        result["fogColor"] = floats(sky->getFogColor(), 3);
+        result["fogStart"] = sky->getFogStart();
+        result["fogEnd"] = sky->getFogEnd();
+        result["faces"] = {
+            {"px", EditorConfig::relativizarRuta(sky->getCaraMasX())},
+            {"nx", EditorConfig::relativizarRuta(sky->getCaraMenosX())},
+            {"py", EditorConfig::relativizarRuta(sky->getCaraMasY())},
+            {"ny", EditorConfig::relativizarRuta(sky->getCaraMenosY())},
+            {"pz", EditorConfig::relativizarRuta(sky->getCaraMasZ())},
+            {"nz", EditorConfig::relativizarRuta(sky->getCaraMenosZ())},
+        };
+    } else if (auto* cubo = dynamic_cast<CubeCollider*>(comp)) {
+        result["radio"] = cubo->getRadio();
+        result["halfExtents"] = floats(cubo->getHalfExtents(), 3);
+    } else if (auto* cam = dynamic_cast<CameraComponent*>(comp)) {
+        result["fov"] = cam->getFov();
+        result["near"] = cam->getNearPlane();
+        result["far"] = cam->getFarPlane();
     }
     // Otros componentes: solo el tipo.
 

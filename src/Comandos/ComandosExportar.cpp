@@ -1,0 +1,149 @@
+/*
+    FunshiEngineCLI - CLI de automatización del motor FunshiEngineGL
+    Copyright 2026 Gianfranco Ivan Enrique
+    SPDX-License-Identifier: Apache-2.0
+*/
+#include "Comandos/ComandosExportar.h"
+
+#include <Configuracion/ProjectPaths.h>
+#include <Exportador/GameExporter.h>
+#include <Exportador/PrecondicionesExportacion.h>
+
+#include "Comandos/ComandosComun.h"
+#include "Nucleo/Registro.h"
+#include "Validacion/ValidacionArgs.h"
+
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+#include <deque>
+#include <mutex>
+#include <string>
+#include <thread>
+
+namespace funshi {
+
+namespace {
+
+constexpr std::size_t kLineasDeLog = 25;
+
+std::string minusculas(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+// Nombre válido para carpeta y ejecutable: letras, dígitos, '-' y '_'.
+bool nombreValido(const std::string& nombre) {
+    return !nombre.empty() && nombre.size() <= 64 &&
+           std::all_of(nombre.begin(), nombre.end(), [](unsigned char c) { return std::isalnum(c) || c == '-' || c == '_'; });
+}
+
+}  // namespace
+
+ResultadoComando proyectoExportar(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string proyecto;
+    ResultadoComando resultado;
+    if (!resolverProyectoDesdeArgs(argumentos, proyecto, resultado)) return resultado;
+    std::string error;
+    if (!validarArgumentos(argumentos, {{"platform", false, nlohmann::json::value_t::string},
+                                        {"executable", false, nlohmann::json::value_t::string},
+                                        {"name", false, nlohmann::json::value_t::string}},
+                           error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+    const std::string ejecutable = argumentos.value("executable", proyecto);
+    const std::string nombre = argumentos.value("name", proyecto);
+    if (!nombreValido(ejecutable) || !nombreValido(nombre)) {
+        error = "executable y name solo pueden tener letras, números, '-' y '_'";
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    const auto plataformas = GameExporter::plataformasDisponibles();
+    if (plataformas.empty()) {
+        error = "Este build del motor no puede exportar para ninguna plataforma";
+        registrarErrorOperacional("export_unavailable", error);
+        return ResultadoComando::fallo("export_unavailable", error, codigosSalida::kFalloGeneral);
+    }
+    GameExporter::Plataforma plataforma = plataformas.front();
+    if (argumentos.contains("platform")) {
+        const std::string pedida = minusculas(argumentos["platform"].get<std::string>());
+        bool encontrada = false;
+        std::string disponibles;
+        for (auto p : plataformas) {
+            const std::string etiqueta = minusculas(GameExporter::etiquetaPlataforma(p));
+            disponibles += (disponibles.empty() ? "" : ", ") + etiqueta;
+            if (!pedida.empty() && etiqueta.find(pedida) != std::string::npos) {
+                plataforma = p;
+                encontrada = true;
+            }
+        }
+        if (!encontrada) {
+            error = "Plataforma no disponible: " + pedida + " (disponibles: " + disponibles + ")";
+            registrarErrorUso("invalid_request", error);
+            return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+        }
+    }
+
+    const std::string rutaProyecto = ProjectPaths::directorioProyecto(proyecto);
+    if (!PrecondicionesExportacion::comprobar(proyecto, rutaProyecto, error)) {
+        registrarErrorOperacional("export_failed", error);
+        return ResultadoComando::fallo("export_failed", error, codigosSalida::kFalloGeneral);
+    }
+
+    // Lo que informa el exportador desde su hilo.
+    std::mutex mutex;
+    std::deque<std::string> ultimas;
+    bool exito = false;
+    std::string mensaje;
+    GameExporter::Config cfg;
+    cfg.proyectoOrigen = rutaProyecto;
+    cfg.nombreProyecto = proyecto;
+    cfg.nombreEjecutable = ejecutable;
+    cfg.nombreProyectoExportado = nombre;
+    cfg.plataforma = plataforma;
+    cfg.directorioSalida = ProjectPaths::directorioExportaciones() + "/" + nombre;
+    cfg.onLog = [&](const std::string& linea) {
+        std::lock_guard<std::mutex> lock(mutex);
+        ultimas.push_back(linea);
+        if (ultimas.size() > kLineasDeLog) ultimas.pop_front();
+    };
+    cfg.onFinalizado = [&](bool ok, const std::string& msg) {
+        std::lock_guard<std::mutex> lock(mutex);
+        exito = ok;
+        mensaje = msg;
+    };
+    registrarEvento("Exportación iniciada: " + nombre, proyecto);
+    {
+        GameExporter exportador(cfg);
+        exportador.iniciar();
+        while (!exportador.haTerminado()) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        std::lock_guard<std::mutex> lock(mutex);
+        if (mensaje.empty()) mensaje = exportador.mensajeFinal();
+    }  // el destructor espera al hilo del exportador
+
+    nlohmann::json log = nlohmann::json::array();
+    for (const auto& l : ultimas) log.push_back(l);
+    nlohmann::json out = {{"project", proyecto},
+                          {"platform", GameExporter::etiquetaPlataforma(plataforma)},
+                          {"outputDir", cfg.directorioSalida},
+                          {"executable", ejecutable},
+                          {"message", mensaje},
+                          {"logFile", GameExporter::rutaLogExportacion()},
+                          {"lastLog", log}};
+    if (!exito) {
+        registrarErrorOperacional("export_failed", "Exportación fallida: " + mensaje);
+        ResultadoComando fallo = ResultadoComando::fallo("export_failed", "La exportación falló: " + mensaje +
+                                                                              " (detalle en lastLog y logFile)",
+                                                         codigosSalida::kFalloGeneral);
+        fallo.respuesta.resultado = out;
+        return fallo;
+    }
+    registrarEvento("Exportación terminada: " + cfg.directorioSalida, proyecto);
+    out["exported"] = true;
+    return ResultadoComando::exito(out);
+}
+
+}  // namespace funshi

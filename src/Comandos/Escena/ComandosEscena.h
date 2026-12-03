@@ -56,8 +56,17 @@ ResultadoComando escenaObjetoSetPadre(const nlohmann::json& argumentos);
 // componentType: "Script" | "Model" | "Color" | "AudioSource" | "Collider" | "RigidBody"
 ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentos);
 
-// scene.object.create: crea un nuevo GameObject en la escena (padre opcional).
+// scene.object.create: crea un nuevo GameObject en la escena (padre,
+// transform y componentes opcionales).
 ResultadoComando escenaObjetoCrear(const nlohmann::json& argumentos);
+
+// Por conjuntos: cargan y guardan la escena una vez para todo el lote.
+// scene.objects.create: varios objetos, cada uno como en scene.object.create.
+ResultadoComando escenaObjetosCrear(const nlohmann::json& argumentos);
+// scene.object.addcomponents: varios componentes a uno o varios objetos.
+ResultadoComando escenaObjetoAgregarComponentes(const nlohmann::json& argumentos);
+// scene.object.removecomponents: quita varios tipos de componente de uno o varios objetos.
+ResultadoComando escenaObjetoQuitarComponentes(const nlohmann::json& argumentos);
 
 // scene.object.clone: clona un objeto existente con sus componentes.
 ResultadoComando escenaObjetoClonar(const nlohmann::json& argumentos);
@@ -106,6 +115,10 @@ ResultadoComando escenaAutoSave(const nlohmann::json& argumentos);
 // scene.object.setfield: establece un campo reflejado de un componente Script
 // del objeto, buscandolo por nombre.
 ResultadoComando escenaObjetoSetField(const nlohmann::json& argumentos);
+
+// scene.material.apply: aplica un material/paquete PBR en lote a objetos por
+// ids, tag o namePrefix, con cálculo automático opcional de uvScale por tamaño.
+ResultadoComando escenaMaterialAplicar(const nlohmann::json& argumentos);
 
 }  // namespace funshi
 

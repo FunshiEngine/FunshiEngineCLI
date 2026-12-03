@@ -44,6 +44,11 @@ bool borrarConDescendientes(ContextoEscena& contexto, GameObject* objeto);
 nlohmann::json quitarReferenciasA(SceneRegistry* registro, const std::string& rutaRelativa,
                                   const std::string& rutaAbsoluta);
 
+// Objetos cuyos componentes referencian el archivo (mismo criterio que
+// quitarReferenciasA), sin cambiar nada: [{id, name, componentType}].
+nlohmann::json objetosQueUsan(SceneRegistry* registro, const std::string& rutaRelativa,
+                              const std::string& rutaAbsoluta);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_COMANDOS_BORRADO_H

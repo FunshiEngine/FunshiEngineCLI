@@ -126,72 +126,121 @@ ResultadoComando escenaObjetoSetPadre(const nlohmann::json& argumentosIn) {
 // ---------------------------------------------------------------------------
 // scene.object.create
 // ---------------------------------------------------------------------------
-ResultadoComando escenaObjetoCrear(const nlohmann::json& argumentosIn) {
-    nlohmann::json argumentos = argumentosIn;
-    std::string nombreProyecto;
-    ResultadoComando resultado;
-    if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resultado)) return resultado;
+namespace {
 
-    const std::vector<RequisitoArg> requisitos = {
-        {"name", true, nlohmann::json::value_t::string},
-    };
-    std::string errorValidacion;
-    if (!validarArgumentos(argumentos, requisitos, errorValidacion)) {
-        registrarErrorUso("invalid_request", errorValidacion);
-        return ResultadoComando::fallo("invalid_request", errorValidacion,
-                                      codigosSalida::kErrorUso);
+// [x,y,z] de números (o [ang,x,y,z] para la rotación) en `def[clave]`.
+bool leerVector(const nlohmann::json& def, const char* clave, std::size_t n, float* out, std::string& error) {
+    if (!def.contains(clave)) return false;
+    const auto& v = def[clave];
+    if (!v.is_array() || v.size() < n) {
+        error = std::string(clave) + " debe ser una lista de " + std::to_string(n) + " números";
+        return false;
     }
-
-    std::string nombre = argumentos["name"].get<std::string>();
-    int parentId = 0;
-    if (argumentos.contains("parentId") && argumentos["parentId"].is_number_unsigned()) {
-        parentId = static_cast<int>(argumentos["parentId"].get<unsigned>());
-    }
-
-    ContextoEscena contexto(nombreProyecto);
-    SceneRegistry* registro = &contexto.registro();
-
-    GameObject* padre = nullptr;
-    if (parentId != 0) {
-        padre = findObjectById(registro, parentId);
-        if (!padre) {
-            padre = registro->getRoot();
+    for (std::size_t i = 0; i < n; ++i) {
+        if (!v[i].is_number()) {
+            error = std::string(clave) + " debe ser una lista de " + std::to_string(n) + " números";
+            return false;
         }
-    } else {
-        padre = registro->getRoot();
+        out[i] = static_cast<float>(v[i].get<double>());
     }
+    return true;
+}
+
+}  // namespace
+
+ResultadoComando crearObjetoEnEscena(ContextoEscena& contexto, const nlohmann::json& defIn,
+                                     const std::string& nombreProyecto) {
+    nlohmann::json def = defIn;
+    std::string errorValidacion;
+    if (!validarArgumentos(def, {{"name", true, nlohmann::json::value_t::string},
+                                 {"parentId", false, nlohmann::json::value_t::number_unsigned},
+                                 {"tag", false, nlohmann::json::value_t::string},
+                                 {"active", false, nlohmann::json::value_t::boolean},
+                                 {"components", false, nlohmann::json::value_t::array}},
+                           errorValidacion)) {
+        registrarErrorUso("invalid_request", errorValidacion);
+        return ResultadoComando::fallo("invalid_request", errorValidacion, codigosSalida::kErrorUso);
+    }
+    float pos[3], rot[4], esc[3];
+    const bool conPos = leerVector(def, "position", 3, pos, errorValidacion);
+    const bool conRot = errorValidacion.empty() && leerVector(def, "rotation", 4, rot, errorValidacion);
+    const bool conEsc = errorValidacion.empty() && leerVector(def, "scale", 3, esc, errorValidacion);
+    if (!errorValidacion.empty()) {
+        registrarErrorUso("invalid_request", errorValidacion);
+        return ResultadoComando::fallo("invalid_request", errorValidacion, codigosSalida::kErrorUso);
+    }
+
+    const std::string nombre = def["name"].get<std::string>();
+    const int parentId = def.contains("parentId") ? static_cast<int>(def["parentId"].get<unsigned>()) : 0;
+    SceneRegistry* registro = &contexto.registro();
+    GameObject* padre = parentId != 0 ? findObjectById(registro, parentId) : nullptr;
+    if (!padre) padre = registro->getRoot();
 
     auto* objeto = new GameObject();
-    objeto->setTag("Untagged");
+    objeto->setTag(def.contains("tag") ? def["tag"].get<std::string>() : std::string("Untagged"));
+    if (def.contains("active")) objeto->setState(def["active"].get<bool>());
     // inputName tiene 25 chars, copiar con trunca
     strncpy(objeto->inputName, nombre.c_str(), sizeof(objeto->inputName) - 1);
     objeto->inputName[sizeof(objeto->inputName) - 1] = '\0';
 
-    GameObject* creado = registro->createObject(
-        std::unique_ptr<GameObject>(objeto), padre);
-
+    GameObject* creado = registro->createObject(std::unique_ptr<GameObject>(objeto), padre);
     if (!creado) {
         registrarErrorOperacional("create_failed", "No se pudo crear el objeto");
         return ResultadoComando::fallo("create_failed", "No se pudo crear el objeto",
                                       codigosSalida::kFalloGeneral);
     }
-
     creado->setDirty(true);
     if (padre) padre->setDirty(true);
-
-    registrarOperacionUndo(nombreProyecto, "create", creado->getId(),
-                           nlohmann::json{},
+    if (Transform* t = creado->getComponent<Transform>()) {
+        if (conPos) t->setTranslatef(pos[0], pos[1], pos[2]);
+        if (conRot) t->setRotatef(rot[0], rot[1], rot[2], rot[3]);
+        if (conEsc) t->setScalef(esc[0], esc[1], esc[2]);
+    }
+    registrarOperacionUndo(nombreProyecto, "create", creado->getId(), nlohmann::json{},
                            nlohmann::json{{"name", nombre}, {"parentId", parentId}});
 
-    guardarEscena(contexto, nombreProyecto);
+    nlohmann::json out = {{"id", creado->getId()},
+                          {"name", creado->inputName},
+                          {"parentId", parentId},
+                          {"created", true}};
+    if (def.contains("components")) {
+        nlohmann::json componentes = nlohmann::json::array();
+        for (const auto& c : def["components"]) {
+            if (!c.is_object()) {
+                componentes.push_back({{"error", {{"code", "invalid_request"},
+                                                  {"message", "cada componente es un objeto {componentType, ...}"}}}});
+                continue;
+            }
+            const ResultadoComando r = agregarComponenteAObjeto(creado, c, nombreProyecto);
+            componentes.push_back(r.respuesta.correcta
+                                      ? r.respuesta.resultado
+                                      : nlohmann::json{{"componentType", c.value("componentType", std::string())},
+                                                       {"error", {{"code", r.respuesta.codigoError},
+                                                                  {"message", r.respuesta.mensajeError}}}});
+        }
+        out["components"] = componentes;
+    }
+    return ResultadoComando::exito(out);
+}
 
-    return ResultadoComando::exito({
-        {"project", nombreProyecto},
-        {"id", creado->getId()},
-        {"name", creado->inputName},
-        {"parentId", parentId},
-        {"created", true}
-    });
+ResultadoComando escenaObjetoCrear(const nlohmann::json& argumentosIn) {
+    // Con la lista de varios objetos (y sin name) es el lote.
+    if (argumentosIn.is_object() && !argumentosIn.contains("name") && argumentosIn.contains("objects") &&
+        argumentosIn["objects"].is_array()) {
+        return escenaObjetosCrear(argumentosIn);
+    }
+    nlohmann::json argumentos = argumentosIn;
+    std::string nombreProyecto;
+    ResultadoComando resultado;
+    if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resultado)) return resultado;
+
+    ContextoEscena contexto(nombreProyecto);
+    ResultadoComando r = crearObjetoEnEscena(contexto, argumentos, nombreProyecto);
+    if (!r.respuesta.correcta) return r;
+    guardarEscena(contexto, nombreProyecto);
+    nlohmann::json out = r.respuesta.resultado;
+    out["project"] = nombreProyecto;
+    return ResultadoComando::exito(out);
 }
 // ---------------------------------------------------------------------------
 // scene.object.unparent

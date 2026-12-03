@@ -22,6 +22,7 @@
 #include <Configuracion/ProjectManager.h>
 #include <Configuracion/ProjectPaths.h>
 #include <Assets/AssetPath.h>
+#include <Scenes/Serializacion/ManifiestoAssets.h>
 
 #include "Escena/ContextoEscena.h"
 #include "Escena/SerializacionEscena.h"
@@ -39,6 +40,12 @@
 #include <Objetos/Componentes/Colliders/EsfereCollider.h>
 #include <Objetos/Componentes/Colliders/CubeCollider.h>
 #include <Objetos/Componentes/RigidBody/RigidBody.h>
+#include <Objetos/Componentes/Colliders/TilemapCollider.h>
+#include <Objetos/Componentes/Escena/CameraComponent.h>
+#include <Objetos/Componentes/Interfaz/InterfaceComponent.h>
+#include <Objetos/Componentes/Juego2D/Tilemap.h>
+#include <Objetos/Componentes/Render/Material.h>
+#include <Objetos/Componentes/Render/SpriteRenderer.h>
 
 #include <filesystem>
 #include <fstream>
@@ -54,9 +61,25 @@ std::string tipoComponenteNombre(Component* comp) {
     if (dynamic_cast<Model*>(comp)) return "Model";
     if (dynamic_cast<Color*>(comp)) return "Color";
     if (dynamic_cast<AudioSource*>(comp)) return "AudioSource";
+    if (dynamic_cast<SpriteRenderer*>(comp)) return "SpriteRenderer";
+    if (dynamic_cast<Tilemap*>(comp)) return "Tilemap";
+    if (dynamic_cast<Material*>(comp)) return "Material";
+    if (dynamic_cast<InterfaceComponent*>(comp)) return "Interface";
+    if (dynamic_cast<CameraComponent*>(comp)) return "Camera";
+    // TilemapCollider deriva de Collider: va antes.
+    if (dynamic_cast<TilemapCollider*>(comp)) return "TilemapCollider";
     if (dynamic_cast<Collider*>(comp)) return "Collider";
     if (dynamic_cast<RigidBody*>(comp)) return "RigidBody";
     return "Unknown";
+}
+
+std::string rutaAssetDeComponente(const std::string& valor, const std::string& nombreProyecto) {
+    std::string rel = AssetPath::normalize(valor);
+    if (rel.empty() || AssetPath::isAbsolute(rel)) return rel;
+    for (const std::string& prefijo : {std::string("./"), std::string("src/"), "src" + nombreProyecto + "/"}) {
+        if (rel.rfind(prefijo, 0) == 0) rel = rel.substr(prefijo.size());
+    }
+    return ProjectPaths::directorioSrc(nombreProyecto) + "/" + rel;
 }
 
 std::string rutaHistorialUndo(const std::string& nombreProyecto) {
@@ -112,10 +135,14 @@ void registrarOperacionUndo(const std::string& nombreProyecto,
 }
 
 // Guarda la escena usando la convención del motor: el serializador recibe el
-// prefijo del archivo de índice y escribe los binarios de objetos en la
-// subcarpeta Scene.
+// prefijo del archivo de índice, escribe los binarios de objetos en la
+// subcarpeta Scene y sincroniza el manifiesto SceneAssets.json para que el
+// editor no pise los cambios al reabrir el proyecto.
 void guardarEscena(ContextoEscena& contexto, const std::string& nombreProyecto) {
-    contexto.serializer().save(ProjectPaths::rutaScenePrefijo(nombreProyecto));
+    const std::string prefijo = ProjectPaths::rutaScenePrefijo(nombreProyecto);
+    contexto.serializer().save(prefijo);
+    ManifiestoAssets::guardar(prefijo + "SceneAssets.json",
+                              contexto.registro().getGameObjects());
 }
 
 }  // namespace funshi

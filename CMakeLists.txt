@@ -32,6 +32,24 @@ else()
     FetchContent_MakeAvailable(funshi_engine)
 endif()
 
+# Generadores e inspectores de assets (imagenes, texturas PBR, skybox, mallas,
+# sonidos, musica y terrenos): viven en el repositorio FunshiEngineAssets para
+# no duplicar codigo ni acoplar dependencias pesadas a la CLI.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/FunshiEngineAssets/CMakeLists.txt")
+    add_subdirectory(extern/FunshiEngineAssets EXCLUDE_FROM_ALL)
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../FunshiEngineAssets/CMakeLists.txt")
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../FunshiEngineAssets"
+                     "${CMAKE_CURRENT_BINARY_DIR}/_deps/funshi_assets-build"
+                     EXCLUDE_FROM_ALL)
+else()
+    include(FetchContent)
+    FetchContent_Declare(funshi_assets
+        GIT_REPOSITORY https://github.com/FunshiEngine/FunshiEngineAssets.git
+        GIT_TAG 31fc569dbc4cdeb88b7923a3bd5060e223f1292e
+    )
+    FetchContent_MakeAvailable(funshi_assets)
+endif()
+
 find_package(Bullet QUIET)
 if(Bullet_FOUND)
     include_directories(${BULLET_INCLUDE_DIRS})
@@ -83,11 +101,18 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaJerarquia.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaClonar.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaComponentes.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaLotes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaObjeto.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaScripts.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaHistorial.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaInspeccion.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaRender.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaRender3D.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosPrefabs.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAssets.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosBorrado.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAssetsVista.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosExportar.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosPapelera.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosScripts.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosConfig.cpp
@@ -139,6 +164,8 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/LLM/Herramientas/EngineToolFactory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/LLM/Bucle/AgentLoop.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/LLM/Bucle/AgentLoop_Herramientas.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/LLM/Bucle/AgentLoop_Continuidad.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/LLM/Bucle/PlanTrabajo.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/LLM/Bucle/AgentLoop_Aclaraciones.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/LLM/Bucle/SeparadorPensamiento.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/LLM/Bucle/ToolCallSanitizer.cpp
@@ -165,6 +192,7 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/Conocimiento/GuiasAgente.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/Conocimiento/Lenguajes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/Conocimiento/GuiaScripts.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/Conocimiento/GuiaJuegos.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/Conocimiento/GuiasEjecutables.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/Documentos/ExtractorTexto.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Agente/Documentos/ExtractorTexto_Pdf.cpp
@@ -217,6 +245,10 @@ target_link_libraries(funshi_cli_core PUBLIC
 # El motor llega como target `funshi_engine` que construye el submódulo: es
 # la única forma de que las cabeceras y la biblioteca sean del mismo commit.
 target_link_libraries(funshi_cli_core PUBLIC funshi_engine)
+# miniz (del submódulo): codifica los PNG que genera asset.create.
+target_link_libraries(funshi_cli_core PUBLIC funshi_miniz)
+# Generadores de assets provenientes de FunshiEngineAssets.
+target_link_libraries(funshi_cli_core PUBLIC FunshiEngine::Assets)
 
 if(GLFW3_FOUND)
     target_link_libraries(funshi_cli_core PUBLIC glfw)
@@ -282,6 +314,10 @@ add_executable(cli-tests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliAisladas.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliBorrado.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliDiagnosticos.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliAssets.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliLotes.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliInspeccion.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCli3D.cpp
 )
 # TempPruebas.h puede vivir en tests/ o en .local/tests/ según el checkout del motor.
 set(FUNSHI_ENGINE_TESTS_DIR "${FUNSHI_ENGINE_ROOT}/tests")
@@ -311,6 +347,7 @@ add_executable(agente-tests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/agente/PruebasTareas.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/agente/PruebasTuneles.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/agente/PruebasChat.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/agente/PruebasContinuidad.cpp
 )
 target_link_libraries(agente-tests PRIVATE funshi_cli_core)
 add_test(NAME agente-tests COMMAND agente-tests)

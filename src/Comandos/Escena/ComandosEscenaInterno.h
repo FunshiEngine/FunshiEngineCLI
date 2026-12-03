@@ -18,6 +18,7 @@
 #include "Nucleo/Respuesta.h"
 
 class Component;
+class GameObject;
 
 namespace funshi {
 
@@ -33,6 +34,27 @@ void registrarOperacionUndo(const std::string& nombreProyecto,
                             int idObjeto,
                             const nlohmann::json& antes,
                             const nlohmann::json& despues);
+
+// Ruta de un asset para un componente (Script, Model, sprite, clip...): la
+// relativa a src/ (también con "src/" o "src<Proyecto>/" delante, como la
+// muestra script.list) se resuelve dentro de src/ del proyecto; una absoluta
+// queda igual. Al guardar, el motor la vuelve a relativizar.
+std::string rutaAssetDeComponente(const std::string& valor, const std::string& nombreProyecto);
+
+// Agrega al objeto el componente que describen `argumentos` (componentType y
+// los argumentos de ese tipo, como en scene.object.addcomponent), o actualiza
+// el que ya tiene si es de los que van uno por objeto. No guarda la escena.
+// Éxito: {componentType, added, updated}.
+ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argumentos,
+                                          const std::string& nombreProyecto);
+// Quita del objeto el primer componente del tipo. No guarda la escena.
+ResultadoComando quitarComponenteDeObjeto(GameObject* obj, const std::string& componentType);
+// Crea un objeto en la escena cargada según `def` ({name, parentId?,
+// position?, rotation?, scale?, components?}). No guarda la escena.
+// Éxito: {id, name, parentId, created, components:[...]} — si algún
+// componente falla, el objeto queda creado y el fallo va en su entrada.
+ResultadoComando crearObjetoEnEscena(ContextoEscena& contexto, const nlohmann::json& def,
+                                     const std::string& nombreProyecto);
 
 // Guarda la escena con la convención de rutas del motor.
 void guardarEscena(ContextoEscena& contexto, const std::string& nombreProyecto);

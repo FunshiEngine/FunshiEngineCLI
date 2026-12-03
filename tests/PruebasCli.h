@@ -70,5 +70,13 @@ void probarAgente(const EntornoAislado& env);
 void probarBorrado(const EntornoAislado& env);
 // PruebasCliDiagnosticos.cpp
 void probarDiagnosticos(const EntornoAislado& env);
+// PruebasCliAssets.cpp
+void probarAssets(const EntornoAislado& env);
+// PruebasCliLotes.cpp
+void probarLotes(const EntornoAislado& env);
+// PruebasCliInspeccion.cpp
+void probarInspeccionYRender(const EntornoAislado& env);
+// PruebasCli3D.cpp
+void probarHerramientas3D(const EntornoAislado& env);
 
 }  // namespace pruebas_cli

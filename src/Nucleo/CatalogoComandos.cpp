@@ -37,6 +37,8 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"project.src.list", ComandoCLI::ProyectoSrcListar},
         {"project.src.read", ComandoCLI::ProyectoSrcLeer},
         {"project.src.write", ComandoCLI::ProyectoSrcEscribir},
+        {"project.src.write_batch", ComandoCLI::ProyectoSrcEscribirLote},
+        {"scripts.create", ComandoCLI::ProyectoSrcEscribirLote},
         {"project.src.delete", ComandoCLI::ProyectoSrcBorrar},
         {"project.src.rename", ComandoCLI::ProyectoSrcRenombrar},
         {"project.dir.import", ComandoCLI::ProyectoDirImportar},
@@ -53,6 +55,9 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"scene.object.setparent", ComandoCLI::EscenaObjetoSetPadre},
         {"scene.object.addcomponent", ComandoCLI::EscenaObjetoAddComponente},
         {"scene.object.create", ComandoCLI::EscenaObjetoCrear},
+        {"scene.objects.create", ComandoCLI::EscenaObjetosCrear},
+        {"scene.object.addcomponents", ComandoCLI::EscenaObjetoAgregarComponentes},
+        {"scene.object.removecomponents", ComandoCLI::EscenaObjetoQuitarComponentes},
         {"scene.object.clone", ComandoCLI::EscenaObjetoClonar},
         {"scene.object.removecomponent", ComandoCLI::EscenaObjetoQuitarComponente},
         {"scene.object.unparent", ComandoCLI::EscenaObjetoDesvincularPadre},
@@ -62,9 +67,28 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"scene.object.findbytag", ComandoCLI::EscenaObjetoBuscarPorTag},
         {"scene.object.findbyname", ComandoCLI::EscenaObjetoBuscarPorNombre},
         {"scene.object.getglobaltransform", ComandoCLI::EscenaObjetoGetGlobalTransform},
+        {"scene.viewport", ComandoCLI::EscenaViewport},
+        {"scene.bounds", ComandoCLI::EscenaBounds},
+        {"scene.bounds3d", ComandoCLI::EscenaBounds3D},
+        {"scene.render", ComandoCLI::EscenaRender},
+        {"scene.render3d", ComandoCLI::EscenaRender3D},
+        {"scene.simulate", ComandoCLI::EscenaSimular},
+        {"scene.material.apply", ComandoCLI::EscenaMaterialAplicar},
         {"asset.import", ComandoCLI::AssetImportar},
         {"asset.list", ComandoCLI::AssetListar},
         {"asset.delete", ComandoCLI::AssetBorrar},
+        {"asset.info", ComandoCLI::AssetInfo},
+        {"asset.create", ComandoCLI::AssetCrear},
+        {"asset.material.create", ComandoCLI::AssetMaterialCrear},
+        {"asset.skybox.create", ComandoCLI::AssetSkyboxCrear},
+        {"asset.mesh.create", ComandoCLI::AssetMallaCrear},
+        {"asset.music.create", ComandoCLI::AssetMusicaCrear},
+        {"assets.create", ComandoCLI::AssetsCrearLote},
+        {"prefab.create", ComandoCLI::PrefabCrear},
+        {"prefabs.create", ComandoCLI::PrefabsCrear},
+        {"prefab.instantiate", ComandoCLI::PrefabInstanciar},
+        {"prefab.list", ComandoCLI::PrefabListar},
+        {"project.export", ComandoCLI::ProyectoExportar},
         {"script.delete", ComandoCLI::ScriptBorrar},
         {"scene.object.delete", ComandoCLI::EscenaObjetoBorrar},
         {"scene.objects.delete", ComandoCLI::EscenaObjetosBorrar},
@@ -110,6 +134,7 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::ProyectoSrcListar: return "project.src.list";
         case ComandoCLI::ProyectoSrcLeer: return "project.src.read";
         case ComandoCLI::ProyectoSrcEscribir: return "project.src.write";
+        case ComandoCLI::ProyectoSrcEscribirLote: return "project.src.write_batch";
         case ComandoCLI::ProyectoSrcBorrar: return "project.src.delete";
         case ComandoCLI::ProyectoSrcRenombrar: return "project.src.rename";
         case ComandoCLI::ProyectoDirImportar: return "project.dir.import";
@@ -126,6 +151,9 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::EscenaObjetoSetPadre: return "scene.object.setparent";
         case ComandoCLI::EscenaObjetoAddComponente: return "scene.object.addcomponent";
         case ComandoCLI::EscenaObjetoCrear: return "scene.object.create";
+        case ComandoCLI::EscenaObjetosCrear: return "scene.objects.create";
+        case ComandoCLI::EscenaObjetoAgregarComponentes: return "scene.object.addcomponents";
+        case ComandoCLI::EscenaObjetoQuitarComponentes: return "scene.object.removecomponents";
         case ComandoCLI::EscenaObjetoClonar: return "scene.object.clone";
         case ComandoCLI::EscenaObjetoQuitarComponente: return "scene.object.removecomponent";
         case ComandoCLI::EscenaObjetoDesvincularPadre: return "scene.object.unparent";
@@ -135,9 +163,28 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::EscenaObjetoBuscarPorTag: return "scene.object.findbytag";
         case ComandoCLI::EscenaObjetoBuscarPorNombre: return "scene.object.findbyname";
         case ComandoCLI::EscenaObjetoGetGlobalTransform: return "scene.object.getglobaltransform";
+        case ComandoCLI::EscenaViewport: return "scene.viewport";
+        case ComandoCLI::EscenaBounds: return "scene.bounds";
+        case ComandoCLI::EscenaBounds3D: return "scene.bounds3d";
+        case ComandoCLI::EscenaRender: return "scene.render";
+        case ComandoCLI::EscenaRender3D: return "scene.render3d";
+        case ComandoCLI::EscenaSimular: return "scene.simulate";
+        case ComandoCLI::EscenaMaterialAplicar: return "scene.material.apply";
         case ComandoCLI::AssetImportar: return "asset.import";
         case ComandoCLI::AssetListar: return "asset.list";
         case ComandoCLI::AssetBorrar: return "asset.delete";
+        case ComandoCLI::AssetInfo: return "asset.info";
+        case ComandoCLI::AssetCrear: return "asset.create";
+        case ComandoCLI::AssetMaterialCrear: return "asset.material.create";
+        case ComandoCLI::AssetSkyboxCrear: return "asset.skybox.create";
+        case ComandoCLI::AssetMallaCrear: return "asset.mesh.create";
+        case ComandoCLI::AssetMusicaCrear: return "asset.music.create";
+        case ComandoCLI::AssetsCrearLote: return "assets.create";
+        case ComandoCLI::PrefabCrear: return "prefab.create";
+        case ComandoCLI::PrefabsCrear: return "prefabs.create";
+        case ComandoCLI::PrefabInstanciar: return "prefab.instantiate";
+        case ComandoCLI::PrefabListar: return "prefab.list";
+        case ComandoCLI::ProyectoExportar: return "project.export";
         case ComandoCLI::ScriptBorrar: return "script.delete";
         case ComandoCLI::EscenaObjetoBorrar: return "scene.object.delete";
         case ComandoCLI::EscenaObjetosBorrar: return "scene.objects.delete";
@@ -176,6 +223,7 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::ProyectoSrcListar,
         ComandoCLI::ProyectoSrcLeer,
         ComandoCLI::ProyectoSrcEscribir,
+        ComandoCLI::ProyectoSrcEscribirLote,
         ComandoCLI::ProyectoSrcBorrar,
         ComandoCLI::ProyectoSrcRenombrar,
         ComandoCLI::ProyectoDirImportar,
@@ -192,6 +240,9 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::EscenaObjetoSetPadre,
         ComandoCLI::EscenaObjetoAddComponente,
         ComandoCLI::EscenaObjetoCrear,
+        ComandoCLI::EscenaObjetosCrear,
+        ComandoCLI::EscenaObjetoAgregarComponentes,
+        ComandoCLI::EscenaObjetoQuitarComponentes,
         ComandoCLI::EscenaObjetoClonar,
         ComandoCLI::EscenaObjetoQuitarComponente,
         ComandoCLI::EscenaObjetoDesvincularPadre,
@@ -201,9 +252,28 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::EscenaObjetoBuscarPorTag,
         ComandoCLI::EscenaObjetoBuscarPorNombre,
         ComandoCLI::EscenaObjetoGetGlobalTransform,
+        ComandoCLI::EscenaViewport,
+        ComandoCLI::EscenaBounds,
+        ComandoCLI::EscenaBounds3D,
+        ComandoCLI::EscenaRender,
+        ComandoCLI::EscenaRender3D,
+        ComandoCLI::EscenaSimular,
+        ComandoCLI::EscenaMaterialAplicar,
         ComandoCLI::AssetImportar,
         ComandoCLI::AssetListar,
         ComandoCLI::AssetBorrar,
+        ComandoCLI::AssetInfo,
+        ComandoCLI::AssetCrear,
+        ComandoCLI::AssetMaterialCrear,
+        ComandoCLI::AssetSkyboxCrear,
+        ComandoCLI::AssetMallaCrear,
+        ComandoCLI::AssetMusicaCrear,
+        ComandoCLI::AssetsCrearLote,
+        ComandoCLI::PrefabCrear,
+        ComandoCLI::PrefabsCrear,
+        ComandoCLI::PrefabInstanciar,
+        ComandoCLI::PrefabListar,
+        ComandoCLI::ProyectoExportar,
         ComandoCLI::ScriptBorrar,
         ComandoCLI::EscenaObjetoBorrar,
         ComandoCLI::EscenaObjetosBorrar,

@@ -37,6 +37,10 @@ ResultadoComando proyectoSrcLeer(const nlohmann::json& argumentos);
 // project.src.write: escribe/sobrescribe un archivo de texto dentro de src/<proyecto>.
 ResultadoComando proyectoSrcEscribir(const nlohmann::json& argumentos);
 
+// project.src.write_batch / scripts.create: crea o sobrescribe múltiples archivos o
+// scripts en src/<proyecto> en una sola llamada, con compilación opcional.
+ResultadoComando proyectoSrcEscribirLote(const nlohmann::json& argumentos);
+
 // project.src.delete: borra un archivo o directorio dentro de src/<proyecto>.
 ResultadoComando proyectoSrcBorrar(const nlohmann::json& argumentos);
 
