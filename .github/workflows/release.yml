@@ -75,7 +75,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    name: Windows x64 (MinGW)
+    name: Windows x64 (MSYS2 UCRT64)
     runs-on: windows-latest
     defaults:
       run:
@@ -85,21 +85,22 @@ jobs:
         with:
           submodules: recursive
 
+      # UCRT64: el entorno MINGW64 de MSYS2 ya no publica glfw ni bullet.
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
-          install: >-
-            zip
-            mingw-w64-x86_64-toolchain
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-glfw
-            mingw-w64-x86_64-glm
-            mingw-w64-x86_64-assimp
-            mingw-w64-x86_64-bullet
-            mingw-w64-x86_64-curl
-            mingw-w64-x86_64-openssl
+          install: zip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+            ninja:p
+            glfw:p
+            glm:p
+            assimp:p
+            bullet:p
+            curl:p
+            openssl:p
 
       - name: Configurar
         run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -110,7 +111,7 @@ jobs:
       - name: Pruebas
         run: ctest --test-dir build --output-on-failure
 
-      # Todas las DLL que FunshiCLI.exe carga desde MinGW (toolchain, motor,
+      # Todas las DLL que FunshiCLI.exe carga desde MSYS2 (toolchain, motor,
       # curl, openssl y sus dependencias) van junto al ejecutable.
       - name: Armar el paquete
         run: |
@@ -118,7 +119,7 @@ jobs:
           D=dist/FunshiEngineCLI
           mkdir -p "$D"
           cp build/FunshiCLI.exe "$D/"
-          ldd build/FunshiCLI.exe | awk '$3 ~ /^\/mingw64\// {print $3}' | sort -u | while read -r dll; do
+          ldd build/FunshiCLI.exe | awk '$3 ~ /^\/ucrt64\// {print $3}' | sort -u | while read -r dll; do
             cp "$dll" "$D/"
           done
           cp LICENSE README.md "$D/"
