@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.15)
+cmake_minimum_required(VERSION 3.18)
 
 project(FunshiEngineCLI VERSION 0.1.0 LANGUAGES C CXX)
 
@@ -25,9 +25,15 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/FunshiEngine/FunshiEngineGL/CMakeL
     add_subdirectory(extern/FunshiEngine/FunshiEngineGL EXCLUDE_FROM_ALL)
 else()
     include(FetchContent)
+    # El CMakeLists.txt del motor no esta en la raiz del repositorio sino en
+    # FunshiEngineGL/: sin SOURCE_SUBDIR no se definia ningun target del motor
+    # y el enlace fallaba (-lfunshi_engine) en cualquier build sin el checkout
+    # local de extern/FunshiEngine.
     FetchContent_Declare(funshi_engine
         GIT_REPOSITORY https://github.com/FunshiEngine/FunshiEngineOpenGL.git
         GIT_TAG develop
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR FunshiEngineGL
     )
     FetchContent_MakeAvailable(funshi_engine)
 endif()
