@@ -41,6 +41,8 @@ std::shared_ptr<ToolRegistry> createEngineToolRegistry(std::shared_ptr<Harness> 
         std::make_shared<SceneObjectSetFieldTool>(harness),
         std::make_shared<SceneAutoSaveTool>(harness),
         std::make_shared<AssetImportTool>(harness),
+        std::make_shared<AssetInfoTool>(harness),
+        std::make_shared<AssetCreateTool>(harness),
         std::make_shared<ScriptListTool>(harness),
         std::make_shared<ScriptCompileTool>(harness),
         std::make_shared<DiagnosticsListTool>(harness),

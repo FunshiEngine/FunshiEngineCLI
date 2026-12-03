@@ -39,6 +39,7 @@
 #include <Objetos/Componentes/Colliders/EsfereCollider.h>
 #include <Objetos/Componentes/Colliders/CubeCollider.h>
 #include <Objetos/Componentes/RigidBody/RigidBody.h>
+#include <Objetos/Componentes/Render/SpriteRenderer.h>
 
 #include <filesystem>
 #include <fstream>
@@ -56,6 +57,7 @@ ResultadoComando escenaObjetoClonar(const nlohmann::json& argumentosIn) {
 
     const std::vector<RequisitoArg> requisitos = {
         {"id", true, nlohmann::json::value_t::number_unsigned},
+        {"name", false, nlohmann::json::value_t::string},
     };
     std::string errorValidacion;
     if (!validarArgumentos(argumentos, requisitos, errorValidacion)) {
@@ -89,7 +91,9 @@ ResultadoComando escenaObjetoClonar(const nlohmann::json& argumentosIn) {
     // Clonar con nuevo id y los mismos componentes
     auto* clon = new GameObject();
     clon->setTag(origen->getTag());
-    strncpy(clon->inputName, origen->inputName, sizeof(clon->inputName) - 1);
+    // Nombre del clon: el pedido, o el del original.
+    const std::string nombreClon = argumentos.value("name", std::string());
+    strncpy(clon->inputName, nombreClon.empty() ? origen->inputName : nombreClon.c_str(), sizeof(clon->inputName) - 1);
     clon->inputName[sizeof(clon->inputName) - 1] = '\0';
     // Copiar transform
     Transform* transformOrigen = origen->getComponent<Transform>();
@@ -159,6 +163,18 @@ ResultadoComando escenaObjetoClonar(const nlohmann::json& argumentosIn) {
                     audioClon->setReproduccionAutomatica(audioOrig->isReproduccionAutomatica());
                     audioClon->setEspacial(audioOrig->isEspacial());
                     creado->addComponent(std::unique_ptr<Component>(audioClon));
+                }
+            } else if (tipo == "SpriteRenderer") {
+                if (auto* spriteOrig = dynamic_cast<SpriteRenderer*>(compRaw)) {
+                    auto* spriteClon = new SpriteRenderer();
+                    spriteClon->setRutaTextura(spriteOrig->getRutaTextura());
+                    const float* t = spriteOrig->getTint();
+                    spriteClon->setTint(t[0], t[1], t[2], t[3]);
+                    const float* tam = spriteOrig->getTamano();
+                    spriteClon->setTamano(tam[0], tam[1]);
+                    const float* uv = spriteOrig->getUvRect();
+                    spriteClon->setUvRect(uv[0], uv[1], uv[2], uv[3]);
+                    creado->addComponent(std::unique_ptr<Component>(spriteClon));
                 }
             } else if (tipo == "Collider") {
                 Collider* colliderOrig = dynamic_cast<Collider*>(compRaw);

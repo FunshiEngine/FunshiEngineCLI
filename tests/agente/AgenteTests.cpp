@@ -42,6 +42,7 @@ int main() {
     pruebas_agente::probarTareas();
     pruebas_agente::probarTuneles();
     pruebas_agente::probarChat();
+    pruebas_agente::probarContinuidad();
 
     std::error_code ec;
     fs::current_path(fs::temp_directory_path(), ec);

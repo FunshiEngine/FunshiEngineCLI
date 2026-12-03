@@ -29,8 +29,14 @@
 #include "Proyectos/ResolucionProyectos.h"
 #include "Validacion/ValidacionArgs.h"
 
+#include <Objetos/Componentes/Escena/CameraComponent.h>
+#include <Objetos/Componentes/Escena/Light.h>
 #include <Objetos/Componentes/Escena/Transform.h>
+#include <Objetos/Componentes/Interfaz/UIComponent.h>
+#include <Objetos/Componentes/Render/Material.h>
+#include <Objetos/Componentes/Render/Materiales.h>
 #include <Objetos/Componentes/Render/Model.h>
+#include <Objetos/Componentes/Render/Skybox.h>
 #include <Objetos/Componentes/Scripting/Script.h>
 #include <Behaviour/ScriptRuntime.h>
 #include <Behaviour/Reflection/BehaviourReflection.h>
@@ -40,7 +46,11 @@
 #include <Objetos/Componentes/Colliders/CubeCollider.h>
 #include <Objetos/Componentes/Colliders/TilemapCollider.h>
 #include <Objetos/Componentes/RigidBody/RigidBody.h>
+#include <Objetos/Componentes/Juego2D/Animador2D.h>
 #include <Objetos/Componentes/Juego2D/Tilemap.h>
+#include <Objetos/Componentes/Efectos/AnimadorEsqueletico.h>
+#include <Objetos/Componentes/Efectos/AnimadorTransform.h>
+#include <Objetos/Componentes/Efectos/EmisorParticulas.h>
 #include <Objetos/Componentes/Render/SpriteRenderer.h>
 
 #include <filesystem>
@@ -51,14 +61,12 @@ namespace funshi {
 // ---------------------------------------------------------------------------
 // scene.object.addcomponent
 // ---------------------------------------------------------------------------
-ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentosIn) {
-    nlohmann::json argumentos = argumentosIn;
-    std::string nombreProyecto;
-    ResultadoComando resultado;
-    if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resultado)) return resultado;
-
+// Agrega al objeto el componente que describen los argumentos (componentType
+// y los suyos), o actualiza el que ya tiene si es de los que van uno por
+// objeto. No guarda la escena. Éxito: {componentType, added, updated}.
+ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argumentos,
+                                          const std::string& nombreProyecto) {
     const std::vector<RequisitoArg> requisitos = {
-        {"id", true, nlohmann::json::value_t::number_unsigned},
         {"componentType", true, nlohmann::json::value_t::string},
         {"loop", false, nlohmann::json::value_t::boolean},
         {"autoplay", false, nlohmann::json::value_t::boolean},
@@ -70,10 +78,34 @@ ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("invalid_request", errorValidacion,
                                       codigosSalida::kErrorUso);
     }
-
-    unsigned idU = argumentos["id"].get<unsigned>(); int id = static_cast<int>(idU);
     std::string componentType = argumentos["componentType"].get<std::string>();
-
+    // Ruta de un script existente, con o sin extensión: ".cpp"/".java" si falta.
+    const auto scriptExistente = [&](const std::string& ruta) -> std::string {
+        for (const std::string& ext : {std::string(), std::string(".cpp"), std::string(".java")}) {
+            const std::string candidata = ruta + ext;
+            const std::string e = std::filesystem::path(candidata).extension().string();
+            if ((e == ".cpp" || e == ".java") &&
+                std::filesystem::is_regular_file(rutaAssetDeComponente(candidata, nombreProyecto))) {
+                return candidata;
+            }
+        }
+        return {};
+    };
+    // La ruta del script en componentType ("Scripts/Nave" o "Scripts/Nave.cpp"):
+    // es un componente Script con ese fuente.
+    if (componentType.find('/') != std::string::npos || componentType.find(".cpp") != std::string::npos ||
+        componentType.find(".java") != std::string::npos) {
+        const std::string ruta = scriptExistente(componentType);
+        if (!ruta.empty()) {
+            argumentos["value"] = ruta;
+            componentType = "Script";
+        }
+    }
+    if (componentType == "Script" && argumentos.contains("value") && argumentos["value"].is_string() &&
+        std::filesystem::path(argumentos["value"].get<std::string>()).extension().empty()) {
+        const std::string ruta = scriptExistente(argumentos["value"].get<std::string>());
+        if (!ruta.empty()) argumentos["value"] = ruta;
+    }
     for (const char* clave : {"volume", "masa"}) {
         if (argumentos.contains(clave) && !argumentos[clave].is_number()) {
             const std::string mensaje = std::string("args.") + clave + " debe ser un número";
@@ -82,14 +114,7 @@ ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentosIn) {
                                           codigosSalida::kErrorUso);
         }
     }
-
-    ContextoEscena contexto(nombreProyecto);
-    GameObject* obj = findObjectById(&contexto.registro(), id);
-    if (!obj) {
-        registrarErrorOperacional("not_found", "Objeto no encontrado: " + std::to_string(id));
-        return ResultadoComando::fallo("not_found", "Objeto no encontrado",
-                                      codigosSalida::kRecursoNoEncontrado);
-    }
+    bool actualizado = false;  // el componente ya existía y se cambió
 
     if (componentType == "Script") {
         if (!argumentos.contains("value") || !argumentos["value"].is_string()) {
@@ -97,8 +122,16 @@ ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentosIn) {
             return ResultadoComando::fallo("invalid_request", "Falta scriptPath",
                                           codigosSalida::kErrorUso);
         }
+        const std::string fuente = rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto);
+        std::error_code ecFuente;
+        if (!std::filesystem::is_regular_file(fuente, ecFuente)) {
+            const std::string mensaje = "No existe el script " + argumentos["value"].get<std::string>() +
+                                        " en src/: créalo antes con project.src.create (script.list muestra los que hay)";
+            registrarErrorUso("script_not_found", mensaje);
+            return ResultadoComando::fallo("script_not_found", mensaje, codigosSalida::kRecursoNoEncontrado);
+        }
         auto* script = new Script();
-        script->setDllPath(argumentos["value"].get<std::string>());
+        script->setDllPath(fuente);
         obj->addComponent(std::unique_ptr<Component>(script));
     } else if (componentType == "Model") {
         if (!argumentos.contains("value") || !argumentos["value"].is_string()) {
@@ -107,7 +140,7 @@ ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentosIn) {
                                           codigosSalida::kErrorUso);
         }
         auto* model = new Model();
-        model->setPath(argumentos["value"].get<std::string>());
+        model->setPath(rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto));
         obj->addComponent(std::unique_ptr<Component>(model));
     } else if (componentType == "Color") {
         auto* color = new Color();
@@ -123,7 +156,7 @@ ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentosIn) {
     } else if (componentType == "AudioSource") {
         auto* audio = new AudioSource();
         if (argumentos.contains("value") && argumentos["value"].is_string()) {
-            audio->setRutaClip(argumentos["value"].get<std::string>());
+            audio->setRutaClip(rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto));
         }
         if (argumentos.contains("volume") && argumentos["volume"].is_number()) {
             audio->setVolume(static_cast<float>(argumentos["volume"].get<double>()));
@@ -150,8 +183,23 @@ ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentosIn) {
                                           codigosSalida::kErrorUso);
         }
         Collider* collider = nullptr;
-        if (tipo == "cubo") {
-            collider = new CubeCollider(radio, transform, obj);
+        if (tipo == "cubo" || tipo == "caja" || tipo == "box") {
+            if (val.contains("halfExtents") && val["halfExtents"].is_array() && val["halfExtents"].size() >= 3) {
+                collider = new CubeCollider(
+                    static_cast<float>(val["halfExtents"][0].get<double>()),
+                    static_cast<float>(val["halfExtents"][1].get<double>()),
+                    static_cast<float>(val["halfExtents"][2].get<double>()),
+                    transform, obj);
+            } else if (argumentos.contains("halfExtents") && argumentos["halfExtents"].is_array() &&
+                       argumentos["halfExtents"].size() >= 3) {
+                collider = new CubeCollider(
+                    static_cast<float>(argumentos["halfExtents"][0].get<double>()),
+                    static_cast<float>(argumentos["halfExtents"][1].get<double>()),
+                    static_cast<float>(argumentos["halfExtents"][2].get<double>()),
+                    transform, obj);
+            } else {
+                collider = new CubeCollider(radio, transform, obj);
+            }
         } else {
             collider = new EsfereCollider(radio, transform, obj);
         }
@@ -172,12 +220,15 @@ ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentosIn) {
         auto* rigidBody = new RigidBody(collider, masa);
         obj->addComponent(std::unique_ptr<Component>(rigidBody));
     } else if (componentType == "SpriteRenderer" || componentType == "Sprite") {
-        auto* sprite = new SpriteRenderer();
+        // Un objeto se dibuja con un solo sprite: si ya tiene, se actualiza.
+        SpriteRenderer* existente = obj->getComponent<SpriteRenderer>();
+        actualizado = existente != nullptr;
+        auto* sprite = existente ? existente : new SpriteRenderer();
         if (argumentos.contains("value") && argumentos["value"].is_string()) {
-            sprite->setRutaTextura(argumentos["value"].get<std::string>());
+            sprite->setRutaTextura(rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto));
         }
         if (argumentos.contains("texture") && argumentos["texture"].is_string()) {
-            sprite->setRutaTextura(argumentos["texture"].get<std::string>());
+            sprite->setRutaTextura(rutaAssetDeComponente(argumentos["texture"].get<std::string>(), nombreProyecto));
         }
         if (argumentos.contains("tint") && argumentos["tint"].is_array() && argumentos["tint"].size() >= 4) {
             const auto& t = argumentos["tint"];
@@ -188,15 +239,22 @@ ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentosIn) {
             const auto& s = argumentos["size"];
             sprite->setTamano(static_cast<float>(s[0].get<double>()), static_cast<float>(s[1].get<double>()));
         }
-        obj->addComponent(std::unique_ptr<Component>(sprite));
+        if (argumentos.contains("filter") && argumentos["filter"].is_string()) {
+            const std::string f = argumentos["filter"].get<std::string>();
+            if (f == "nearest" || f == "pixel" || f == "cercano") sprite->setFiltroCercano(true);
+            else if (f == "linear" || f == "lineal") sprite->setFiltroCercano(false);
+        } else if (argumentos.contains("nearestFilter") && argumentos["nearestFilter"].is_boolean()) {
+            sprite->setFiltroCercano(argumentos["nearestFilter"].get<bool>());
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(sprite));
         componentType = "SpriteRenderer";
     } else if (componentType == "Tilemap") {
         auto* tilemap = new Tilemap();
         if (argumentos.contains("value") && argumentos["value"].is_string()) {
-            tilemap->setRutaTileset(argumentos["value"].get<std::string>());
+            tilemap->setRutaTileset(rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto));
         }
         if (argumentos.contains("tileset") && argumentos["tileset"].is_string()) {
-            tilemap->setRutaTileset(argumentos["tileset"].get<std::string>());
+            tilemap->setRutaTileset(rutaAssetDeComponente(argumentos["tileset"].get<std::string>(), nombreProyecto));
         }
         if (argumentos.contains("layer") && argumentos["layer"].is_object()) {
             const auto& l = argumentos["layer"];
@@ -216,6 +274,299 @@ ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentosIn) {
         }
         auto* collider = new TilemapCollider(1.0f, transform, obj);
         obj->addComponent(std::unique_ptr<Component>(collider));
+    } else if (componentType == "EmisorParticulas") {
+        EmisorParticulas* existente = obj->getComponent<EmisorParticulas>();
+        actualizado = existente != nullptr;
+        auto* emisor = existente ? existente : new EmisorParticulas();
+        if (argumentos.contains("value") && argumentos["value"].is_string()) {
+            emisor->setRutaPerfil(rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto));
+        }
+        if (argumentos.contains("texture") && argumentos["texture"].is_string()) {
+            emisor->setTexturaParticula(rutaAssetDeComponente(argumentos["texture"].get<std::string>(), nombreProyecto));
+        }
+        if (argumentos.contains("rate") && argumentos["rate"].is_number_integer()) {
+            emisor->parametros().cantidadPorSegundo = argumentos["rate"].get<int>();
+        }
+        if (argumentos.contains("active") && argumentos["active"].is_boolean()) {
+            emisor->setActiva(argumentos["active"].get<bool>());
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(emisor));
+    } else if (componentType == "Animador2D") {
+        Animador2D* existente = obj->getComponent<Animador2D>();
+        actualizado = existente != nullptr;
+        auto* anim = existente ? existente : new Animador2D();
+        if (argumentos.contains("columns") && argumentos["columns"].is_number_integer()) {
+            anim->setColumnas(argumentos["columns"].get<int>());
+        }
+        if (argumentos.contains("rows") && argumentos["rows"].is_number_integer()) {
+            anim->setFilas(argumentos["rows"].get<int>());
+        }
+        if (argumentos.contains("fps") && argumentos["fps"].is_number()) {
+            anim->setFps(static_cast<float>(argumentos["fps"].get<double>()));
+        }
+        if (argumentos.contains("loop") && argumentos["loop"].is_boolean()) {
+            anim->setBucle(argumentos["loop"].get<bool>());
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(anim));
+    } else if (componentType == "AnimadorTransform") {
+        AnimadorTransform* existente = obj->getComponent<AnimadorTransform>();
+        actualizado = existente != nullptr;
+        auto* anim = existente ? existente : new AnimadorTransform();
+        if (argumentos.contains("value") && argumentos["value"].is_string()) {
+            anim->setRutaClip(rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto));
+        }
+        if (argumentos.contains("speed") && argumentos["speed"].is_number()) {
+            anim->setVelocidad(static_cast<float>(argumentos["speed"].get<double>()));
+        }
+        if (argumentos.contains("loop") && argumentos["loop"].is_boolean()) {
+            anim->setBucle(argumentos["loop"].get<bool>());
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(anim));
+    } else if (componentType == "AnimadorEsqueletico") {
+        AnimadorEsqueletico* existente = obj->getComponent<AnimadorEsqueletico>();
+        actualizado = existente != nullptr;
+        auto* anim = existente ? existente : new AnimadorEsqueletico();
+        if (argumentos.contains("value") && argumentos["value"].is_string()) {
+            anim->setClipActivo(argumentos["value"].get<std::string>());
+        }
+        if (argumentos.contains("speed") && argumentos["speed"].is_number()) {
+            anim->setVelocidad(static_cast<float>(argumentos["speed"].get<double>()));
+        }
+        if (argumentos.contains("loop") && argumentos["loop"].is_boolean()) {
+            anim->setBucle(argumentos["loop"].get<bool>());
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(anim));
+    } else if (componentType == "Light") {
+        Light* existente = obj->getComponent<Light>();
+        actualizado = existente != nullptr;
+        auto* luz = existente ? existente : new Light();
+        if (argumentos.contains("lightType") && argumentos["lightType"].is_string()) {
+            const std::string t = argumentos["lightType"].get<std::string>();
+            if (t == "point") luz->setType(LightType::POINT);
+            else if (t == "spot") luz->setType(LightType::SPOT);
+            else luz->setType(LightType::DIRECTIONAL);
+        }
+        auto leerRgb = [&](const char* k, float out[3]) {
+            if (!argumentos.contains(k) || !argumentos[k].is_array() || argumentos[k].size() < 3) return false;
+            out[0] = static_cast<float>(argumentos[k][0].get<double>());
+            out[1] = static_cast<float>(argumentos[k][1].get<double>());
+            out[2] = static_cast<float>(argumentos[k][2].get<double>());
+            return true;
+        };
+        float rgb[3];
+        if (leerRgb("ambient", rgb)) luz->setAmbient(rgb[0], rgb[1], rgb[2]);
+        if (leerRgb("diffuse", rgb)) luz->setDiffuse(rgb[0], rgb[1], rgb[2]);
+        if (leerRgb("specular", rgb)) luz->setSpecular(rgb[0], rgb[1], rgb[2]);
+        if (argumentos.contains("attenuation") && argumentos["attenuation"].is_array() &&
+            argumentos["attenuation"].size() >= 3) {
+            luz->setAttenuation(static_cast<float>(argumentos["attenuation"][0].get<double>()),
+                                static_cast<float>(argumentos["attenuation"][1].get<double>()),
+                                static_cast<float>(argumentos["attenuation"][2].get<double>()));
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(luz));
+    } else if (componentType == "Material") {
+        Material* existente = obj->getComponent<Material>();
+        actualizado = existente != nullptr;
+        auto* mat = existente ? existente : new Material();
+        auto leerRgb = [&](const char* k, float out[3]) {
+            if (!argumentos.contains(k) || !argumentos[k].is_array() || argumentos[k].size() < 3) return false;
+            out[0] = static_cast<float>(argumentos[k][0].get<double>());
+            out[1] = static_cast<float>(argumentos[k][1].get<double>());
+            out[2] = static_cast<float>(argumentos[k][2].get<double>());
+            return true;
+        };
+        float rgb[3];
+        if (leerRgb("ambient", rgb)) mat->setAmbient(rgb[0], rgb[1], rgb[2]);
+        if (leerRgb("diffuse", rgb)) mat->setDiffuse(rgb[0], rgb[1], rgb[2]);
+        if (leerRgb("specular", rgb)) mat->setSpecular(rgb[0], rgb[1], rgb[2]);
+        if (leerRgb("emission", rgb)) mat->setEmission(rgb[0], rgb[1], rgb[2]);
+        if (argumentos.contains("shininess") && argumentos["shininess"].is_number()) {
+            mat->setShininess(static_cast<float>(argumentos["shininess"].get<double>()));
+        }
+        if (argumentos.contains("materialPrefix") && argumentos["materialPrefix"].is_string()) {
+            const std::string pref = argumentos["materialPrefix"].get<std::string>();
+            mat->setDiffuseMapPath(rutaAssetDeComponente(pref + "_diffuse.png", nombreProyecto));
+            mat->setNormalMapPath(rutaAssetDeComponente(pref + "_normal.png", nombreProyecto));
+            mat->setSpecularMapPath(rutaAssetDeComponente(pref + "_specular.png", nombreProyecto));
+        }
+        if (argumentos.contains("diffuseMap") && argumentos["diffuseMap"].is_string()) {
+            mat->setDiffuseMapPath(rutaAssetDeComponente(argumentos["diffuseMap"].get<std::string>(), nombreProyecto));
+        }
+        if (argumentos.contains("normalMap") && argumentos["normalMap"].is_string()) {
+            mat->setNormalMapPath(rutaAssetDeComponente(argumentos["normalMap"].get<std::string>(), nombreProyecto));
+        }
+        if (argumentos.contains("specularMap") && argumentos["specularMap"].is_string()) {
+            mat->setSpecularMapPath(rutaAssetDeComponente(argumentos["specularMap"].get<std::string>(), nombreProyecto));
+        }
+        if (argumentos.contains("emissionMap") && argumentos["emissionMap"].is_string()) {
+            mat->setEmissionMapPath(rutaAssetDeComponente(argumentos["emissionMap"].get<std::string>(), nombreProyecto));
+        }
+        if (argumentos.contains("uvScale") && argumentos["uvScale"].is_array() && argumentos["uvScale"].size() >= 2) {
+            mat->setUvScale(static_cast<float>(argumentos["uvScale"][0].get<double>()),
+                            static_cast<float>(argumentos["uvScale"][1].get<double>()));
+        }
+        if (argumentos.contains("uvOffset") && argumentos["uvOffset"].is_array() && argumentos["uvOffset"].size() >= 2) {
+            mat->setUvOffset(static_cast<float>(argumentos["uvOffset"][0].get<double>()),
+                             static_cast<float>(argumentos["uvOffset"][1].get<double>()));
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(mat));
+    } else if (componentType == "Materiales") {
+        Materiales* existente = obj->getComponent<Materiales>();
+        actualizado = existente != nullptr;
+        auto* mats = existente ? existente : new Materiales();
+        if (argumentos.contains("regions") && argumentos["regions"].is_object()) {
+            for (auto it = argumentos["regions"].begin(); it != argumentos["regions"].end(); ++it) {
+                if (!it.value().is_object()) continue;
+                const std::string regNombre = it.key();
+                mats->agregarRegion(regNombre);
+                Material* m = mats->materialDe(regNombre);
+                if (!m) continue;
+                const auto& jr = it.value();
+                auto leerRgbR = [&](const char* k, float out[3]) {
+                    if (!jr.contains(k) || !jr[k].is_array() || jr[k].size() < 3) return false;
+                    out[0] = static_cast<float>(jr[k][0].get<double>());
+                    out[1] = static_cast<float>(jr[k][1].get<double>());
+                    out[2] = static_cast<float>(jr[k][2].get<double>());
+                    return true;
+                };
+                float rgb[3];
+                if (leerRgbR("ambient", rgb)) m->setAmbient(rgb[0], rgb[1], rgb[2]);
+                if (leerRgbR("diffuse", rgb)) m->setDiffuse(rgb[0], rgb[1], rgb[2]);
+                if (leerRgbR("specular", rgb)) m->setSpecular(rgb[0], rgb[1], rgb[2]);
+                if (leerRgbR("emission", rgb)) m->setEmission(rgb[0], rgb[1], rgb[2]);
+                if (jr.contains("shininess") && jr["shininess"].is_number())
+                    m->setShininess(static_cast<float>(jr["shininess"].get<double>()));
+                if (jr.contains("materialPrefix") && jr["materialPrefix"].is_string()) {
+                    const std::string pref = jr["materialPrefix"].get<std::string>();
+                    m->setDiffuseMapPath(rutaAssetDeComponente(pref + "_diffuse.png", nombreProyecto));
+                    m->setNormalMapPath(rutaAssetDeComponente(pref + "_normal.png", nombreProyecto));
+                    m->setSpecularMapPath(rutaAssetDeComponente(pref + "_specular.png", nombreProyecto));
+                }
+                if (jr.contains("diffuseMap") && jr["diffuseMap"].is_string())
+                    m->setDiffuseMapPath(rutaAssetDeComponente(jr["diffuseMap"].get<std::string>(), nombreProyecto));
+                if (jr.contains("normalMap") && jr["normalMap"].is_string())
+                    m->setNormalMapPath(rutaAssetDeComponente(jr["normalMap"].get<std::string>(), nombreProyecto));
+                if (jr.contains("specularMap") && jr["specularMap"].is_string())
+                    m->setSpecularMapPath(rutaAssetDeComponente(jr["specularMap"].get<std::string>(), nombreProyecto));
+                if (jr.contains("uvScale") && jr["uvScale"].is_array() && jr["uvScale"].size() >= 2)
+                    m->setUvScale(static_cast<float>(jr["uvScale"][0].get<double>()),
+                                  static_cast<float>(jr["uvScale"][1].get<double>()));
+            }
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(mats));
+    } else if (componentType == "Skybox") {
+        Skybox* existente = obj->getComponent<Skybox>();
+        actualizado = existente != nullptr;
+        auto* sky = existente ? existente : new Skybox();
+        if (argumentos.contains("prefix") && argumentos["prefix"].is_string()) {
+            const std::string pref = argumentos["prefix"].get<std::string>();
+            sky->setCaraMasX(rutaAssetDeComponente(pref + "_px.png", nombreProyecto));
+            sky->setCaraMenosX(rutaAssetDeComponente(pref + "_nx.png", nombreProyecto));
+            sky->setCaraMasY(rutaAssetDeComponente(pref + "_py.png", nombreProyecto));
+            sky->setCaraMenosY(rutaAssetDeComponente(pref + "_ny.png", nombreProyecto));
+            sky->setCaraMasZ(rutaAssetDeComponente(pref + "_pz.png", nombreProyecto));
+            sky->setCaraMenosZ(rutaAssetDeComponente(pref + "_nz.png", nombreProyecto));
+        }
+        if (argumentos.contains("px") && argumentos["px"].is_string())
+            sky->setCaraMasX(rutaAssetDeComponente(argumentos["px"].get<std::string>(), nombreProyecto));
+        if (argumentos.contains("nx") && argumentos["nx"].is_string())
+            sky->setCaraMenosX(rutaAssetDeComponente(argumentos["nx"].get<std::string>(), nombreProyecto));
+        if (argumentos.contains("py") && argumentos["py"].is_string())
+            sky->setCaraMasY(rutaAssetDeComponente(argumentos["py"].get<std::string>(), nombreProyecto));
+        if (argumentos.contains("ny") && argumentos["ny"].is_string())
+            sky->setCaraMenosY(rutaAssetDeComponente(argumentos["ny"].get<std::string>(), nombreProyecto));
+        if (argumentos.contains("pz") && argumentos["pz"].is_string())
+            sky->setCaraMasZ(rutaAssetDeComponente(argumentos["pz"].get<std::string>(), nombreProyecto));
+        if (argumentos.contains("nz") && argumentos["nz"].is_string())
+            sky->setCaraMenosZ(rutaAssetDeComponente(argumentos["nz"].get<std::string>(), nombreProyecto));
+        if (argumentos.contains("visible") && argumentos["visible"].is_boolean())
+            sky->setVisible(argumentos["visible"].get<bool>());
+        if (argumentos.contains("fogEnabled") && argumentos["fogEnabled"].is_boolean())
+            sky->setFogEnabled(argumentos["fogEnabled"].get<bool>());
+        if (argumentos.contains("fogColor") && argumentos["fogColor"].is_array() && argumentos["fogColor"].size() >= 3) {
+            sky->setFogColor(static_cast<float>(argumentos["fogColor"][0].get<double>()),
+                             static_cast<float>(argumentos["fogColor"][1].get<double>()),
+                             static_cast<float>(argumentos["fogColor"][2].get<double>()));
+        }
+        if (argumentos.contains("fogStart") && argumentos["fogStart"].is_number())
+            sky->setFogStart(static_cast<float>(argumentos["fogStart"].get<double>()));
+        if (argumentos.contains("fogEnd") && argumentos["fogEnd"].is_number())
+            sky->setFogEnd(static_cast<float>(argumentos["fogEnd"].get<double>()));
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(sky));
+    } else if (componentType == "UIComponent") {
+        UIComponent* existente = obj->getComponent<UIComponent>();
+        actualizado = existente != nullptr;
+        auto* ui = existente ? existente : new UIComponent();
+        if (argumentos.contains("active") && argumentos["active"].is_boolean()) {
+            ui->setActivo(argumentos["active"].get<bool>());
+        }
+        if (argumentos.contains("z") && argumentos["z"].is_number()) {
+            ui->setZ(static_cast<float>(argumentos["z"].get<double>()));
+        }
+        if (argumentos.contains("widgets") && argumentos["widgets"].is_array()) {
+            auto parseAncla = [](const std::string& a) {
+                if (a == "top_center" || a == "ArribaCentro") return AnclaUI::ArribaCentro;
+                if (a == "top_right" || a == "ArribaDerecha") return AnclaUI::ArribaDerecha;
+                if (a == "mid_left" || a == "MedioIzquierda") return AnclaUI::MedioIzquierda;
+                if (a == "center" || a == "Centro") return AnclaUI::Centro;
+                if (a == "mid_right" || a == "MedioDerecha") return AnclaUI::MedioDerecha;
+                if (a == "bottom_left" || a == "AbajoIzquierda") return AnclaUI::AbajoIzquierda;
+                if (a == "bottom_center" || a == "AbajoCentro") return AnclaUI::AbajoCentro;
+                if (a == "bottom_right" || a == "AbajoDerecha") return AnclaUI::AbajoDerecha;
+                return AnclaUI::ArribaIzquierda;
+            };
+            for (const auto& jw : argumentos["widgets"]) {
+                if (!jw.is_object()) continue;
+                WidgetUI w;
+                w.id = jw.value("id", std::string());
+                const std::string t = jw.value("type", std::string("label"));
+                if (t == "panel") w.tipo = TipoWidgetUI::Panel;
+                else if (t == "image") w.tipo = TipoWidgetUI::Imagen;
+                else if (t == "button") w.tipo = TipoWidgetUI::Boton;
+                else w.tipo = TipoWidgetUI::Etiqueta;
+                w.ancla = parseAncla(jw.value("anchor", std::string("top_left")));
+                if (jw.contains("offset") && jw["offset"].is_array() && jw["offset"].size() >= 2) {
+                    w.desplazamiento = {static_cast<float>(jw["offset"][0].get<double>()),
+                                        static_cast<float>(jw["offset"][1].get<double>())};
+                }
+                if (jw.contains("size") && jw["size"].is_array() && jw["size"].size() >= 2) {
+                    w.tamano = {static_cast<float>(jw["size"][0].get<double>()),
+                                static_cast<float>(jw["size"][1].get<double>())};
+                }
+                auto leerColor = [&](const char* k, ColorUI& out) {
+                    if (!jw.contains(k) || !jw[k].is_array() || jw[k].size() < 3) return;
+                    out.r = static_cast<float>(jw[k][0].get<double>());
+                    out.g = static_cast<float>(jw[k][1].get<double>());
+                    out.b = static_cast<float>(jw[k][2].get<double>());
+                    out.a = jw[k].size() >= 4 ? static_cast<float>(jw[k][3].get<double>()) : 1.0f;
+                };
+                leerColor("color", w.color);
+                leerColor("textColor", w.colorTexto);
+                w.texto = jw.value("text", std::string());
+                if (jw.contains("texture") && jw["texture"].is_string()) {
+                    w.rutaTextura = rutaAssetDeComponente(jw["texture"].get<std::string>(), nombreProyecto);
+                }
+                w.tamanoTexto = static_cast<float>(jw.value("fontSize", 18.0));
+                w.visible = jw.value("visible", true);
+                ui->lienzo().agregar(std::move(w));
+            }
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(ui));
+    } else if (componentType == "Camera" || componentType == "CameraComponent") {
+        CameraComponent* existente = obj->getComponent<CameraComponent>();
+        actualizado = existente != nullptr;
+        auto* cam = existente ? existente : new CameraComponent();
+        if (argumentos.contains("fov") && argumentos["fov"].is_number()) {
+            cam->setFov(static_cast<float>(argumentos["fov"].get<double>()));
+        }
+        if (argumentos.contains("near") && argumentos["near"].is_number()) {
+            cam->setNearPlane(static_cast<float>(argumentos["near"].get<double>()));
+        }
+        if (argumentos.contains("far") && argumentos["far"].is_number()) {
+            cam->setFarPlane(static_cast<float>(argumentos["far"].get<double>()));
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(cam));
+        componentType = "CameraComponent";
     } else {
         std::string mensaje = "Tipo de componente no soportado para agregar: " + componentType;
         registrarErrorUso("unsupported", mensaje);
@@ -223,49 +574,52 @@ ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentosIn) {
     }
 
     obj->setDirty(true);
-
-    guardarEscena(contexto, nombreProyecto);
-
     return ResultadoComando::exito({
-        {"project", nombreProyecto},
-        {"id", id},
         {"componentType", componentType},
-        {"added", true}
+        {"added", !actualizado},
+        {"updated", actualizado}
     });
 }
-// ---------------------------------------------------------------------------
-// scene.object.removecomponent
-// ---------------------------------------------------------------------------
-ResultadoComando escenaObjetoQuitarComponente(const nlohmann::json& argumentosIn) {
+
+ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentosIn) {
+    // Con una lista de componentes (o de ids) es el lote.
+    if (argumentosIn.is_object() && !argumentosIn.contains("componentType") &&
+        ((argumentosIn.contains("components") && argumentosIn["components"].is_array()) ||
+         (argumentosIn.contains("ids") && argumentosIn["ids"].is_array()))) {
+        return escenaObjetoAgregarComponentes(argumentosIn);
+    }
     nlohmann::json argumentos = argumentosIn;
     std::string nombreProyecto;
     ResultadoComando resultado;
     if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resultado)) return resultado;
 
-    const std::vector<RequisitoArg> requisitos = {
-        {"id", true, nlohmann::json::value_t::number_unsigned},
-        {"componentType", true, nlohmann::json::value_t::string},
-    };
     std::string errorValidacion;
-    if (!validarArgumentos(argumentos, requisitos, errorValidacion)) {
+    if (!validarArgumentos(argumentos, {{"id", true, nlohmann::json::value_t::number_unsigned},
+                                        {"componentType", true, nlohmann::json::value_t::string}},
+                           errorValidacion)) {
         registrarErrorUso("invalid_request", errorValidacion);
         return ResultadoComando::fallo("invalid_request", errorValidacion,
                                       codigosSalida::kErrorUso);
     }
-
-    int id = static_cast<int>(argumentos["id"].get<unsigned>());
-    std::string componentType = argumentos["componentType"].get<std::string>();
+    const int id = static_cast<int>(argumentos["id"].get<unsigned>());
 
     ContextoEscena contexto(nombreProyecto);
-    SceneRegistry* registro = &contexto.registro();
-
-    GameObject* obj = findObjectById(registro, id);
+    GameObject* obj = findObjectById(&contexto.registro(), id);
     if (!obj) {
-        registrarErrorUso("object_not_found", "Objeto no encontrado");
-        return ResultadoComando::fallo("object_not_found", "Objeto no encontrado",
+        registrarErrorOperacional("not_found", "Objeto no encontrado: " + std::to_string(id));
+        return ResultadoComando::fallo("not_found", "Objeto no encontrado",
                                       codigosSalida::kRecursoNoEncontrado);
     }
-
+    ResultadoComando r = agregarComponenteAObjeto(obj, argumentos, nombreProyecto);
+    if (!r.respuesta.correcta) return r;
+    guardarEscena(contexto, nombreProyecto);
+    nlohmann::json out = {{"project", nombreProyecto}, {"id", id}};
+    out.update(r.respuesta.resultado);
+    return ResultadoComando::exito(out);
+}
+// Quita del objeto el primer componente del tipo. No guarda la escena; el
+// error dice qué componentes tiene.
+ResultadoComando quitarComponenteDeObjeto(GameObject* obj, const std::string& componentType) {
     // Buscar el componente por tipo y eliminarlo
     bool eliminado = false;
     ListaDE<Component*>* componentes = obj->getComponents();
@@ -299,6 +653,47 @@ ResultadoComando escenaObjetoQuitarComponente(const nlohmann::json& argumentosIn
                                       codigosSalida::kRecursoNoEncontrado);
     }
 
+    obj->setDirty(true);
+    return ResultadoComando::exito({{"componentType", componentType}, {"removed", true}});
+}
+
+// ---------------------------------------------------------------------------
+// scene.object.removecomponent
+// ---------------------------------------------------------------------------
+ResultadoComando escenaObjetoQuitarComponente(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string nombreProyecto;
+    ResultadoComando resultado;
+    if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resultado)) return resultado;
+
+    const std::vector<RequisitoArg> requisitos = {
+        {"id", true, nlohmann::json::value_t::number_unsigned},
+        {"componentType", true, nlohmann::json::value_t::string},
+    };
+    std::string errorValidacion;
+    if (!validarArgumentos(argumentos, requisitos, errorValidacion)) {
+        registrarErrorUso("invalid_request", errorValidacion);
+        return ResultadoComando::fallo("invalid_request", errorValidacion,
+                                      codigosSalida::kErrorUso);
+    }
+
+    int id = static_cast<int>(argumentos["id"].get<unsigned>());
+    std::string componentType = argumentos["componentType"].get<std::string>();
+
+    ContextoEscena contexto(nombreProyecto);
+    SceneRegistry* registro = &contexto.registro();
+
+    GameObject* obj = findObjectById(registro, id);
+    if (!obj) {
+        registrarErrorUso("object_not_found", "Objeto no encontrado");
+        return ResultadoComando::fallo("object_not_found", "Objeto no encontrado",
+                                      codigosSalida::kRecursoNoEncontrado);
+    }
+
+    {
+        ResultadoComando r = quitarComponenteDeObjeto(obj, componentType);
+        if (!r.respuesta.correcta) return r;
+    }
     obj->setDirty(true);
 
     registrarOperacionUndo(nombreProyecto, "removecomponent", id,
@@ -362,6 +757,81 @@ ResultadoComando escenaObjetoComponentes(const nlohmann::json& argumentosIn) {
         {"project", nombreProyecto},
         {"id", id},
         {"components", listaComponentes}
+    });
+}
+
+ResultadoComando escenaMaterialAplicar(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string nombreProyecto;
+    ResultadoComando resultado;
+    if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resultado)) return resultado;
+
+    ContextoEscena contexto(nombreProyecto);
+    SceneRegistry& registro = contexto.registro();
+
+    std::vector<GameObject*> objetivos;
+    if (argumentos.contains("ids") && argumentos["ids"].is_array()) {
+        for (const auto& jid : argumentos["ids"]) {
+            if (!jid.is_number_integer()) continue;
+            if (GameObject* o = findObjectById(&registro, jid.get<int>())) objetivos.push_back(o);
+        }
+    } else {
+        const std::string filtroTag = argumentos.value("tag", std::string());
+        const std::string filtroPrefijo = argumentos.value("namePrefix", std::string());
+        if (filtroTag.empty() && filtroPrefijo.empty()) {
+            registrarErrorUso("invalid_request", "Se requiere ids, tag o namePrefix");
+            return ResultadoComando::fallo("invalid_request", "Especifica ids, tag o namePrefix",
+                                           codigosSalida::kErrorUso);
+        }
+        auto* lista = registro.getGameObjects();
+        if (lista && !lista->isEmpty()) {
+            for (auto* p = lista->first(); p != nullptr; p = (p != lista->last()) ? lista->next(p) : nullptr) {
+                GameObject* o = p->getElement();
+                if (!o) continue;
+                if (!filtroTag.empty() && o->getTag() != filtroTag) continue;
+                if (!filtroPrefijo.empty() && std::string(o->inputName).rfind(filtroPrefijo, 0) != 0) continue;
+                objetivos.push_back(o);
+            }
+        }
+    }
+
+    const bool autoUvScale = argumentos.value("autoUvScale", false);
+    const float metrosPorTile = std::max(0.1f, static_cast<float>(argumentos.value("metersPerTile", 2.0)));
+    nlohmann::json baseMat = argumentos;
+    baseMat["componentType"] = "Material";
+
+    nlohmann::json idsAplicados = nlohmann::json::array();
+    for (GameObject* obj : objetivos) {
+        nlohmann::json argsObj = baseMat;
+        if (autoUvScale && !argsObj.contains("uvScale")) {
+            if (Transform* t = obj->getComponent<Transform>()) {
+                const float* sc = t->getScalef();
+                const float sx = std::fabs(sc[0]);
+                const float sy = std::fabs(sc[1]);
+                const float sz = std::fabs(sc[2]);
+                // Para pisos planos (sy mucho menor que sx/sz), tilear en X x Z; para muros, mayor(sx,sz) x sy.
+                float uTile = 1.0f;
+                float vTile = 1.0f;
+                if (sy < 0.75f && std::max(sx, sz) > 2.0f) {
+                    uTile = std::max(1.0f, sx / metrosPorTile);
+                    vTile = std::max(1.0f, sz / metrosPorTile);
+                } else {
+                    uTile = std::max(1.0f, std::max(sx, sz) / metrosPorTile);
+                    vTile = std::max(1.0f, sy / metrosPorTile);
+                }
+                argsObj["uvScale"] = {uTile, vTile};
+            }
+        }
+        ResultadoComando r = agregarComponenteAObjeto(obj, argsObj, nombreProyecto);
+        if (r.respuesta.correcta) idsAplicados.push_back(obj->getId());
+    }
+
+    guardarEscena(contexto, nombreProyecto);
+
+    return ResultadoComando::exito({
+        {"project", nombreProyecto},
+        {"applied", static_cast<int>(idsAplicados.size())},
+        {"ids", std::move(idsAplicados)},
     });
 }
 

@@ -20,11 +20,25 @@ const char* kReglasBase =
     "- Casi todos los comandos necesitan \"project\": el NOMBRE del proyecto, nunca su ruta.\n"
     "- Si el pedido trata de información que el usuario guardó en sus documentos (diseño, reglas, "
     "especificaciones), usa buscar_documentos y di de qué archivo sale.\n"
-    "- Haz solo lo que se pidió: no agregues objetos, componentes ni archivos que nadie pidió, y no compiles, verifiques ni reescribas nada que no te pidieron. Cuando el pedido está hecho, responde.\n"
+    "- Haz solo lo que se pidió: no agregues objetos, componentes ni archivos que nadie pidió, y no compiles, verifiques ni reescribas nada que no te pidieron. Si piden un juego, todo lo que el juego necesita para funcionar (objetos, sprites, scripts compilados y asignados) es parte del pedido. Cuando el pedido está hecho, responde.\n"
     "- Si un comando falla, lee el error y corrige los argumentos; no repitas lo mismo.\n"
     "- Al escribir un archivo (project.src.create, file.create): usa la extensión del lenguaje "
     "del código (guía de lenguajes; los scripts del motor son .java o .cpp) y agrega "
     "\"resumen\": una frase con lo que contiene y hace el archivo.\n";
+
+const char* kReglasPlan =
+    "\nPedidos grandes (un juego entero, varias partes que dependen entre sí):\n"
+    "1. Primero llama UNA vez a plan_trabajo {\"pasos\":[...]} con los pasos de ESTE pedido en orden "
+    "(de 3 a 12, cada uno una acción concreta sobre objetos, scripts o assets que el pedido necesita).\n"
+    "2. Después haz cada paso con las herramientas del motor (scene.objects.create, project.src.create, "
+    "script.compile...), sin preguntar ni pedir permiso entre pasos. plan_trabajo no hace nada en el motor.\n"
+    "3. Solo cuando las herramientas de un paso salieron bien, márcalo: plan_trabajo {\"hecho\":N} (sin "
+    "volver a mandar los pasos).\n"
+    "4. No repitas lo que ya está hecho: cada resultado te recuerda en qué paso vas. Haz pocas llamadas por "
+    "respuesta (hasta 5) y mira sus resultados antes de seguir: los ids salen de ahí y un error se corrige antes "
+    "de repetirlo.\n"
+    "5. Cuando todos estén hechos, responde al usuario con lo que quedó y cómo probarlo.\n"
+    "Para ver un asset (imagen o sonido) usa asset.info; para crear sprites o sonidos simples, asset.create.\n";
 
 const char* kReglasSubagentes =
     "\nSubagentes (herramienta lanzar_subagentes):\n"
@@ -71,6 +85,7 @@ std::string instruccionesPrincipal(bool conSubagentes, const std::string& proyec
         s += "- Si el usuario no nombra un proyecto, usa project.list; si hay varios, pregúntale cuál. "
              "No crees proyectos (project.create) salvo que el usuario lo pida con esas palabras.\n";
     }
+    s += kReglasPlan;
     if (conSubagentes) s += kReglasSubagentes;
     s += kReglasRespuesta;
     return s;

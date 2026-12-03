@@ -18,6 +18,7 @@
 */
 // Creación de archivos y carpetas en src/ y en el vfs fs/ del proyecto.
 #include "Comandos/Archivos/ComandosArchivos.h"
+#include "Comandos/ComandosScripts.h"
 
 #include <Configuracion/ProjectManager.h>
 #include <Configuracion/ProjectPaths.h>
@@ -185,6 +186,100 @@ ResultadoComando proyectoSrcEscribir(const nlohmann::json& argumentosIn) {
     }
 
     return escribirArchivoSrc(nombreProyecto, rutaRelativa, contenido, true, true, "file_written");
+}
+
+ResultadoComando proyectoSrcEscribirLote(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string nombreProyecto;
+    ResultadoComando resProy;
+    if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resProy)) {
+        return resProy;
+    }
+
+    const nlohmann::json* lista = nullptr;
+    if (argumentos.contains("files") && argumentos["files"].is_array()) {
+        lista = &argumentos["files"];
+    } else if (argumentos.contains("scripts") && argumentos["scripts"].is_array()) {
+        lista = &argumentos["scripts"];
+    }
+    if (!lista || lista->empty()) {
+        const std::string msg = "Se requiere un arreglo no vacío 'files' (o 'scripts') con objetos {path, content}";
+        registrarErrorUso("invalid_request", msg);
+        return ResultadoComando::fallo("invalid_request", msg, codigosSalida::kErrorUso);
+    }
+
+    const bool overwriteDefecto = argumentos.value("overwrite", true);
+    const bool detenerEnError = argumentos.value("stopOnError", false);
+    const bool compilarAlFinal = argumentos.value("compile", false);
+
+    nlohmann::json resultados = nlohmann::json::array();
+    int escritos = 0;
+    int fallidos = 0;
+
+    for (std::size_t idx = 0; idx < lista->size(); ++idx) {
+        const auto& item = (*lista)[idx];
+        if (!item.is_object() || !item.contains("path") || !item["path"].is_string() ||
+            !item.contains("content") || !item["content"].is_string()) {
+            ++fallidos;
+            resultados.push_back({
+                {"index", idx},
+                {"ok", false},
+                {"error", "Cada ítem requiere 'path' (string) y 'content' (string)"},
+            });
+            if (detenerEnError) break;
+            continue;
+        }
+        const std::string rutaRel = item["path"].get<std::string>();
+        const std::string contenido = item["content"].get<std::string>();
+        const bool sobrescribir = item.value("overwrite", overwriteDefecto);
+
+        ResultadoComando r = escribirArchivoSrc(
+            nombreProyecto, rutaRel, contenido, sobrescribir, true, "file_written");
+        if (r.respuesta.correcta) {
+            ++escritos;
+            resultados.push_back({
+                {"index", idx},
+                {"path", rutaRel},
+                {"ok", true},
+                {"bytes", contenido.size()},
+            });
+        } else {
+            ++fallidos;
+            resultados.push_back({
+                {"index", idx},
+                {"path", rutaRel},
+                {"ok", false},
+                {"code", r.respuesta.codigoError},
+                {"error", r.respuesta.mensajeError},
+            });
+            if (detenerEnError) break;
+        }
+    }
+
+    nlohmann::json salida = {
+        {"project", nombreProyecto},
+        {"total", lista->size()},
+        {"written", escritos},
+        {"failed", fallidos},
+        {"results", std::move(resultados)},
+    };
+
+    if (compilarAlFinal && fallidos == 0) {
+        ResultadoComando rc = scriptCompilar({{"project", nombreProyecto}});
+        salida["compiled"] = rc.respuesta.correcta;
+        if (rc.respuesta.correcta) {
+            salida["compilation"] = rc.respuesta.resultado;
+        } else {
+            salida["compilationError"] = rc.respuesta.mensajeError;
+        }
+    }
+
+    if (fallidos > 0 && escritos == 0) {
+        return ResultadoComando::fallo("batch_failed",
+                                       "No se pudo escribir ningún archivo del lote",
+                                       codigosSalida::kFalloEscritura);
+    }
+    return ResultadoComando::exito(std::move(salida));
 }
 
 

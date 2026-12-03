@@ -33,10 +33,12 @@ cmake --build build -j$(nproc)
 El ejecutable queda en `build/FunshiCLI` (Linux) o `build/FunshiCLI.exe`
 (Windows).
 
-El motor se compila desde el submódulo `extern/FunshiEngine` (el CMake lo
-incluye con `add_subdirectory`), así que las cabeceras con las que compila la
-CLI y la biblioteca que enlaza salen siempre del mismo commit: no hace falta
-un build aparte del motor.
+El motor (`extern/FunshiEngine`) y la librería de generación e inspección de
+assets (`extern/FunshiEngineAssets`) se compilan desde sus submódulos mediante
+`add_subdirectory`, así que las cabeceras con las que compila la CLI y las
+bibliotecas estáticas que enlaza salen siempre de los commits fijados en el
+repositorio: no hace falta un build aparte ni distribuir librerías adicionales
+de assets junto al ejecutable.
 
 En Windows, el build copia junto al ejecutable las DLLs de runtime que necesita
 al arrancar: las del toolchain MinGW-w64 (`libstdc++-6`, `libgcc_s_seh-1`,

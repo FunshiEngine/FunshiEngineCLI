@@ -36,7 +36,8 @@ void registrarErrorUso(const std::string& codigo, const std::string& mensaje);
 void registrarErrorOperacional(const std::string& codigo,
                                const std::string& mensaje);
 
-// Evento informativo del historial compartido.
+// Evento informativo. Con proyecto va al historial de ese proyecto; sin
+// proyecto, al global.
 void registrarEvento(const std::string& mensaje,
                      const std::string& proyecto = std::string());
 

@@ -21,15 +21,24 @@
 #include "Comandos/ComandosAgente.h"
 #include "Comandos/Archivos/ComandosArchivos.h"
 #include "Comandos/ComandosAssets.h"
+#include "Comandos/ComandosAssetsVista.h"
+#include "Comandos/ComandosComun.h"
+#include "Comandos/ComandosExportar.h"
 #include "Comandos/ComandosBorrado.h"
 #include "Comandos/ComandosPapelera.h"
 #include "Comandos/ComandosConfig.h"
 #include "Comandos/ComandosDiagnosticos.h"
 #include "Comandos/Escena/ComandosEscena.h"
+#include "Comandos/Escena/ComandosPrefabs.h"
+#include "Comandos/Escena/ComandosEscenaInspeccion.h"
 #include "Comandos/ComandosProyecto.h"
 #include "Comandos/ComandosScripts.h"
 #include "Nucleo/CatalogoComandos.h"
 #include "Nucleo/Registro.h"
+#include "Proyectos/ResolucionProyectos.h"
+
+#include <Configuracion/ProjectPaths.h>
+#include <Scenes/VigilanteEscenaExterna.h>
 
 #include <exception>
 
@@ -58,6 +67,38 @@ ResultadoComando respuestaAyudaComandos() {
     });
 }
 
+// Comandos que modifican la escena en disco y deben respetar si el editor
+// tiene cambios locales sin guardar (Memory/.editor_dirty).
+bool esComandoMutadorEscena(ComandoCLI cmd) noexcept {
+    switch (cmd) {
+        case ComandoCLI::EscenaGuardar:
+        case ComandoCLI::EscenaAutoSave:
+        case ComandoCLI::EscenaUndo:
+        case ComandoCLI::EscenaRedo:
+        case ComandoCLI::EscenaObjetoCrear:
+        case ComandoCLI::EscenaObjetosCrear:
+        case ComandoCLI::EscenaObjetoBorrar:
+        case ComandoCLI::EscenaObjetosBorrar:
+        case ComandoCLI::EscenaObjetoClonar:
+        case ComandoCLI::EscenaObjetoSetTransform:
+        case ComandoCLI::EscenaObjetoSetComponente:
+        case ComandoCLI::EscenaObjetoSetPadre:
+        case ComandoCLI::EscenaObjetoDesvincularPadre:
+        case ComandoCLI::EscenaObjetoAddComponente:
+        case ComandoCLI::EscenaObjetoAgregarComponentes:
+        case ComandoCLI::EscenaObjetoQuitarComponente:
+        case ComandoCLI::EscenaObjetoQuitarComponentes:
+        case ComandoCLI::EscenaObjetoSetTag:
+        case ComandoCLI::EscenaObjetoSetActivo:
+        case ComandoCLI::EscenaObjetoSetField:
+        case ComandoCLI::EscenaMaterialAplicar:
+        case ComandoCLI::PrefabInstanciar:
+            return true;
+        default:
+            return false;
+    }
+}
+
 }  // namespace
 
 ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
@@ -66,7 +107,26 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
     const nlohmann::json& argumentos = solicitud.argumentos;
 
     try {
-        switch (comandoDesdeTexto(solicitud.comando)) {
+        const ComandoCLI cmd = comandoDesdeTexto(solicitud.comando);
+        if (esComandoMutadorEscena(cmd) && !argumentos.value("force", false)) {
+            nlohmann::json copiaArgs = argumentos;
+            std::string proyecto;
+            ResultadoComando resTmp;
+            if (resolverProyectoDesdeArgs(copiaArgs, proyecto, resTmp)) {
+                int pidEditor = 0;
+                const std::string dirMem = ProjectPaths::directorioMemory(proyecto);
+                if (VigilanteEscenaExterna::hayCambiosSinGuardarEnDisco(dirMem, &pidEditor)) {
+                    const std::string msg =
+                        "El editor (PID " + std::to_string(pidEditor) +
+                        ") tiene cambios sin guardar en la escena de '" + proyecto +
+                        "'. Guardá primero en el editor (Ctrl+S) y volvé a intentar.";
+                    registrarErrorOperacional("editor_unsaved_changes", msg);
+                    return ResultadoComando::fallo("editor_unsaved_changes", msg,
+                                                   codigosSalida::kErrorUso);
+                }
+            }
+        }
+        switch (cmd) {
             case ComandoCLI::Ayuda:
                 return respuestaAyudaComandos();
             case ComandoCLI::Version:
@@ -85,6 +145,8 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return proyectoSrcLeer(argumentos);
             case ComandoCLI::ProyectoSrcEscribir:
                 return proyectoSrcEscribir(argumentos);
+            case ComandoCLI::ProyectoSrcEscribirLote:
+                return proyectoSrcEscribirLote(argumentos);
             case ComandoCLI::ProyectoSrcBorrar:
                 return proyectoSrcBorrar(argumentos);
             case ComandoCLI::ProyectoSrcRenombrar:
@@ -117,6 +179,12 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return escenaObjetoAddComponente(argumentos);
             case ComandoCLI::EscenaObjetoCrear:
                 return escenaObjetoCrear(argumentos);
+            case ComandoCLI::EscenaObjetosCrear:
+                return escenaObjetosCrear(argumentos);
+            case ComandoCLI::EscenaObjetoAgregarComponentes:
+                return escenaObjetoAgregarComponentes(argumentos);
+            case ComandoCLI::EscenaObjetoQuitarComponentes:
+                return escenaObjetoQuitarComponentes(argumentos);
             case ComandoCLI::EscenaObjetoClonar:
                 return escenaObjetoClonar(argumentos);
             case ComandoCLI::EscenaObjetoQuitarComponente:
@@ -135,12 +203,50 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return escenaObjetoBuscarPorNombre(argumentos);
             case ComandoCLI::EscenaObjetoGetGlobalTransform:
                 return escenaObjetoGetGlobalTransform(argumentos);
+            case ComandoCLI::EscenaViewport:
+                return escenaViewport(argumentos);
+            case ComandoCLI::EscenaBounds:
+                return escenaBounds(argumentos);
+            case ComandoCLI::EscenaBounds3D:
+                return escenaBounds3D(argumentos);
+            case ComandoCLI::EscenaRender:
+                return escenaRender(argumentos);
+            case ComandoCLI::EscenaRender3D:
+                return escenaRender3D(argumentos);
+            case ComandoCLI::EscenaSimular:
+                return escenaSimular(argumentos);
+            case ComandoCLI::EscenaMaterialAplicar:
+                return escenaMaterialAplicar(argumentos);
             case ComandoCLI::AssetImportar:
                 return assetImportar(argumentos);
             case ComandoCLI::AssetListar:
                 return assetListar(argumentos);
             case ComandoCLI::AssetBorrar:
                 return assetBorrar(argumentos);
+            case ComandoCLI::AssetInfo:
+                return assetInfo(argumentos);
+            case ComandoCLI::AssetCrear:
+                return assetCrear(argumentos);
+            case ComandoCLI::AssetMaterialCrear:
+                return assetMaterialCrear(argumentos);
+            case ComandoCLI::AssetSkyboxCrear:
+                return assetSkyboxCrear(argumentos);
+            case ComandoCLI::AssetMallaCrear:
+                return assetMallaCrear(argumentos);
+            case ComandoCLI::AssetMusicaCrear:
+                return assetMusicaCrear(argumentos);
+            case ComandoCLI::AssetsCrearLote:
+                return assetsCrearLote(argumentos);
+            case ComandoCLI::PrefabCrear:
+                return prefabCrear(argumentos);
+            case ComandoCLI::PrefabsCrear:
+                return prefabsCrear(argumentos);
+            case ComandoCLI::PrefabInstanciar:
+                return prefabInstanciar(argumentos);
+            case ComandoCLI::PrefabListar:
+                return prefabListar(argumentos);
+            case ComandoCLI::ProyectoExportar:
+                return proyectoExportar(argumentos);
             case ComandoCLI::ScriptBorrar:
                 return scriptBorrar(argumentos);
             case ComandoCLI::EscenaObjetoBorrar:

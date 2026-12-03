@@ -39,6 +39,7 @@
 #include <Objetos/Componentes/Colliders/EsfereCollider.h>
 #include <Objetos/Componentes/Colliders/CubeCollider.h>
 #include <Objetos/Componentes/RigidBody/RigidBody.h>
+#include <Objetos/Componentes/Render/SpriteRenderer.h>
 
 #include <filesystem>
 #include <fstream>
@@ -220,14 +221,9 @@ ResultadoComando escenaObjetoSetComponente(const nlohmann::json& argumentosIn) {
         if (auto* m = obj->getComponent<Model>()) {
             if (field == "modelPath") {
                 if (argumentos.contains("value") && argumentos["value"].is_string()) {
-                    std::string pathValue = argumentos["value"].get<std::string>();
-                    bool existe = false;
-                    if (std::filesystem::path(pathValue).is_absolute()) {
-                        existe = std::filesystem::exists(pathValue);
-                    } else {
-                        std::string rutaCompleta = ProjectPaths::directorioSrc(nombreProyecto) + "/" + pathValue;
-                        existe = std::filesystem::exists(rutaCompleta);
-                    }
+                    const std::string pathValue =
+                        rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto);
+                    const bool existe = std::filesystem::exists(pathValue);
                     if (!existe) {
                         registrarErrorOperacional("asset_not_found", "El asset no existe: " + pathValue);
                     }
@@ -240,14 +236,9 @@ ResultadoComando escenaObjetoSetComponente(const nlohmann::json& argumentosIn) {
         if (auto* s = obj->getComponent<Script>()) {
             if (field == "scriptPath") {
                 if (argumentos.contains("value") && argumentos["value"].is_string()) {
-                    std::string pathValue = argumentos["value"].get<std::string>();
-                    bool existe = false;
-                    if (std::filesystem::path(pathValue).is_absolute()) {
-                        existe = std::filesystem::exists(pathValue);
-                    } else {
-                        std::string rutaCompleta = ProjectPaths::directorioSrc(nombreProyecto) + "/" + pathValue;
-                        existe = std::filesystem::exists(rutaCompleta);
-                    }
+                    const std::string pathValue =
+                        rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto);
+                    const bool existe = std::filesystem::exists(pathValue);
                     if (!existe) {
                         registrarErrorOperacional("asset_not_found", "El asset no existe: " + pathValue);
                     }
@@ -334,7 +325,7 @@ ResultadoComando escenaObjetoSetComponente(const nlohmann::json& argumentosIn) {
                 return false;
             };
             if (field == "clip" && argumentos.contains("value") && argumentos["value"].is_string()) {
-                a->setRutaClip(argumentos["value"].get<std::string>()); modificado = true;
+                a->setRutaClip(rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto)); modificado = true;
             } else if (field == "volume") {
                 float vol = 1.0f; if (leerFloat(vol)) { a->setVolume(vol); modificado = true; }
             } else if (field == "loop" && argumentos.contains("value")) {
@@ -349,6 +340,50 @@ ResultadoComando escenaObjetoSetComponente(const nlohmann::json& argumentosIn) {
                 const auto& v = argumentos["value"];
                 bool b = v.is_boolean() ? v.get<bool>() : (v.is_string() && v.get<std::string>() == "true");
                 a->setEspacial(b); modificado = true;
+            }
+        }
+    } else if (componentType == "SpriteRenderer" || componentType == "Sprite") {
+        if (auto* sprite = obj->getComponent<SpriteRenderer>()) {
+            const auto numeros = [&](std::size_t minimo, float* out) {
+                if (!argumentos.contains("value") || !argumentos["value"].is_array()) return false;
+                const auto& v = argumentos["value"];
+                if (v.size() < minimo) return false;
+                for (std::size_t i = 0; i < minimo; ++i) {
+                    if (!v[i].is_number()) return false;
+                    out[i] = static_cast<float>(v[i].get<double>());
+                }
+                return true;
+            };
+            if ((field == "texture" || field == "value") && argumentos.contains("value") &&
+                argumentos["value"].is_string()) {
+                sprite->setRutaTextura(rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto));
+                modificado = true;
+            } else if (field == "tint") {
+                float t[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+                const bool conAlfa = argumentos.contains("value") && argumentos["value"].is_array() &&
+                                     argumentos["value"].size() >= 4;
+                if (numeros(conAlfa ? 4 : 3, t)) {
+                    sprite->setTint(t[0], t[1], t[2], t[3]);
+                    modificado = true;
+                }
+            } else if (field == "size") {
+                float tam[2] = {1.0f, 1.0f};
+                if (numeros(2, tam)) {
+                    sprite->setTamano(tam[0], tam[1]);
+                    modificado = true;
+                }
+            } else if (field == "filter" && argumentos.contains("value") && argumentos["value"].is_string()) {
+                const std::string f = argumentos["value"].get<std::string>();
+                if (f == "nearest" || f == "pixel" || f == "cercano") {
+                    sprite->setFiltroCercano(true);
+                    modificado = true;
+                } else if (f == "linear" || f == "lineal") {
+                    sprite->setFiltroCercano(false);
+                    modificado = true;
+                }
+            } else if (field == "nearestFilter" && argumentos.contains("value") && argumentos["value"].is_boolean()) {
+                sprite->setFiltroCercano(argumentos["value"].get<bool>());
+                modificado = true;
             }
         }
     } else {

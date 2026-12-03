@@ -58,6 +58,11 @@ int main(int argc, char** argv) {
     probarEscenaYArchivos(env);
     probarAgente(env);
     probarBorrado(env);
+    probarDiagnosticos(env);
+    probarAssets(env);
+    probarLotes(env);
+    probarInspeccionYRender(env);
+    probarHerramientas3D(env);
 
     std::cout << (fallos == 0 ? "OK" : "FALLOS") << ": "
               << total << " comprobaciones, " << fallos << " fallos\n";

@@ -18,12 +18,24 @@
 */
 #include "Escena/ContextoEscena.h"
 
+#include <Configuracion/EditorConfig.h>
 #include <Configuracion/ProjectPaths.h>
 
 namespace funshi {
 
+ContextoEscena::RaizAssets::RaizAssets(const std::string& srcProyecto)
+    : anterior_(EditorConfig::raizAssetsFijada()) {
+    EditorConfig::fijarRaizAssets(srcProyecto);
+}
+
+ContextoEscena::RaizAssets::~RaizAssets() {
+    if (anterior_.empty()) EditorConfig::limpiarRaizAssets();
+    else EditorConfig::fijarRaizAssets(anterior_);
+}
+
 ContextoEscena::ContextoEscena(const std::string& nombreProyecto)
-    : assets_(std::make_unique<AssimpMeshLoader>()),
+    : raiz_(ProjectPaths::directorioSrc(nombreProyecto)),
+      assets_(std::make_unique<AssimpMeshLoader>()),
       editor_(&registry_, &physics_, &events_, &assets_),
       serializer_(&registry_, &editor_, &assets_) {
     editor_.setAssetManager(&assets_);

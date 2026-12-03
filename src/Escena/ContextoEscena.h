@@ -48,6 +48,21 @@ public:
     SceneSerializer& serializer() { return serializer_; }
 
 private:
+    // Raíz de assets del proyecto (su src/) mientras dura el contexto, como
+    // la fija el editor: los componentes guardan sus rutas relativas a ella
+    // y al cargarlas las resuelven contra ella. Va primero: se fija antes de
+    // cargar y se restaura después de destruir todo lo demás.
+    class RaizAssets {
+    public:
+        explicit RaizAssets(const std::string& srcProyecto);
+        ~RaizAssets();
+        RaizAssets(const RaizAssets&) = delete;
+        RaizAssets& operator=(const RaizAssets&) = delete;
+
+    private:
+        std::string anterior_;
+    };
+    RaizAssets raiz_;
     SceneRegistry registry_;
     PhysicsEngine physics_;
     EventBus events_;

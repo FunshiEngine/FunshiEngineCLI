@@ -48,6 +48,17 @@ protected:
         // argumento del comando. Los modelos lo nombran de varias formas.
         if (sol.argumentos.is_object()) {
             for (const char* k : {"resumen", "summary", "descripcion", "description"}) sol.argumentos.erase(k);
+            // Listas y objetos escritos como texto ("tint":"[1,0,0,1]"): los
+            // modelos chicos lo hacen seguido. El contenido de un archivo se
+            // deja tal cual aunque sea JSON.
+            for (auto& [clave, valor] : sol.argumentos.items()) {
+                if (!valor.is_string() || clave == "content" || clave == "contenido" || clave == "text") continue;
+                const std::string& t = valor.get_ref<const std::string&>();
+                const auto ini = t.find_first_not_of(" \t\r\n");
+                if (ini == std::string::npos || (t[ini] != '[' && t[ini] != '{')) continue;
+                auto convertido = nlohmann::json::parse(t, nullptr, false);
+                if (!convertido.is_discarded()) valor = std::move(convertido);
+            }
         }
         sol.id = "llm-" + std::to_string(std::hash<std::string>{}(command + args.dump()));
 

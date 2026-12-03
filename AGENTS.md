@@ -5,13 +5,15 @@ Guía rápida para agentes (y humanos) que trabajen en este repositorio.
 FunshiEngineCLI es la interfaz de línea de comandos del motor FunshiEngineGL.
 El motor (y toda su API interna) vive en un repositorio aparte
 (`FunshiEngine/FunshiEngineOpenGL`) y se consume aquí como **submódulo** en
-`extern/FunshiEngine`. Este repo contiene solo el front-end CLI y su núcleo de
-lógica reutilizable.
+`extern/FunshiEngine`; los generadores e inspectores de assets viven en
+`FunshiEngine/FunshiEngineAssets` y se consumen como **submódulo** en
+`extern/FunshiEngineAssets`. Este repo contiene solo el front-end CLI y su
+núcleo de lógica reutilizable.
 
 ## Comandos esenciales
 
 ```bash
-# Inicializar el submódulo del motor (una vez por clon)
+# Inicializar los submódulos (motor y assets, una vez por clon)
 git submodule update --init --recursive
 
 # Configurar y compilar (CMake es el único build soportado)
@@ -28,6 +30,12 @@ cd build && ctest --output-on-failure
   `add_subdirectory` para evitar colisión de targets con los que el motor
   define dentro del submódulo (`FunshiCLI`/`cli-tests` siguen existiendo ahí,
   pero no se generan en este build).
+- **Submódulo `extern/FunshiEngineAssets`**: aporta la librería estática
+  `FunshiEngine::Assets` (`funshi_assets`) para generación e inspección de
+  imágenes PNG, texturas PBR, skybox, mallas `.obj`, sonidos WAV, música y
+  terrenos `.ftern`. Al incluirse con `add_subdirectory`, reutiliza
+  `funshi_miniz` y desactiva su copia de `stb_image_impl` al detectar
+  `funshi_engine`.
 - **Librería `funshi_engine`**: la construye este mismo build a partir del
   submódulo (`add_subdirectory` de `extern/FunshiEngine/FunshiEngineGL`) y se
   enlaza como target `funshi_engine`. Si cambia la API del motor, basta con
@@ -88,6 +96,8 @@ src/
 │   ├── ComandosAssets.*    #   asset.import
 │   ├── ComandosBorrado.*   #   scene.object.delete, script.delete, asset.list/delete
 │   ├── ComandosPapelera.*  #   trash.list/restore/empty
+│   ├── ComandosAssetsVista.*  # asset.info/create
+│   ├── ComandosExportar.*  #   project.export
 │   ├── ComandosScripts.*   #   script.list/compile
 │   ├── ComandosDiagnosticos.*  # diagnostics.list/clear
 │   └── ComandosArchivos.*  #   project.src.create/dir.import/fs.create, file.create

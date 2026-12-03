@@ -1,0 +1,326 @@
+/*
+    FunshiEngineCLI - CLI de automatización del motor FunshiEngineGL
+    Copyright 2026 Gianfranco Ivan Enrique
+    SPDX-License-Identifier: Apache-2.0
+*/
+// Pruebas de herramientas 3D: asset.material.create, asset.skybox.create,
+// asset.mesh.create, Skybox + Material con uvScale, CubeCollider con halfExtents,
+// scene.material.apply y scene.render3d.
+#include "PruebasCli.h"
+
+#include <filesystem>
+#include <fstream>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace pruebas_cli {
+
+void probarHerramientas3D(const EntornoAislado& env) {
+    int rc = 0;
+    const std::string proj = "Demo3DMaps";
+
+    auto jCrear = env.ejecutar("3d_create_proj",
+                               solicitudJson("project.create", {{"name", proj}, {"dimension", 3}}), rc);
+    CHECK(rc == 0 && esRespuestaOk(jCrear), "project.create 3D para pruebas de herramientas 3D");
+
+    // 1. asset.material.create (diffuse + normal + specular)
+    auto jMat = env.ejecutar("3d_mat_create",
+                             solicitudJson("asset.material.create",
+                                           {{"project", proj}, {"path", "Texturas/arenisca"},
+                                            {"pattern", "sandstone"}, {"width", 128}, {"height", 128},
+                                            {"color", {0.78, 0.68, 0.52}}, {"accentColor", {0.50, 0.43, 0.34}}}),
+                             rc);
+    CHECK(rc == 0 && esRespuestaOk(jMat) && jMat["result"]["diffuseMap"] == "Texturas/arenisca_diffuse.png" &&
+              jMat["result"]["normalMap"] == "Texturas/arenisca_normal.png" &&
+              jMat["result"]["specularMap"] == "Texturas/arenisca_specular.png",
+          "asset.material.create genera diffuse + normal + specular");
+
+    // 2. asset.skybox.create (6 caras)
+    auto jSky = env.ejecutar("3d_sky_create",
+                             solicitudJson("asset.skybox.create",
+                                           {{"project", proj}, {"path", "Texturas/Skybox/desierto"},
+                                            {"preset", "desert"}, {"size", 64}}),
+                             rc);
+    CHECK(rc == 0 && esRespuestaOk(jSky) && jSky["result"]["faces"]["px"] == "Texturas/Skybox/desierto_px.png",
+          "asset.skybox.create genera las 6 caras del cubemap");
+
+    // 3. asset.mesh.create (primitiva ramp y compuesta parts)
+    auto jRamp = env.ejecutar("3d_mesh_ramp",
+                              solicitudJson("asset.mesh.create",
+                                            {{"project", proj}, {"path", "Modelos/rampa.obj"},
+                                             {"primitive", "ramp"}, {"uvWorldScale", true},
+                                             {"scale", {4.0, 2.0, 6.0}}}),
+                              rc);
+    CHECK(rc == 0 && esRespuestaOk(jRamp) && jRamp["result"]["triangles"].get<int>() >= 8,
+          "asset.mesh.create genera rampa .obj");
+
+    auto jBox = env.ejecutar("3d_mesh_box",
+                             solicitudJson("asset.mesh.create",
+                                           {{"project", proj}, {"path", "Modelos/cubo_3d.obj"},
+                                            {"primitive", "box"}}),
+                             rc);
+    CHECK(rc == 0 && esRespuestaOk(jBox) && jBox["result"]["triangles"].get<int>() == 12,
+          "asset.mesh.create genera cubo .obj de 12 triangulos");
+
+    // 4. Escena con Skybox + fog, muro con CubeCollider(halfExtents) y Camara
+    auto jObjs = env.ejecutar(
+        "3d_scene_objs",
+        solicitudJson(
+            "scene.objects.create",
+            {{"project", proj},
+             {"objects",
+              {
+                  {{"name", "CieloDesierto"},
+                   {"components",
+                    {{{"componentType", "Skybox"},
+                      {"prefix", "Texturas/Skybox/desierto"},
+                      {"fogEnabled", true},
+                      {"fogColor", {0.82, 0.74, 0.60}},
+                      {"fogStart", 18.0},
+                      {"fogEnd", 80.0}}}}},
+                  {{"name", "MuroPrueba"},
+                   {"tag", "Pared"},
+                   {"position", {0.0, 2.0, -8.0}},
+                   {"scale", {12.0, 4.0, 1.0}},
+                   {"components",
+                    {{{"componentType", "Model"}, {"value", "Modelos/cubo_3d.obj"}},
+                     {{"componentType", "Collider"},
+                      {"value", {{"tipo", "cubo"}, {"halfExtents", {6.0, 2.0, 0.5}}}}}}}},
+                  {{"name", "RampaPrueba"},
+                   {"position", {0.0, 1.0, -3.0}},
+                   {"components",
+                    {{{"componentType", "Model"}, {"value", "Modelos/rampa.obj"}},
+                     {{"componentType", "Material"},
+                      {"materialPrefix", "Texturas/arenisca"},
+                      {"uvScale", {2.0, 2.0}}}}}},
+                  {{"name", "Camara3D"},
+                   {"tag", "MainCamera"},
+                   {"position", {0.0, 2.0, 6.0}},
+                   {"components",
+                    {{{"componentType", "CameraComponent"}, {"fov", 70.0}, {"near", 0.1}, {"far", 150.0}}}}},
+              }}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jObjs) && jObjs["result"]["applied"].get<int>() == 4,
+          "scene.objects.create crea Skybox, Muro con halfExtents, Rampa y Camara");
+
+    // 5. scene.material.apply con autoUvScale
+    auto jApply = env.ejecutar("3d_mat_apply",
+                               solicitudJson("scene.material.apply",
+                                             {{"project", proj}, {"tag", "Pared"},
+                                              {"materialPrefix", "Texturas/arenisca"},
+                                              {"autoUvScale", true}, {"metersPerTile", 2.0}}),
+                               rc);
+    CHECK(rc == 0 && esRespuestaOk(jApply) && jApply["result"]["applied"].get<int>() == 1,
+          "scene.material.apply aplica paquete PBR con autoUvScale");
+
+    // Verificar persistencia de uvScale en MuroPrueba
+    const int idMuro = (jApply.contains("result") && jApply["result"].contains("ids") &&
+                        !jApply["result"]["ids"].empty())
+                           ? jApply["result"]["ids"][0].get<int>()
+                           : -1;
+    auto jGet = env.ejecutar("3d_get_muro",
+                             solicitudJson("scene.object.get", {{"project", proj}, {"id", idMuro}}), rc);
+    bool uvOk = false;
+    bool halfOk = false;
+    if (rc == 0 && esRespuestaOk(jGet)) {
+        for (const auto& c : jGet["result"]["object"]["components"]) {
+            if (c.value("typeName", std::string()) == "Material" && c.contains("uvScale")) {
+                uvOk = (c["uvScale"][0].get<double>() >= 5.5 && c["uvScale"][1].get<double>() >= 1.9);
+            }
+            if (c.value("typeName", std::string()) == "CubeCollider" && c.contains("halfExtents")) {
+                halfOk = (c["halfExtents"][0].get<double>() > 5.5 && c["halfExtents"][2].get<double>() < 0.6);
+            }
+        }
+    }
+    CHECK(uvOk, "Material persiste uvScale calculado automaticamente (6x2)");
+    CHECK(halfOk, "CubeCollider persiste halfExtents no-uniformes (6, 2, 0.5)");
+
+    // 6. scene.render3d (camara activa + camara libre)
+    auto jRender = env.ejecutar("3d_render",
+                                solicitudJson("scene.render3d",
+                                              {{"project", proj}, {"width", 320}, {"height", 180},
+                                               {"output", "Memory/render3d_test.png"}}),
+                                rc);
+    CHECK(rc == 0 && esRespuestaOk(jRender) && jRender["result"]["mode"] == "3d" &&
+              jRender["result"]["objectsDrawn"].get<int>() == 2 &&
+              jRender["result"]["skybox"].get<bool>() && jRender["result"]["fog"].get<bool>() &&
+              fs::exists(jRender["result"]["output"].get<std::string>()),
+          "scene.render3d genera PNG 3D con mallas, skybox y niebla");
+
+    // 7. Malla low-poly multi-material (dome + frustum + tapered_box + usemtl) + componente Materiales
+    auto jSold = env.ejecutar(
+        "3d_mesh_lowpoly",
+        solicitudJson("asset.mesh.create",
+                      {{"project", proj},
+                       {"path", "Modelos/soldado_test.obj"},
+                       {"parts",
+                        {{{"primitive", "tapered_box"}, {"pos", {0, 0.9, 0}}, {"scale", {0.5, 0.6, 0.3}},
+                          {"topScale", {1.2, 1.1}}, {"material", "uniforme"}},
+                         {{"primitive", "dome"}, {"pos", {0, 1.5, 0}}, {"scale", {0.36, 0.28, 0.36}},
+                          {"segments", 10}, {"material", "casco"}},
+                         {{"primitive", "frustum"}, {"pos", {-0.14, 0.35, 0}}, {"scale", {0.18, 0.7, 0.18}},
+                          {"topScale", 1.2}, {"segments", 8}, {"material", "botas"}}}}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jSold) && jSold["result"]["parts"].get<int>() == 3,
+          "asset.mesh.create genera malla low-poly multi-material (tapered_box + dome + frustum)");
+
+    auto jObjMats = env.ejecutar(
+        "3d_obj_materiales",
+        solicitudJson("scene.object.create",
+                      {{"project", proj},
+                       {"name", "SoldadoPreview"},
+                       {"position", {0, 0, -2}},
+                       {"components",
+                        {{{"componentType", "Model"}, {"value", "Modelos/soldado_test.obj"}},
+                         {{"componentType", "Materiales"},
+                          {"regions",
+                           {{"uniforme", {{"diffuse", {0.18, 0.32, 0.56}}}},
+                            {"casco", {{"diffuse", {0.14, 0.18, 0.26}}}},
+                            {"botas", {{"diffuse", {0.12, 0.12, 0.14}}}}}}}}}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jObjMats), "scene.object.create acepta componente Materiales por region");
+
+    // 8. asset.music.create (sintetizador multi-instrumento)
+    auto jMus = env.ejecutar(
+        "3d_music_create",
+        solicitudJson("asset.music.create",
+                      {{"project", proj},
+                       {"path", "Musica/prueba_loop.wav"},
+                       {"bpm", 128.0},
+                       {"bars", 2},
+                       {"tracks",
+                        {{{"instrument", "kick"}, {"volume", 0.7}, {"pattern", "x---x---x---x---"}},
+                         {{"instrument", "snare"}, {"volume", 0.5}, {"pattern", "----x-------x---"}},
+                         {{"instrument", "bass"}, {"volume", 0.55}, {"notes", {{{"step", 0}, {"note", "E2"}, {"len", 4}}, {{"step", 8}, {"note", "G2"}, {"len", 4}}}}},
+                         {{"instrument", "guitar"}, {"volume", 0.45}, {"notes", {{{"step", 0}, {"note", "E3"}, {"len", 4}}, {{"step", 16}, {"note", "B3"}, {"len", 4}}}}}}}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jMus) && jMus["result"]["tracks"].get<int>() == 4 &&
+              jMus["result"]["durationSeconds"].get<double>() > 2.5,
+          "asset.music.create sintetiza pista WAV multi-instrumento");
+
+    // 9. project.src.write_batch / scripts.create (lote de scripts/headers)
+    auto jBatchScripts = env.ejecutar(
+        "batch_scripts_create",
+        solicitudJson("scripts.create",
+                      {{"project", proj},
+                       {"files",
+                        {{{"path", "Scripts/Mod/A.hpp"}, {"content", "#pragma once\ninline int valorA() { return 7; }\n"}},
+                         {{"path", "Scripts/Mod/B.hpp"}, {"content", "#pragma once\n#include \"A.hpp\"\ninline int valorB() { return valorA() + 3; }\n"}}}}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jBatchScripts) && jBatchScripts["result"]["written"].get<int>() == 2 &&
+              jBatchScripts["result"]["failed"].get<int>() == 0,
+          "scripts.create / project.src.write_batch escribe multiples scripts en lote");
+
+    // 10. assets.create (lote mixto de imagen + material PBR + malla + musica)
+    auto jBatchAssets = env.ejecutar(
+        "batch_assets_create",
+        solicitudJson("assets.create",
+                      {{"project", proj},
+                       {"overwrite", true},
+                       {"items",
+                        {{{"kind", "image"}, {"path", "Texturas/lote_icono.png"}, {"width", 32}, {"height", 32}, {"shape", "circle"}},
+                         {{"kind", "material"}, {"path", "Texturas/lote_pbr"}, {"pattern", "concrete"}, {"width", 64}},
+                         {{"kind", "mesh"}, {"path", "Modelos/lote_caja.obj"}, {"primitive", "box"}},
+                         {{"kind", "music"}, {"path", "Musica/lote_tema.wav"}, {"bpm", 120.0}, {"bars", 1},
+                          {"tracks", {{{"instrument", "kick"}, {"pattern", "x---x---x---x---"}}}}}}}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jBatchAssets) && jBatchAssets["result"]["created"].get<int>() == 4 &&
+              jBatchAssets["result"]["failed"].get<int>() == 0,
+          "assets.create genera multiples tipos de assets en una sola llamada");
+
+    // 11. prefab.create (desde objeto existente) + prefabs.create (lote desde spec con hijos)
+    auto jPrefabObj = env.ejecutar(
+        "prefab_from_object",
+        solicitudJson("prefab.create",
+                      {{"project", proj}, {"name", "SoldadoPrefab"}, {"objectName", "SoldadoPreview"}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jPrefabObj) && jPrefabObj["result"]["valid"].get<bool>() &&
+              jPrefabObj["result"]["objects"].get<int>() == 1,
+          "prefab.create serializa objeto existente a .prefab valido");
+
+    auto jPrefabsLote = env.ejecutar(
+        "prefabs_batch_create",
+        solicitudJson("prefabs.create",
+                      {{"project", proj},
+                       {"prefabs",
+                        {{{"name", "Torreta"},
+                          {"spec",
+                           {{"name", "TorretaRaiz"},
+                            {"tag", "Enemy"},
+                            {"components", {{{"componentType", "Model"}, {"value", "Modelos/lote_caja.obj"}}}},
+                            {"children",
+                             {{{"name", "TorretaCanon"},
+                               {"position", {0, 1, 0}},
+                               {"components", {{{"componentType", "Model"}, {"value", "Modelos/lote_caja.obj"}}}}}}}}}},
+                         {{"name", "CajaTactica"},
+                          {"spec",
+                           {{"name", "CajaTactica"},
+                            {"components", {{{"componentType", "Model"}, {"value", "Modelos/lote_caja.obj"}}}}}}}}}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jPrefabsLote) && jPrefabsLote["result"]["created"].get<int>() == 2 &&
+              jPrefabsLote["result"]["failed"].get<int>() == 0,
+          "prefabs.create genera multiples prefabs con jerarquias en lote");
+
+    // 12. prefab.list + prefab.instantiate (multiples copias con posiciones)
+    auto jPrefList = env.ejecutar("prefab_list", solicitudJson("prefab.list", {{"project", proj}}), rc);
+    CHECK(rc == 0 && esRespuestaOk(jPrefList) && jPrefList["result"]["count"].get<int>() == 3,
+          "prefab.list lista los 3 prefabs creados");
+
+    auto jPrefInst = env.ejecutar(
+        "prefab_instantiate",
+        solicitudJson("prefab.instantiate",
+                      {{"project", proj},
+                       {"name", "Torreta"},
+                       {"instances",
+                        {{{"name", "Torreta_A"}, {"position", {4.0, 0.0, 0.0}}},
+                         {{"name", "Torreta_B"}, {"position", {-4.0, 0.0, 0.0}}}}}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jPrefInst) && jPrefInst["result"]["instantiated"].get<int>() == 2 &&
+              jPrefInst["result"]["ids"].size() == 2 &&
+              jPrefInst["result"]["instances"][0]["objects"].get<int>() == 2,
+          "prefab.instantiate instancia multiples copias conservando hijos y posiciones");
+
+    // 13. scene.bounds3d (medicion real 3D de mallas)
+    auto jB3d = env.ejecutar("bounds3d_soldado",
+                             solicitudJson("scene.bounds3d", {{"project", proj}, {"namePrefix", "Soldado"}}),
+                             rc);
+    CHECK(rc == 0 && esRespuestaOk(jB3d) && jB3d["result"]["count"].get<int>() >= 1 &&
+              jB3d["result"]["objects"][0].contains("meshBounds") &&
+              jB3d["result"]["objects"][0]["meshBounds"]["size"][1].get<double>() > 1.2,
+          "scene.bounds3d devuelve AABB 3D real de mallas en mundo");
+
+    // 14. Bloqueo por cambios sin guardar del editor (Memory/.editor_dirty)
+    const fs::path dirtyPath = env.trabajo / "datos" / "Proyects" / proj / "Memory" / ".editor_dirty";
+    {
+        std::error_code ec;
+        fs::create_directories(dirtyPath.parent_path(), ec);
+        std::ofstream f(dirtyPath);
+#ifdef _WIN32
+        f << "pid=" << _getpid() << "\n";
+#else
+        f << "pid=" << getpid() << "\n";
+#endif
+    }
+    auto jBloq = env.ejecutar("dirty_block",
+                              solicitudJson("scene.object.create", {{"project", proj}, {"name", "Bloqueado"}}),
+                              rc);
+    CHECK(rc != 0 && !esRespuestaOk(jBloq) && codigoError(jBloq) == "editor_unsaved_changes",
+          "CLI avisa editor_unsaved_changes cuando el editor tiene cambios sin guardar");
+
+    auto jForce = env.ejecutar("dirty_force",
+                               solicitudJson("scene.object.create",
+                                             {{"project", proj}, {"name", "Forzado"}, {"force", true}}),
+                               rc);
+    CHECK(rc == 0 && esRespuestaOk(jForce),
+          "CLI permite mutar escena con force=true incluso con .editor_dirty");
+
+    {
+        std::error_code ec;
+        fs::remove(dirtyPath, ec);
+    }
+}
+
+}  // namespace pruebas_cli

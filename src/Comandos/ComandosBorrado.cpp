@@ -113,24 +113,60 @@ ResultadoComando borrarArchivoConReferencias(const std::string& proyecto, const 
 
 }  // namespace
 
-nlohmann::json quitarReferenciasA(SceneRegistry* registro, const std::string& rutaRelativa,
-                                  const std::string& rutaAbsoluta) {
+namespace {
+
+// ¿Un texto apunta al archivo? Igual a su ruta relativa a src/ o a la
+// absoluta, o termina en "/<ruta relativa>" (sin distinguir mayúsculas).
+std::function<bool(const std::string&)> comparadorDeRuta(const std::string& rutaRelativa,
+                                                         const std::string& rutaAbsoluta) {
     const std::string rel = minusculas(AssetPath::normalize(rutaRelativa));
     const std::string abs = minusculas(AssetPath::normalize(rutaAbsoluta));
-    const auto apunta = [&](const std::string& valor) {
+    return [rel, abs](const std::string& valor) {
         const std::string v = minusculas(AssetPath::normalize(valor));
         if (v.empty()) return false;
         return v == rel || v == abs || (v.size() > rel.size() && v.compare(v.size() - rel.size() - 1, rel.size() + 1, "/" + rel) == 0);
     };
-    std::function<bool(const nlohmann::json&)> referencia = [&](const nlohmann::json& j) {
-        if (j.is_string()) return apunta(j.get<std::string>());
-        if (j.is_object() || j.is_array()) {
-            for (const auto& v : j) {
-                if (referencia(v)) return true;
+}
+
+// ¿Algún texto del JSON (a cualquier profundidad) apunta al archivo?
+bool jsonReferencia(const nlohmann::json& j, const std::function<bool(const std::string&)>& apunta) {
+    if (j.is_string()) return apunta(j.get<std::string>());
+    if (j.is_object() || j.is_array()) {
+        for (const auto& v : j) {
+            if (jsonReferencia(v, apunta)) return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+nlohmann::json objetosQueUsan(SceneRegistry* registro, const std::string& rutaRelativa,
+                              const std::string& rutaAbsoluta) {
+    const auto apunta = comparadorDeRuta(rutaRelativa, rutaAbsoluta);
+    nlohmann::json usos = nlohmann::json::array();
+    std::function<void(GameObject*)> recorrer = [&](GameObject* obj) {
+        if (ListaDE<Component*>* comps = obj->getComponents(); comps && !comps->isEmpty()) {
+            for (Position<Component*>* p = comps->first(); p; p = (p != comps->last()) ? comps->next(p) : nullptr) {
+                Component* c = p->getElement();
+                if (jsonReferencia(componenteJson(c), apunta)) {
+                    usos.push_back({{"id", obj->getId()}, {"name", std::string(obj->inputName)},
+                                    {"componentType", tipoComponenteNombre(c)}});
+                }
             }
         }
-        return false;
+        for (Entity* hijo : obj->getChildEntities()) {
+            if (auto* go = dynamic_cast<GameObject*>(hijo)) recorrer(go);
+        }
     };
+    if (GameObject* raiz = registro->getRoot()) recorrer(raiz);
+    return usos;
+}
+
+nlohmann::json quitarReferenciasA(SceneRegistry* registro, const std::string& rutaRelativa,
+                                  const std::string& rutaAbsoluta) {
+    const auto apunta = comparadorDeRuta(rutaRelativa, rutaAbsoluta);
+    const auto referencia = [&](const nlohmann::json& j) { return jsonReferencia(j, apunta); };
     nlohmann::json quitadas = nlohmann::json::array();
     std::function<void(GameObject*)> recorrer = [&](GameObject* obj) {
         std::vector<Component*> aQuitar;

@@ -216,11 +216,11 @@ bool dimensionDesdeArgs(const nlohmann::json& argumentos,
         std::string texto = valor.get<std::string>();
         std::transform(texto.begin(), texto.end(), texto.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        if (texto == "2d" || texto == "dosd") {
+        if (texto == "2d" || texto == "dosd" || texto == "2") {
             dimension = DimensionProyecto::DosD;
             return true;
         }
-        if (texto == "3d" || texto == "tresd") {
+        if (texto == "3d" || texto == "tresd" || texto == "3") {
             dimension = DimensionProyecto::TresD;
             return true;
         }
