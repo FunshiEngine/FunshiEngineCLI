@@ -1,0 +1,149 @@
+name: Release
+
+# Compila FunshiCLI listo para usar en Linux y Windows y lo publica en la
+# GitHub Release del tag. El instalador de FunshiEngineGL descarga estos
+# archivos cuando el usuario marca la casilla de FunshiEngineCLI, por eso los
+# nombres son fijos y no llevan la version:
+#   FunshiEngineCLI-linux-x64.tar.gz  -> carpeta FunshiEngineCLI/ (FunshiCLI + lib/)
+#   FunshiEngineCLI-windows-x64.zip   -> carpeta FunshiEngineCLI/ (FunshiCLI.exe + DLLs)
+#
+#   Uso: git tag v0.1.0 && git push --tags   (o Run workflow para probar sin publicar).
+#   En un pull request que cambie este archivo corre igual, sin publicar.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: Linux x64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Instalar dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build patchelf \
+            libglfw3-dev libgl1-mesa-dev libglu1-mesa-dev libglm-dev \
+            libassimp-dev libbullet-dev libasound2-dev libxrandr-dev libxi-dev \
+            libncurses-dev libssl-dev libcurl4-openssl-dev
+
+      - name: Configurar
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compilar
+        run: cmake --build build --target FunshiCLI cli-tests agente-tests
+
+      - name: Pruebas
+        run: ctest --test-dir build --output-on-failure
+
+      # Las bibliotecas de terceros viajan en lib/ junto al binario (RUNPATH
+      # $ORIGIN/lib), asi funciona sin instalar paquetes. Las del sistema base
+      # (glibc, GL, X11) se dejan afuera: tienen que ser las de la maquina.
+      - name: Armar el paquete
+        run: |
+          set -euo pipefail
+          D=dist/FunshiEngineCLI
+          mkdir -p "$D/lib"
+          install -m 755 build/FunshiCLI "$D/FunshiCLI"
+          ldd build/FunshiCLI | sed -n 's/.*=> \([^ ]*\.so[^ ]*\) .*/\1/p' | while read -r lib; do
+            cp -L "$lib" "$D/lib/"
+          done
+          for skip in ld-linux libc.so libm.so libstdc++ libgcc_s libdl.so libpthread.so librt.so \
+                      libGL.so libGLX.so libGLdispatch.so libOpenGL.so libGLU.so \
+                      libX11.so libXext.so libXi.so libXrandr.so libxcb.so libXau.so libXdmcp.so; do
+            find "$D/lib" -maxdepth 1 -name "${skip}*" -delete
+          done
+          patchelf --force-rpath --set-rpath '$ORIGIN/lib' "$D/FunshiCLI"
+          cp LICENSE README.md "$D/"
+          ls -la "$D" "$D/lib"
+          "$D/FunshiCLI" --help > /dev/null
+          tar -czf FunshiEngineCLI-linux-x64.tar.gz -C dist FunshiEngineCLI
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FunshiEngineCLI-linux-x64
+          path: FunshiEngineCLI-linux-x64.tar.gz
+          if-no-files-found: error
+
+  windows:
+    name: Windows x64 (MinGW)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            zip
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-glfw
+            mingw-w64-x86_64-glm
+            mingw-w64-x86_64-assimp
+            mingw-w64-x86_64-bullet
+            mingw-w64-x86_64-curl
+            mingw-w64-x86_64-openssl
+
+      - name: Configurar
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compilar
+        run: cmake --build build --target FunshiCLI cli-tests agente-tests
+
+      - name: Pruebas
+        run: ctest --test-dir build --output-on-failure
+
+      # Todas las DLL que FunshiCLI.exe carga desde MinGW (toolchain, motor,
+      # curl, openssl y sus dependencias) van junto al ejecutable.
+      - name: Armar el paquete
+        run: |
+          set -euo pipefail
+          D=dist/FunshiEngineCLI
+          mkdir -p "$D"
+          cp build/FunshiCLI.exe "$D/"
+          ldd build/FunshiCLI.exe | awk '$3 ~ /^\/mingw64\// {print $3}' | sort -u | while read -r dll; do
+            cp "$dll" "$D/"
+          done
+          cp LICENSE README.md "$D/"
+          ls -la "$D"
+          (cd dist && zip -qr ../FunshiEngineCLI-windows-x64.zip FunshiEngineCLI)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FunshiEngineCLI-windows-x64
+          path: FunshiEngineCLI-windows-x64.zip
+          if-no-files-found: error
+
+  publicar:
+    name: Publicar GitHub Release
+    needs: [linux, windows]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
