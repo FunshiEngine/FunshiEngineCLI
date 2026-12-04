@@ -51,6 +51,55 @@ nlohmann::json ajustarCamara(const EntornoAislado& env, const std::string& proye
                         rc);
 }
 
+// diagnostics.tail con un editor anotado en una carpeta de prueba. La
+// anotacion se deja como estaba (otros grupos la usan).
+void probarDiagnosticosTail(const EntornoAislado& env, const std::string& P) {
+    int rc = 0;
+    const fs::path anotacion = env.tmp / "carpeta-datos" / "usuario" / "FunshiEngineGL" / "ubicacion-motor.json";
+    std::string previa;
+    const bool habia = fs::exists(anotacion);
+    if (habia) {
+        std::ifstream fh(anotacion);
+        previa.assign(std::istreambuf_iterator<char>(fh), std::istreambuf_iterator<char>());
+    }
+    const fs::path raiz = env.tmp / "editor-tail" / "FunshiEngine-DATA";
+    fs::create_directories(raiz / "logs");
+    fs::create_directories(anotacion.parent_path());
+    std::ofstream(anotacion) << nlohmann::json{{"version", 1}, {"raizDatos", raiz.string()}, {"ejecutable", ""}}.dump();
+    std::ofstream(raiz / "logs" / "FunshiEngineGL_20260101_000000.log") << "viejo\n";
+    {
+        std::ofstream fh(raiz / "logs" / "FunshiEngineGL_20260102_000000.log");
+        for (int i = 1; i <= 120; ++i) fh << "linea " << i << "\r\n";
+    }
+    fs::last_write_time(raiz / "logs" / "FunshiEngineGL_20260101_000000.log",
+                        fs::file_time_type::clock::now() - std::chrono::hours(24));
+    std::ofstream(raiz / "logs" / "FunshiEngineGL_diagnosticos.jsonl") << "{\"a\":1}\n{\"a\":2}\n";
+
+    nlohmann::json j = env.ejecutar("em-tail", solicitudJson("diagnostics.tail", {{"lines", 3}}), rc);
+    const auto lineas = res(j).value("lines", nlohmann::json::array());
+    CHECK(rc == 0 && lineas.size() == 3 && lineas[0] == "linea 118" && lineas[2] == "linea 120" &&
+              res(j).value("truncated", false),
+          "diagnostics.tail: ultimas lineas del log mas reciente del editor");
+    j = env.ejecutar("em-tail-todo", solicitudJson("diagnostics.tail", {{"lines", 500}}), rc);
+    CHECK(rc == 0 && res(j)["lines"].size() == 120 && res(j)["lines"][0] == "linea 1" &&
+              !res(j).value("truncated", true),
+          "diagnostics.tail: un log mas corto que lines sale entero");
+    j = env.ejecutar("em-tail-diag", solicitudJson("diagnostics.tail", {{"source", "diagnostics"}}), rc);
+    CHECK(rc == 0 && res(j)["lines"].size() == 2 && res(j)["lines"][1] == "{\"a\":2}",
+          "diagnostics.tail: diagnosticos globales del editor");
+    j = env.ejecutar("em-tail-proj", solicitudJson("diagnostics.tail", {{"source", "project"}, {"project", P}}), rc);
+    CHECK(rc == 0 && res(j).value("project", "") == P, "diagnostics.tail: diagnosticos del proyecto");
+    j = env.ejecutar("em-tail-x", solicitudJson("diagnostics.tail", {{"source", "otro"}}), rc);
+    CHECK(rc == 2 && codigoError(j) == "invalid_request", "diagnostics.tail: fuente desconocida");
+    j = env.ejecutar("em-tail-0", solicitudJson("diagnostics.tail", {{"lines", 0}}), rc);
+    CHECK(rc == 2 && codigoError(j) == "invalid_request", "diagnostics.tail: lines fuera de rango");
+
+    if (habia)
+        std::ofstream(anotacion, std::ios::trunc) << previa;
+    else
+        fs::remove(anotacion);
+}
+
 }  // namespace
 
 void probarEscenaMotor(const EntornoAislado& env) {
@@ -199,6 +248,8 @@ void probarEscenaMotor(const EntornoAislado& env) {
               linea.rfind("--proyecto " + P + "|" + res(j).value("dataRoot", "") + "|", 0) == 0,
           "engine.launch: el proceso arranca con --proyecto y FUNSHI_DATA_DIR de la CLI");
 #endif
+
+    probarDiagnosticosTail(env, P);
 }
 
 }  // namespace pruebas_cli

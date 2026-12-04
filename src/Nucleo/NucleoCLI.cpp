@@ -301,6 +301,8 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return escenaCamaraActivar(argumentos);
             case ComandoCLI::MotorLanzar:
                 return motorLanzar(argumentos);
+            case ComandoCLI::DiagnosticoUltimas:
+                return diagnosticoUltimas(argumentos);
             case ComandoCLI::CliConfigLeer:
                 return cliConfigLeer(argumentos);
             case ComandoCLI::CliConfigEscribir:

@@ -113,6 +113,7 @@ enum class ComandoCLI {
     ProyectoConfigEscribir,
     EscenaCamaraActivar,
     MotorLanzar,
+    DiagnosticoUltimas,
     CliConfigLeer,
     CliConfigEscribir,
     CliModelosListar,
