@@ -40,18 +40,21 @@ bibliotecas estáticas que enlaza salen siempre de los commits fijados en el
 repositorio: no hace falta un build aparte ni distribuir librerías adicionales
 de assets junto al ejecutable.
 
-En Windows, el build copia junto al ejecutable las DLLs de runtime que necesita
-al arrancar: las del toolchain MinGW-w64 (`libstdc++-6`, `libgcc_s_seh-1`,
-`libwinpthread-1`), las del motor (`libassimp-6`, `glfw3`, las de Bullet) y las
-dependencias de assimp (`libminizip-1`, `zlib1`, `libbz2-1`), tomadas del
-directorio del compilador (en MSYS2, `C:\msys64\mingw64\bin`). Así
-`build/FunshiCLI.exe` funciona desde cualquier terminal —MINGW64, UCRT64,
-PowerShell o cmd— sin preparar el PATH.
+En Windows con MinGW (MSYS2), después de cada compilación
+`cmake/CopiarDependenciasMinGW.cmake` copia junto a `FunshiCLI.exe` (y a los
+ejecutables de prueba) todas las DLL que necesita para arrancar. Lee los
+imports del ejecutable con `objdump`, sigue las dependencias de cada DLL
+(libstdc++, curl, OpenSSL, assimp, glfw, Bullet y las que ellas cargan) y las
+toma del directorio del compilador (en MSYS2, `C:\msys64\mingw64\bin` o
+`ucrt64\bin`). Las de Windows no se copian. Así `build/FunshiCLI.exe`
+funciona desde cualquier terminal (MINGW64, UCRT64, PowerShell o cmd) y desde
+el Explorador, sin preparar el PATH.
 
-Si copiás el ejecutable a otra carpeta, llevate también esas DLLs: sin ellas
-el proceso termina en el arranque sin imprimir nada (en shells MSYS2 se ve
-`error while loading shared libraries: libassimp-6.dll: ...`, y el exit code
-es `0xC0000135`).
+Si al compilar aparece `no encontradas en ...: libX.dll`, falta instalar
+ese paquete en MSYS2 (por ejemplo, `pacman -S mingw-w64-x86_64-curl`). Si
+copiás el ejecutable a otra carpeta, llevate también las `.dll` de `build/`:
+sin ellas Windows avisa que falta una DLL o el proceso termina con
+`0xC0000135`.
 
 ## Uso rápido
 

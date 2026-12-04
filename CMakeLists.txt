@@ -297,40 +297,31 @@ endif()
 add_executable(FunshiCLI ${CMAKE_CURRENT_SOURCE_DIR}/src/main.cpp)
 target_link_libraries(FunshiCLI PRIVATE funshi_cli_core)
 
-# En Windows con MinGW, las DLLs de runtime no llegan al directorio de salida
-# por sí solas: las del toolchain (libstdc++, gcc, pthread) y las del motor
-# (assimp, glfw, bullet) viven en el directorio del compilador y sin ellas el
-# proceso termina al arrancar, antes de imprimir nada. Se copian junto al
-# ejecutable en cada compilación para que funcione desde cualquier terminal
-# sin preparar el PATH. Cada una se copia solo si existe en ese directorio
-# (una instalación incompleta no rompe la configuración).
-if(WIN32 AND MINGW)
-    get_filename_component(FUNSHI_MINGW_BIN "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    foreach(FUNSHI_DLL IN ITEMS
-            libstdc++-6.dll
-            libgcc_s_seh-1.dll
-            libwinpthread-1.dll
-            libassimp-6.dll
-            # Dependencias transitivas de assimp (minizip descomprime con
-            # zlib y bzip2); sin ellas el arranque falla con 0xC0000135.
-            libminizip-1.dll
-            zlib1.dll
-            libbz2-1.dll
-            glfw3.dll
-            libBulletCollision.dll
-            libBulletDynamics.dll
-            libLinearMath.dll
-    )
-        if(EXISTS "${FUNSHI_MINGW_BIN}/${FUNSHI_DLL}")
-            add_custom_command(TARGET FunshiCLI POST_BUILD
-                COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        "${FUNSHI_MINGW_BIN}/${FUNSHI_DLL}"
-                        "$<TARGET_FILE_DIR:FunshiCLI>"
-                COMMENT "Copiando ${FUNSHI_DLL} junto a FunshiCLI"
-            )
-        endif()
-    endforeach()
-endif()
+# En Windows con MinGW (MSYS2), las DLL de runtime no llegan al directorio de
+# salida por si solas: las del compilador (libstdc++, gcc, pthread) y las de las
+# bibliotecas instaladas con pacman (curl, OpenSSL, assimp, glfw, bullet y las
+# que ellas cargan) viven en el bin del compilador. Sin ellas el .exe solo
+# arranca desde la terminal de MSYS2. Despues de cada compilacion,
+# cmake/CopiarDependenciasMinGW.cmake lee los imports del ejecutable, sigue las
+# dependencias de cada DLL y copia junto al .exe las que encuentra en ese bin
+# (antes habia una lista fija que no traia curl ni OpenSSL).
+set(FUNSHI_SCRIPT_DLL_MINGW ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CopiarDependenciasMinGW.cmake)
+function(funshi_copiar_dll_mingw objetivo)
+    if(NOT (WIN32 AND MINGW))
+        return()
+    endif()
+    get_filename_component(bin_compilador "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    add_custom_command(TARGET ${objetivo} POST_BUILD
+        COMMAND ${CMAKE_COMMAND}
+                -DEJECUTABLE=$<TARGET_FILE:${objetivo}>
+                -DDESTINO=$<TARGET_FILE_DIR:${objetivo}>
+                -DDIRECTORIOS=${bin_compilador}
+                -DOBJDUMP=${CMAKE_OBJDUMP}
+                -P ${FUNSHI_SCRIPT_DLL_MINGW}
+        COMMENT "Copiando las DLL de MinGW junto a ${objetivo}"
+        VERBATIM)
+endfunction()
+funshi_copiar_dll_mingw(FunshiCLI)
 
 enable_testing()
 add_executable(cli-tests
@@ -361,6 +352,7 @@ target_include_directories(cli-tests PRIVATE
     ${FUNSHI_ENGINE_TESTS_DIR}
 )
 add_test(NAME cli-tests COMMAND cli-tests)
+funshi_copiar_dll_mingw(cli-tests)
 
 # Pruebas del agente sin modelo real: RAG, herramientas, subagentes y
 # sesiones, con un gateway falso que sigue un guion.
@@ -380,3 +372,4 @@ add_executable(agente-tests
 )
 target_link_libraries(agente-tests PRIVATE funshi_cli_core)
 add_test(NAME agente-tests COMMAND agente-tests)
+funshi_copiar_dll_mingw(agente-tests)
