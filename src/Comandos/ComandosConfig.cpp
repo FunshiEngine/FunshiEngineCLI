@@ -23,6 +23,7 @@
 #include "Agente/LLM/Cliente/LlmGateway.h"
 #include "Agente/LLM/Config/LlmConfig.h"
 #include "Nucleo/Registro.h"
+#include "Proyectos/CarpetaDatos.h"
 
 #include <filesystem>
 #include <string>
@@ -39,6 +40,12 @@ bool esCadena(const nlohmann::json& args, const char* clave) {
 nlohmann::json rutasEfectivas(const agente::llm::LlmConfig& cfg) {
     nlohmann::json r;
     r["projectsDataDir"] = ProjectPaths::directorioBase();
+    // De donde sale (config, env, engine o executable) y la del editor, para
+    // ver de un vistazo si la CLI y el editor comparten proyectos.
+    r["projectsDataDirOrigin"] = nombreOrigen(carpetaDatosActual().origen);
+    r["engineDataDir"] = carpetaDatosDelMotor();
+    if (!carpetaDatosActual().aviso.empty())
+        r["projectsDataDirWarning"] = carpetaDatosActual().aviso;
     r["projectsDir"] = ProjectPaths::directorioProyects();
     r["localInferenceDir"] = cfg.localInferenceDirEfectivo().string();
     r["modelsDir"] = cfg.modelsDirEfectivo().string();

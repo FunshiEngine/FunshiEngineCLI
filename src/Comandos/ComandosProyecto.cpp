@@ -24,6 +24,7 @@
 #include <Configuracion/ProjectPaths.h>
 
 #include "Nucleo/Registro.h"
+#include "Proyectos/CarpetaDatos.h"
 #include "Proyectos/ResolucionProyectos.h"
 #include "Validacion/ValidacionArgs.h"
 
@@ -78,7 +79,9 @@ ResultadoComando proyectoCrear(const nlohmann::json& argumentosIn) {
     return ResultadoComando::exito(
         {{"name", nombre},
          {"path", ProjectPaths::directorioProyecto(nombre)},
-         {"dimension", dimensionProyectoAEntero(dimension)}});
+         {"dimension", dimensionProyectoAEntero(dimension)},
+         {"dataRoot", ProjectPaths::directorioBase()},
+         {"dataRootOrigin", nombreOrigen(carpetaDatosActual().origen)}});
 }
 
 ResultadoComando proyectoListar(const nlohmann::json&) {
@@ -95,7 +98,10 @@ ResultadoComando proyectoListar(const nlohmann::json&) {
         });
     }
     return ResultadoComando::exito(
-        {{"projects", std::move(resultado)}, {"count", proyectos.size()}});
+        {{"projects", std::move(resultado)},
+         {"count", proyectos.size()},
+         {"dataRoot", ProjectPaths::directorioBase()},
+         {"dataRootOrigin", nombreOrigen(carpetaDatosActual().origen)}});
 }
 
 ResultadoComando proyectoConfigLeer(const nlohmann::json& argumentosIn) {
