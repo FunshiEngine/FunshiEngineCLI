@@ -158,6 +158,17 @@ ResultadoComando cliConfigEscribir(const nlohmann::json& argumentosIn) {
         cambios = true;
     }
 
+    // Una ruta absoluta de otro sistema (una config copiada de Linux a
+    // Windows) crearia una carpeta equivocada: se rechaza con el motivo.
+    if (argumentos.contains("projectsDataDir") && argumentos["projectsDataDir"].is_string() &&
+        esRutaDeOtroSistema(argumentos["projectsDataDir"].get<std::string>())) {
+        const std::string mensaje =
+            "args.projectsDataDir es una ruta de otro sistema operativo: " +
+            argumentos["projectsDataDir"].get<std::string>();
+        registrarErrorUso("invalid_request", mensaje);
+        return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
+    }
+
     auto aplicar = [&](const char* clave, std::string& destino) {
         if (argumentos.contains(clave)) {
             destino = argumentos[clave].get<std::string>();
