@@ -112,6 +112,64 @@ void probarComandosDatos(const fs::path& bin, const fs::path& tmp) {
     CHECK(rc != 0 && codigoError(j) == "path_not_found", "data.list: carpeta que no existe");
     j = env.ejecutar("datos-list-root", solicitudJson("data.list", {{"root", "otra"}}), rc);
     CHECK(rc != 0 && codigoError(j) == "invalid_request", "data.list: root desconocida");
+
+    // data.copy
+    fs::create_directories(e.cli / "Proyects" / "MiJuego" / "sub");
+    std::ofstream(e.cli / "Proyects" / "MiJuego" / "a.txt") << "uno";
+    std::ofstream(e.cli / "Proyects" / "MiJuego" / "sub" / "b.txt") << "dos";
+    auto leer = [](const fs::path& ruta) {
+        std::ifstream fh(ruta);
+        return std::string((std::istreambuf_iterator<char>(fh)), std::istreambuf_iterator<char>());
+    };
+    const nlohmann::json copiaProyecto = {
+        {"from", "cli"}, {"to", "engine"}, {"path", "Proyects/MiJuego"}};
+    j = env.ejecutar("datos-copy", solicitudJson("data.copy", copiaProyecto), rc);
+    r = resultadoDe(j);
+    CHECK(rc == 0 && r.value("files", 0) == 2 &&
+              leer(e.motor / "Proyects" / "MiJuego" / "sub" / "b.txt") == "dos",
+          "data.copy: copia un proyecto de la CLI al editor");
+    j = env.ejecutar("datos-copy-repite", solicitudJson("data.copy", copiaProyecto), rc);
+    CHECK(rc != 0 && codigoError(j) == "destination_exists",
+          "data.copy: no pisa sin overwrite");
+    std::ofstream(e.cli / "Proyects" / "MiJuego" / "a.txt", std::ios::trunc) << "nuevo";
+    nlohmann::json pisando = copiaProyecto;
+    pisando["overwrite"] = true;
+    j = env.ejecutar("datos-copy-pisa", solicitudJson("data.copy", pisando), rc);
+    CHECK(rc == 0 && leer(e.motor / "Proyects" / "MiJuego" / "a.txt") == "nuevo",
+          "data.copy: overwrite reemplaza");
+    j = env.ejecutar("datos-copy-archivo",
+                     solicitudJson("data.copy", {{"from", "engine"},
+                                                 {"to", "cli"},
+                                                 {"path", "Proyects/Juego/a.txt"},
+                                                 {"dest", "notas/a-copia.txt"}}),
+                     rc);
+    CHECK(rc == 0 && leer(e.cli / "notas" / "a-copia.txt") == "hola",
+          "data.copy: copia un archivo con otro nombre");
+    j = env.ejecutar("datos-copy-adentro",
+                     solicitudJson("data.copy", {{"from", "engine"},
+                                                 {"to", "engine"},
+                                                 {"path", "Proyects/Juego"},
+                                                 {"dest", "Proyects/Juego/sub/copia"}}),
+                     rc);
+    CHECK(rc != 0 && codigoError(j) == "invalid_request",
+          "data.copy: no copia una carpeta dentro de si misma");
+    j = env.ejecutar("datos-copy-nombre",
+                     solicitudJson("data.copy", {{"from", "cli"},
+                                                 {"to", "engine"},
+                                                 {"path", "Proyects/MiJuego"},
+                                                 {"dest", "Proyects/Mods"}}),
+                     rc);
+    CHECK(rc != 0 && codigoError(j) == "invalid_request",
+          "data.copy: rechaza un nombre de proyecto reservado");
+    j = env.ejecutar("datos-copy-fuera",
+                     solicitudJson("data.copy", {{"from", "cli"}, {"to", "engine"}, {"path", "../x"}}),
+                     rc);
+    CHECK(rc != 0 && codigoError(j) == "invalid_request", "data.copy: rechaza salir con ..");
+    j = env.ejecutar("datos-copy-raiz",
+                     solicitudJson("data.copy", {{"from", "cli"}, {"to", "engine"}, {"path", ""}}),
+                     rc);
+    CHECK(rc != 0 && codigoError(j) == "invalid_request",
+          "data.copy: no copia la carpeta de datos entera");
 }
 
 }  // namespace pruebas_cli

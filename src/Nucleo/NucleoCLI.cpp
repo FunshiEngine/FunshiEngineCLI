@@ -288,6 +288,8 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return datosRutas(argumentos);
             case ComandoCLI::DatosListar:
                 return datosListar(argumentos);
+            case ComandoCLI::DatosCopiar:
+                return datosCopiar(argumentos);
             case ComandoCLI::CliConfigLeer:
                 return cliConfigLeer(argumentos);
             case ComandoCLI::CliConfigEscribir:

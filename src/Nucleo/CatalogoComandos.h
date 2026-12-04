@@ -108,6 +108,7 @@ enum class ComandoCLI {
     DiagnosticoLimpiar,
     DatosRutas,
     DatosListar,
+    DatosCopiar,
     CliConfigLeer,
     CliConfigEscribir,
     CliModelosListar,

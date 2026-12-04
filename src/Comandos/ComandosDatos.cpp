@@ -159,6 +159,65 @@ nlohmann::json entradaDe(const fs::path& base, const fs::directory_entry& entrad
     return j;
 }
 
+// Resultado de una copia.
+struct Copiados {
+    std::uint64_t archivos = 0;
+    std::uint64_t bytes = 0;
+    std::uint64_t enlacesOmitidos = 0;
+};
+
+bool copiarArchivo(const fs::path& desde, const fs::path& hacia, bool pisar, Copiados& c,
+                   std::string& error) {
+    std::error_code ec;
+    if (hacia.has_parent_path()) fs::create_directories(hacia.parent_path(), ec);
+    const auto opciones = pisar ? fs::copy_options::overwrite_existing : fs::copy_options::none;
+    if (ec || !fs::copy_file(desde, hacia, opciones, ec) || ec) {
+        error = "No se pudo copiar " + desde.string() + " a " + hacia.string() +
+                (ec ? ": " + ec.message() : std::string());
+        return false;
+    }
+    ++c.archivos;
+    c.bytes += static_cast<std::uint64_t>(fs::file_size(hacia, ec));
+    return true;
+}
+
+// Copia archivo por archivo: fs::copy con recursive + overwrite_existing falla
+// en libstdc++ ("Invalid argument"). Los enlaces no se siguen ni se copian
+// (podrian apuntar fuera de la carpeta de datos).
+bool copiarArbol(const fs::path& desde, const fs::path& hacia, bool pisar, Copiados& c,
+                 std::string& error) {
+    std::error_code ec;
+    if (fs::is_symlink(fs::symlink_status(desde, ec))) {
+        ++c.enlacesOmitidos;
+        return true;
+    }
+    if (!fs::is_directory(desde, ec)) return copiarArchivo(desde, hacia, pisar, c, error);
+    fs::create_directories(hacia, ec);
+    if (ec) {
+        error = "No se pudo crear " + hacia.string() + ": " + ec.message();
+        return false;
+    }
+    fs::recursive_directory_iterator it(desde, ec);
+    for (; !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        const fs::path destino = hacia / it->path().lexically_relative(desde);
+        const auto estado = it->symlink_status(ec);
+        if (fs::is_symlink(estado)) {
+            ++c.enlacesOmitidos;
+            it.disable_recursion_pending();
+        } else if (fs::is_directory(estado)) {
+            fs::create_directories(destino, ec);
+        } else if (fs::is_regular_file(estado)) {
+            if (!copiarArchivo(it->path(), destino, pisar, c, error)) return false;
+        }
+        if (ec) break;
+    }
+    if (ec) {
+        error = "No se pudo recorrer " + desde.string() + ": " + ec.message();
+        return false;
+    }
+    return true;
+}
+
 }  // namespace
 
 ResultadoComando datosRutas(const nlohmann::json&) {
@@ -222,6 +281,68 @@ ResultadoComando datosListar(const nlohmann::json& argumentosIn) {
                                     {"path", relativaA(base, carpeta)},
                                     {"entries", std::move(entradas)},
                                     {"truncated", recortado}});
+}
+
+ResultadoComando datosCopiar(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string error;
+    const std::vector<RequisitoArg> requisitos = {
+        {"from", true, nlohmann::json::value_t::string},
+        {"to", true, nlohmann::json::value_t::string},
+        {"path", true, nlohmann::json::value_t::string},
+        {"dest", false, nlohmann::json::value_t::string},
+        {"overwrite", false, nlohmann::json::value_t::boolean},
+    };
+    if (!validarArgumentos(argumentos, requisitos, error)) return falloUso(error);
+    const std::string ruta = argumentos["path"].get<std::string>();
+    const std::string dest = argumentos.value("dest", ruta);
+    const bool pisar = argumentos.value("overwrite", false);
+
+    fs::path raizOrigen, raizDestino;
+    std::string codigo;
+    for (const auto& [nombre, raiz] : {std::pair<const char*, fs::path*>{"from", &raizOrigen},
+                                       std::pair<const char*, fs::path*>{"to", &raizDestino}}) {
+        if (!raizDe(argumentos[nombre].get<std::string>(), *raiz, codigo, error))
+            return codigo == "invalid_request"
+                       ? falloUso(std::string(nombre) + ": " + error)
+                       : falloOperacion(codigo, error, codigosSalida::kFalloGeneral);
+    }
+    fs::path origen, destino;
+    if (!resolverDentro(raizOrigen, ruta, origen, error) ||
+        !resolverDentro(raizDestino, dest, destino, error))
+        return falloUso(error);
+    std::error_code ec;
+    const fs::path baseOrigen = fs::weakly_canonical(raizOrigen, ec);
+    const fs::path baseDestino = fs::weakly_canonical(raizDestino, ec);
+    if (origen == baseOrigen || destino == baseDestino)
+        return falloUso("No se copia la carpeta de datos entera: indica path y dest dentro de ella");
+    if (!fs::exists(fs::symlink_status(origen, ec)))
+        return falloOperacion("path_not_found", "No existe: " + ruta, codigosSalida::kFalloGeneral);
+    if (origen == destino || (fs::is_directory(origen, ec) && estaDentro(origen, destino)))
+        return falloUso("No se puede copiar una carpeta sobre si misma ni dentro de si misma");
+    // Una carpeta copiada directamente a Proyects/ es un proyecto: su nombre
+    // tiene que ser valido para el editor.
+    if (fs::is_directory(origen, ec) && destino.parent_path() == baseDestino / "Proyects" &&
+        !ProjectPaths::esNombreValido(destino.filename().string()))
+        return falloUso("El nombre de proyecto no es valido: " + destino.filename().string());
+    if (fs::exists(fs::symlink_status(destino, ec)) && !pisar)
+        return falloOperacion("destination_exists",
+                              "Ya existe " + relativaA(baseDestino, destino) +
+                                  " en el destino (usa overwrite=true para reemplazar)",
+                              codigosSalida::kFalloGeneral);
+
+    Copiados copiados;
+    if (!copiarArbol(origen, destino, pisar, copiados, error))
+        return falloOperacion("copy_failed", error, codigosSalida::kFalloEscritura);
+    registrarEvento("Datos copiados", relativaA(baseOrigen, origen) + " -> " +
+                                          relativaA(baseDestino, destino));
+    return ResultadoComando::exito({{"from", argumentos["from"]},
+                                    {"to", argumentos["to"]},
+                                    {"source", relativaA(baseOrigen, origen)},
+                                    {"destination", relativaA(baseDestino, destino)},
+                                    {"files", copiados.archivos},
+                                    {"bytes", copiados.bytes},
+                                    {"skippedLinks", copiados.enlacesOmitidos}});
 }
 
 }  // namespace funshi

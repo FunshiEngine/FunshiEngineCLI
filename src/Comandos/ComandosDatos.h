@@ -36,6 +36,12 @@ ResultadoComando datosRutas(const nlohmann::json& argumentos);
 // con tipo, tamano y fecha (hasta 2000 entradas; no entra en enlaces).
 ResultadoComando datosListar(const nlohmann::json& argumentos);
 
+// data.copy from=cli|engine to=cli|engine path=<relativa> dest=<relativa>
+// overwrite=false: copia un archivo o una carpeta entre (o dentro de) las
+// carpetas de datos. No pisa nada sin overwrite (que reemplaza archivos y no
+// borra los que sobran) ni copia una carpeta dentro de si misma.
+ResultadoComando datosCopiar(const nlohmann::json& argumentos);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_COMANDOS_DATOS_H
