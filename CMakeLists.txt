@@ -107,6 +107,8 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Escena/SerializacionEscena.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosProyecto.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosDatos.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosMotor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Proyectos/LanzarMotor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAgente.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscena.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaComun.cpp

@@ -21,6 +21,10 @@
 // render con camara elegida, lanzamiento del editor y diagnostics.tail.
 #include "PruebasCli.h"
 
+#include <chrono>
+#include <fstream>
+#include <thread>
+
 namespace pruebas_cli {
 
 namespace {
@@ -161,6 +165,40 @@ void probarEscenaMotor(const EntornoAislado& env) {
     j = env.ejecutar("em-get-2", solicitudJson("scene.object.get", {{"project", P}, {"id", cam}}), rc);
     CHECK(componenteDe(j, "CameraComponent").value("orthoSize", 0.0) == 12.0,
           "scene.render: orthoSize no cambia la escena guardada");
+
+    // engine.launch
+    j = env.ejecutar("em-launch-no", solicitudJson("engine.launch", {{"project", P},
+                                                                   {"executable", (env.tmp / "no-existe").string()}}),
+                     rc);
+    CHECK(rc != 0 && codigoError(j) == "engine_not_found", "engine.launch: ejecutable inexistente");
+    j = env.ejecutar("em-launch-proj", solicitudJson("engine.launch", {{"project", "NoExiste"}}), rc);
+    CHECK(rc != 0 && codigoError(j) == "invalid_project", "engine.launch: proyecto inexistente");
+    const fs::path falso = env.tmp / "editor-falso" / "editor.sh";
+    const fs::path marca = env.tmp / "editor-falso" / "lanzado.txt";
+    fs::create_directories(falso.parent_path());
+    {
+        std::ofstream fh(falso);
+        fh << "#!/bin/sh\necho \"$1 $2|$FUNSHI_DATA_DIR|$(pwd)\" > \"" << marca.string() << ".tmp\"\n"
+           << "mv \"" << marca.string() << ".tmp\" \"" << marca.string() << "\"\n";
+    }
+    fs::permissions(falso, fs::perms::owner_all, fs::perm_options::add);
+    j = env.ejecutar("em-launch-dry", solicitudJson("engine.launch", {{"project", P},
+                                                                    {"executable", falso.string()},
+                                                                    {"dryRun", true}}),
+                     rc);
+    CHECK(rc == 0 && !res(j).value("launched", true) && res(j)["arguments"][1] == P &&
+              !res(j).value("dataRoot", "").empty(),
+          "engine.launch: dryRun muestra ejecutable, --proyecto y carpeta de datos");
+#ifndef _WIN32
+    j = env.ejecutar("em-launch", solicitudJson("engine.launch", {{"project", P}, {"executable", falso.string()}}),
+                     rc);
+    for (int i = 0; i < 50 && !fs::exists(marca); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    std::string linea;
+    if (std::ifstream fh{marca}) std::getline(fh, linea);
+    CHECK(rc == 0 && res(j).value("launched", false) && res(j).value("pid", 0LL) > 0 &&
+              linea.rfind("--proyecto " + P + "|" + res(j).value("dataRoot", "") + "|", 0) == 0,
+          "engine.launch: el proceso arranca con --proyecto y FUNSHI_DATA_DIR de la CLI");
+#endif
 }
 
 }  // namespace pruebas_cli

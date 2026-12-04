@@ -113,6 +113,7 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"component.schema", ComandoCLI::ComponenteEsquema},
         {"project.config.set", ComandoCLI::ProyectoConfigEscribir},
         {"scene.camera.setActive", ComandoCLI::EscenaCamaraActivar},
+        {"engine.launch", ComandoCLI::MotorLanzar},
         {"cli.config.get", ComandoCLI::CliConfigLeer},
         {"cli.config.set", ComandoCLI::CliConfigEscribir},
         {"cli.models.list", ComandoCLI::CliModelosListar},
@@ -215,6 +216,7 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::ComponenteEsquema: return "component.schema";
         case ComandoCLI::ProyectoConfigEscribir: return "project.config.set";
         case ComandoCLI::EscenaCamaraActivar: return "scene.camera.setActive";
+        case ComandoCLI::MotorLanzar: return "engine.launch";
         case ComandoCLI::CliConfigLeer: return "cli.config.get";
         case ComandoCLI::CliConfigEscribir: return "cli.config.set";
         case ComandoCLI::CliModelosListar: return "cli.models.list";
@@ -310,6 +312,7 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::ComponenteEsquema,
         ComandoCLI::ProyectoConfigEscribir,
         ComandoCLI::EscenaCamaraActivar,
+        ComandoCLI::MotorLanzar,
         ComandoCLI::CliConfigLeer,
         ComandoCLI::CliConfigEscribir,
         ComandoCLI::CliModelosListar,
