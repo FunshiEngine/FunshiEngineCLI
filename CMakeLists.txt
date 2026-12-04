@@ -41,7 +41,12 @@ endif()
 # Generadores e inspectores de assets (imagenes, texturas PBR, skybox, mallas,
 # sonidos, musica y terrenos): viven en el repositorio FunshiEngineAssets para
 # no duplicar codigo ni acoplar dependencias pesadas a la CLI.
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/FunshiEngineAssets/CMakeLists.txt")
+# El motor ya trae su propia copia (External/FunshiEngineAssets, la version que
+# su codigo necesita): si la agrego, no se agrega otra (el target se repetiria y
+# la configuracion falla).
+if(TARGET funshi_assets)
+    message(STATUS "FunshiEngineAssets: se usa la copia que trae el motor")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/FunshiEngineAssets/CMakeLists.txt")
     add_subdirectory(extern/FunshiEngineAssets EXCLUDE_FROM_ALL)
 elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../FunshiEngineAssets/CMakeLists.txt")
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../FunshiEngineAssets"
