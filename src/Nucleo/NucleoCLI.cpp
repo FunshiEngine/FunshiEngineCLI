@@ -286,6 +286,8 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return diagnosticoLimpiar(argumentos);
             case ComandoCLI::DatosRutas:
                 return datosRutas(argumentos);
+            case ComandoCLI::DatosListar:
+                return datosListar(argumentos);
             case ComandoCLI::CliConfigLeer:
                 return cliConfigLeer(argumentos);
             case ComandoCLI::CliConfigEscribir:

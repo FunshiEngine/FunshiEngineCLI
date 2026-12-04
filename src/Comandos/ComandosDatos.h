@@ -32,6 +32,10 @@ namespace funshi {
 // data.paths: las dos raices, de donde sale la de la CLI y si coinciden.
 ResultadoComando datosRutas(const nlohmann::json& argumentos);
 
+// data.list root=cli|engine path=<relativa> depth=1..5: archivos y carpetas
+// con tipo, tamano y fecha (hasta 2000 entradas; no entra en enlaces).
+ResultadoComando datosListar(const nlohmann::json& argumentos);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_COMANDOS_DATOS_H

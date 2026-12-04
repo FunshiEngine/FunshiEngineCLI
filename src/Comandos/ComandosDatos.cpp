@@ -21,10 +21,14 @@
 #include <Configuracion/ProjectPaths.h>
 #include <Configuracion/UbicacionMotor.h>
 
+#include <chrono>
+#include <ctime>
 #include <filesystem>
 #include <system_error>
 
+#include "Nucleo/Registro.h"
 #include "Proyectos/CarpetaDatos.h"
+#include "Validacion/ValidacionArgs.h"
 
 namespace funshi {
 
@@ -37,6 +41,122 @@ bool mismaCarpeta(const std::string& a, const std::string& b) {
     std::error_code ec;
     const bool iguales = fs::equivalent(fs::path(a), fs::path(b), ec);
     return !ec && iguales;
+}
+
+constexpr int kProfundidadMaxima = 5;
+constexpr std::size_t kEntradasMaximas = 2000;
+
+ResultadoComando falloUso(const std::string& mensaje) {
+    registrarErrorUso("invalid_request", mensaje);
+    return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
+}
+
+ResultadoComando falloOperacion(const std::string& codigo, const std::string& mensaje, int salida) {
+    registrarErrorOperacional(codigo, mensaje);
+    return ResultadoComando::fallo(codigo, mensaje, salida);
+}
+
+// Raiz de datos por nombre: "cli" (la de este proceso) o "engine" (la que
+// anoto el editor). false con el motivo si no se reconoce o no hay editor.
+bool raizDe(const std::string& nombre, fs::path& raiz, std::string& codigo, std::string& error) {
+    if (nombre == "cli") {
+        raiz = fs::path(ProjectPaths::directorioBase());
+        return true;
+    }
+    if (nombre == "engine") {
+        const std::string motor = carpetaDatosDelMotor();
+        if (motor.empty()) {
+            codigo = "engine_data_not_found";
+            error = "El editor todavia no anoto su carpeta de datos (abrilo una vez) o ya no existe";
+            return false;
+        }
+        raiz = fs::path(motor);
+        return true;
+    }
+    codigo = "invalid_request";
+    error = "root debe ser \"cli\" o \"engine\"";
+    return false;
+}
+
+// true si `ruta` (ya canonica) esta dentro de `raiz` (canonica) o es ella.
+bool estaDentro(const fs::path& raiz, const fs::path& ruta) {
+    auto r = raiz.begin();
+    auto p = ruta.begin();
+    for (; r != raiz.end(); ++r, ++p) {
+        if (r->empty() && std::next(r) == raiz.end()) break;  // separador final
+        if (p == ruta.end() || *r != *p) return false;
+    }
+    return true;
+}
+
+// Resuelve `relativa` dentro de `raiz`. Rechaza absolutas, `..` y enlaces que
+// salen de la raiz. `salida` es la ruta canonica (puede no existir todavia).
+bool resolverDentro(const fs::path& raiz, const std::string& relativa, fs::path& salida,
+                    std::string& error) {
+    const fs::path rel(relativa);
+    if (rel.has_root_name() || rel.has_root_directory()) {
+        error = "La ruta tiene que ser relativa a la carpeta de datos: " + relativa;
+        return false;
+    }
+    const fs::path normal = rel.lexically_normal();
+    if (!normal.empty() && *normal.begin() == "..") {
+        error = "La ruta no puede salir de la carpeta de datos: " + relativa;
+        return false;
+    }
+    std::error_code ec;
+    const fs::path base = fs::weakly_canonical(raiz, ec);
+    if (ec) {
+        error = "No se pudo resolver la carpeta de datos: " + raiz.string();
+        return false;
+    }
+    const fs::path destino = fs::weakly_canonical(base / normal, ec);
+    if (ec || !estaDentro(base, destino)) {
+        error = "La ruta no puede salir de la carpeta de datos: " + relativa;
+        return false;
+    }
+    salida = destino;
+    return true;
+}
+
+std::string relativaA(const fs::path& base, const fs::path& ruta) {
+    return ruta.lexically_relative(base).generic_string();
+}
+
+std::string fechaIso(const fs::file_time_type& t) {
+    // file_time_type no tiene reloj comun en C++17: se pasa por la diferencia
+    // con "ahora" en los dos relojes.
+    const auto ahora = std::chrono::system_clock::now() +
+                       std::chrono::duration_cast<std::chrono::system_clock::duration>(
+                           t - fs::file_time_type::clock::now());
+    const std::time_t segundos = std::chrono::system_clock::to_time_t(ahora);
+    std::tm utc{};
+#ifdef _WIN32
+    gmtime_s(&utc, &segundos);
+#else
+    gmtime_r(&segundos, &utc);
+#endif
+    char texto[32];
+    std::strftime(texto, sizeof(texto), "%Y-%m-%dT%H:%M:%SZ", &utc);
+    return texto;
+}
+
+nlohmann::json entradaDe(const fs::path& base, const fs::directory_entry& entrada) {
+    std::error_code ec;
+    nlohmann::json j;
+    j["path"] = relativaA(base, entrada.path());
+    const auto estado = entrada.symlink_status(ec);
+    if (fs::is_symlink(estado))
+        j["type"] = "link";
+    else if (fs::is_directory(estado))
+        j["type"] = "dir";
+    else if (fs::is_regular_file(estado))
+        j["type"] = "file";
+    else
+        j["type"] = "other";
+    if (j["type"] == "file") j["size"] = static_cast<std::uint64_t>(entrada.file_size(ec));
+    const auto fecha = entrada.last_write_time(ec);
+    if (!ec) j["modified"] = fechaIso(fecha);
+    return j;
 }
 
 }  // namespace
@@ -58,4 +178,51 @@ ResultadoComando datosRutas(const nlohmann::json&) {
     return ResultadoComando::exito(std::move(resultado));
 }
 
+ResultadoComando datosListar(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string error;
+    const std::vector<RequisitoArg> requisitos = {
+        {"root", false, nlohmann::json::value_t::string},
+        {"path", false, nlohmann::json::value_t::string},
+        {"depth", false, nlohmann::json::value_t::number_integer},
+    };
+    if (!validarArgumentos(argumentos, requisitos, error)) return falloUso(error);
+    const int profundidad = argumentos.value("depth", 1);
+    if (profundidad < 1 || profundidad > kProfundidadMaxima)
+        return falloUso("depth tiene que estar entre 1 y " + std::to_string(kProfundidadMaxima));
+
+    fs::path raiz;
+    std::string codigo;
+    if (!raizDe(argumentos.value("root", std::string("cli")), raiz, codigo, error))
+        return codigo == "invalid_request"
+                   ? falloUso(error)
+                   : falloOperacion(codigo, error, codigosSalida::kFalloGeneral);
+    fs::path carpeta;
+    if (!resolverDentro(raiz, argumentos.value("path", std::string()), carpeta, error))
+        return falloUso(error);
+    std::error_code ec;
+    const fs::path base = fs::weakly_canonical(raiz, ec);
+    if (!fs::is_directory(carpeta, ec))
+        return falloOperacion("path_not_found", "No existe la carpeta: " + relativaA(base, carpeta),
+                              codigosSalida::kFalloGeneral);
+
+    nlohmann::json entradas = nlohmann::json::array();
+    bool recortado = false;
+    fs::recursive_directory_iterator it(carpeta, fs::directory_options::skip_permission_denied, ec);
+    for (; !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        if (entradas.size() >= kEntradasMaximas) {
+            recortado = true;
+            break;
+        }
+        entradas.push_back(entradaDe(base, *it));
+        // No se entra en enlaces (pueden salir de la raiz) ni mas alla de depth.
+        if (it.depth() + 1 >= profundidad || it->is_symlink(ec)) it.disable_recursion_pending();
+    }
+    return ResultadoComando::exito({{"root", base.string()},
+                                    {"path", relativaA(base, carpeta)},
+                                    {"entries", std::move(entradas)},
+                                    {"truncated", recortado}});
+}
+
 }  // namespace funshi
+

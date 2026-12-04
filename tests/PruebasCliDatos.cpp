@@ -77,6 +77,41 @@ void probarComandosDatos(const fs::path& bin, const fs::path& tmp) {
               r["engine"].value("executable", "") == "editor",
           "data.paths: carpeta y ejecutable del editor");
     CHECK(!r.value("same", true), "data.paths: dice que no coinciden");
+
+    // data.list
+    fs::create_directories(e.motor / "Proyects" / "Juego" / "sub");
+    {
+        std::ofstream(e.motor / "Proyects" / "Juego" / "a.txt") << "hola";
+        std::ofstream(e.motor / "Proyects" / "Juego" / "sub" / "b.txt") << "chau";
+    }
+    auto tiene = [](const nlohmann::json& entradas, const std::string& ruta) {
+        for (const auto& x : entradas)
+            if (x.value("path", "") == ruta) return x;
+        return nlohmann::json();
+    };
+    j = env.ejecutar("datos-list-1",
+                     solicitudJson("data.list", {{"root", "engine"}, {"path", "Proyects"}}), rc);
+    r = resultadoDe(j);
+    CHECK(rc == 0 && tiene(r["entries"], "Proyects/Juego").value("type", "") == "dir" &&
+              tiene(r["entries"], "Proyects/Juego/a.txt").is_null(),
+          "data.list: depth 1 muestra solo el primer nivel");
+    j = env.ejecutar("datos-list-3",
+                     solicitudJson("data.list",
+                                   {{"root", "engine"}, {"path", "Proyects"}, {"depth", 3}}),
+                     rc);
+    r = resultadoDe(j);
+    CHECK(rc == 0 && tiene(r["entries"], "Proyects/Juego/a.txt").value("size", 0) == 4 &&
+              tiene(r["entries"], "Proyects/Juego/sub/b.txt").value("type", "") == "file",
+          "data.list: depth 3 llega a los archivos con su tamano");
+    j = env.ejecutar("datos-list-fuera", solicitudJson("data.list", {{"path", "../.."}}), rc);
+    CHECK(rc != 0 && codigoError(j) == "invalid_request", "data.list: rechaza salir con ..");
+    j = env.ejecutar("datos-list-abs",
+                     solicitudJson("data.list", {{"path", e.motor.string()}}), rc);
+    CHECK(rc != 0 && codigoError(j) == "invalid_request", "data.list: rechaza rutas absolutas");
+    j = env.ejecutar("datos-list-no", solicitudJson("data.list", {{"path", "NoExiste"}}), rc);
+    CHECK(rc != 0 && codigoError(j) == "path_not_found", "data.list: carpeta que no existe");
+    j = env.ejecutar("datos-list-root", solicitudJson("data.list", {{"root", "otra"}}), rc);
+    CHECK(rc != 0 && codigoError(j) == "invalid_request", "data.list: root desconocida");
 }
 
 }  // namespace pruebas_cli
