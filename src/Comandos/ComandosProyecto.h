@@ -37,6 +37,11 @@ ResultadoComando proyectoListar(const nlohmann::json& argumentos);
 // project.config.get: lee la configuración persistida de un proyecto.
 ResultadoComando proyectoConfigLeer(const nlohmann::json& argumentos);
 
+// project.config.set: cambia la configuracion del editor del proyecto
+// (camaraActivaId, ventanaCamarasAbierta, gizmoGlobal, gizmoOperacion,
+// estadoVentanas). Rechaza claves desconocidas y la dimension.
+ResultadoComando proyectoConfigEscribir(const nlohmann::json& argumentos);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_COMANDOS_PROYECTO_H

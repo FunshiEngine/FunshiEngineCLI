@@ -107,10 +107,15 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Escena/SerializacionEscena.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosProyecto.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosDatos.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosMotor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosDiagnosticosTail.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Proyectos/LanzarMotor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAgente.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscena.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaComun.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaTransform.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaCatalogo.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaCamara.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaJerarquia.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaClonar.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaComponentes.cpp
@@ -341,6 +346,7 @@ add_executable(cli-tests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCli3D.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliCarpetaDatos.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliDatos.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliEscenaMotor.cpp
 )
 # TempPruebas.h puede vivir en tests/ o en .local/tests/ según el checkout del motor.
 set(FUNSHI_ENGINE_TESTS_DIR "${FUNSHI_ENGINE_ROOT}/tests")

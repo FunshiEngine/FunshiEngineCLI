@@ -31,6 +31,7 @@
 #include <Objetos/Componentes/Render/Material.h>
 #include <Objetos/Componentes/Render/Skybox.h>
 #include <Objetos/Componentes/Render/SpriteRenderer.h>
+#include <Inspeccion/PropiedadesComponentes.h>
 
 #include <cmath>
 #include <functional>
@@ -141,8 +142,20 @@ nlohmann::json componenteJson(Component* comp) {
         result["fov"] = cam->getFov();
         result["near"] = cam->getNearPlane();
         result["far"] = cam->getFarPlane();
+        result["projection"] = cam->getProjection() == CameraComponent::Projection::Orthographic
+                                   ? "orthographic"
+                                   : "perspective";
+        result["orthoSize"] = cam->getOrthoSize();
+        result["pintar"] = cam->getPintar();
     }
-    // Otros componentes: solo el tipo.
+    // Todo lo que el catalogo del motor sabe leer, con el nombre y el formato
+    // de texto que acepta scene.object.setcomponent (component.schema).
+    if (const auto* propiedades =
+            MotorInspeccion::CatalogoPropiedades::instancia().de(result.value("typeName", ""))) {
+        nlohmann::json valores = nlohmann::json::object();
+        for (const auto& propiedad : *propiedades) valores[propiedad.nombre] = propiedad.leer(comp);
+        result["properties"] = std::move(valores);
+    }
 
     return result;
 }
