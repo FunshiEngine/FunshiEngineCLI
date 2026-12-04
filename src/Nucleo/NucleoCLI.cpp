@@ -28,6 +28,7 @@
 #include "Comandos/ComandosPapelera.h"
 #include "Comandos/ComandosConfig.h"
 #include "Comandos/ComandosDatos.h"
+#include "Comandos/Escena/ComandosEscenaCatalogo.h"
 #include "Comandos/ComandosDiagnosticos.h"
 #include "Comandos/Escena/ComandosEscena.h"
 #include "Comandos/Escena/ComandosPrefabs.h"
@@ -290,6 +291,8 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return datosListar(argumentos);
             case ComandoCLI::DatosCopiar:
                 return datosCopiar(argumentos);
+            case ComandoCLI::ComponenteEsquema:
+                return componenteEsquema(argumentos);
             case ComandoCLI::CliConfigLeer:
                 return cliConfigLeer(argumentos);
             case ComandoCLI::CliConfigEscribir:

@@ -23,7 +23,7 @@ const std::set<std::string>& comandosLectura() {
         "scene.hierarchy", "scene.object.components", "scene.object.findbytag",
         "scene.object.findbyname", "scene.object.getglobaltransform", "asset.validar",
         "asset.extensions", "asset.list", "asset.info", "script.list", "diagnostics.list", "cli.config.get", "cli.models.list", "trash.list",
-        "data.paths", "data.list",
+        "data.paths", "data.list", "component.schema",
     };
     return s;
 }

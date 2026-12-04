@@ -116,7 +116,55 @@ std::string camposDe(const std::vector<DefPropiedad>& propiedades) {
     return lista;
 }
 
+// Nombre del tipo en el JSON (estable, en ingles como el resto de la API).
+const char* nombreTipoJson(TipoValor tipo) {
+    switch (tipo) {
+        case TipoValor::Entero: return "int";
+        case TipoValor::Flotante: return "float";
+        case TipoValor::Booleano: return "bool";
+        case TipoValor::Texto: return "string";
+        case TipoValor::Vec2: return "vec2";
+        case TipoValor::Vec3: return "vec3";
+        case TipoValor::Vec4: return "vec4";
+        case TipoValor::Enumeracion: return "enum";
+    }
+    return "unknown";
+}
+
+nlohmann::json esquemaDe(const std::string& tipo) {
+    nlohmann::json campos = nlohmann::json::array();
+    for (const DefPropiedad& p : *CatalogoPropiedades::instancia().de(tipo)) {
+        nlohmann::json campo = {{"name", p.nombre},
+                                {"label", p.etiqueta},
+                                {"type", nombreTipoJson(p.tipo)}};
+        if (!p.admitidos.empty()) campo["allowed"] = p.admitidos;
+        if (p.tieneMinimo) campo["min"] = p.minimo;
+        if (p.tieneMaximo) campo["max"] = p.maximo;
+        if (!p.porDefecto.empty()) campo["default"] = p.porDefecto;
+        campos.push_back(std::move(campo));
+    }
+    return {{"type", tipo}, {"fields", std::move(campos)}};
+}
+
 }  // namespace
+
+ResultadoComando componenteEsquema(const nlohmann::json& argumentos) {
+    if (argumentos.contains("type") && !argumentos["type"].is_string())
+        return falloUso("invalid_request", "args.type tiene que ser texto");
+    const std::string pedido = argumentos.value("type", std::string());
+    nlohmann::json componentes = nlohmann::json::array();
+    if (!pedido.empty()) {
+        const std::string canonico = tipoEnCatalogo(pedido);
+        if (canonico.empty())
+            return falloUso("unsupported", "El motor no expone campos de " + pedido +
+                                               " (component.schema sin type lista los tipos)");
+        componentes.push_back(esquemaDe(canonico));
+    } else {
+        for (const std::string& tipo : CatalogoPropiedades::instancia().tipos())
+            componentes.push_back(esquemaDe(tipo));
+    }
+    return ResultadoComando::exito({{"components", std::move(componentes)}});
+}
 
 std::string tipoEnCatalogo(const std::string& tipo) {
     const std::string buscado = minusculas(tipo);

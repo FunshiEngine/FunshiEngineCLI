@@ -94,6 +94,27 @@ void probarEscenaMotor(const EntornoAislado& env) {
     CHECK(camara.contains("properties") && camara["properties"].value("nearPlane", "") == "0.5" &&
               camara["properties"].value("fov", "") == "45",
           "scene.object.get: properties con los valores del catalogo");
+
+    // component.schema
+    j = env.ejecutar("em-schema", solicitudJson("component.schema", {{"type", "camera"}}), rc);
+    nlohmann::json fov, proyeccion, pintar;
+    for (const auto& c : res(j).value("components", nlohmann::json::array()))
+        for (const auto& f : c.value("fields", nlohmann::json::array())) {
+            if (f.value("name", "") == "fov") fov = f;
+            if (f.value("name", "") == "projection") proyeccion = f;
+            if (f.value("name", "") == "pintar") pintar = f;
+        }
+    CHECK(rc == 0 && fov.value("min", 0.0) == 1.0 && fov.value("max", 0.0) == 179.0 &&
+              fov.value("default", "") == "45",
+          "component.schema: fov con rango y defecto");
+    CHECK(proyeccion.value("allowed", nlohmann::json::array()).size() == 2 &&
+              pintar.value("type", "") == "bool",
+          "component.schema: valores admitidos de projection y pintar booleano");
+    j = env.ejecutar("em-schema-todo", solicitudJson("component.schema"), rc);
+    CHECK(rc == 0 && res(j).value("components", nlohmann::json::array()).size() > 5,
+          "component.schema: sin type lista todos los componentes");
+    j = env.ejecutar("em-schema-no", solicitudJson("component.schema", {{"type", "Inventado"}}), rc);
+    CHECK(rc == 2 && codigoError(j) == "unsupported", "component.schema: tipo desconocido");
 }
 
 }  // namespace pruebas_cli

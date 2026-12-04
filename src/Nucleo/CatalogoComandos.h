@@ -109,6 +109,7 @@ enum class ComandoCLI {
     DatosRutas,
     DatosListar,
     DatosCopiar,
+    ComponenteEsquema,
     CliConfigLeer,
     CliConfigEscribir,
     CliModelosListar,

@@ -48,6 +48,10 @@ ResultadoComando asignarComponenteDesdeCatalogo(ContextoEscena& contexto,
                                                 const std::string& campo,
                                                 const nlohmann::json& argumentos);
 
+// component.schema type=<opcional>: campos editables de cada componente
+// (nombre, etiqueta, tipo, valores admitidos, minimo, maximo y defecto).
+ResultadoComando componenteEsquema(const nlohmann::json& argumentos);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_COMANDOS_ESCENA_CATALOGO_H
