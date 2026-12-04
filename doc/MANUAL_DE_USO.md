@@ -784,17 +784,21 @@ agregar funcionalidad; los campos nuevos se agregan al final.
 | `project.create` | `args.name` (string), `args.dimension` (opcional: entero `2`/`3` o string `"2d"`/`"3d"`/`"DosD"`/`"TresD"`; default `3`) | Crea el proyecto y devuelve su nombre, ruta y dimensión. |
 | `project.list` | ninguno | Lista todos los proyectos descubiertos con su dimensión y validez. |
 | `project.config.get` | `args.project` (string, requerido) | Devuelve la configuración persistida del proyecto (dimensión, versión, gizmo, ventanas, cámara activa). |
+| `project.config.set` | `args.project` (string, requerido) y una o más de `camaraActivaId` (int, objeto con cámara o `-1`; también `editor.camaraActivaId`), `ventanaCamarasAbierta`, `gizmoGlobal` (bool), `gizmoOperacion` (int >= 0), `estadoVentanas` (objeto de bool) | Cambia la configuración del editor del proyecto. Rechaza claves desconocidas y `dimension` (se decide al crear). |
 | `project.src.create` | `args.project` (string), `args.path` (string, ruta relativa dentro de `src/`), `args.file` (bool, opcional), `args.content` (string, opcional) | Crea un archivo (`file: true`) o directorio dentro de `src<proyecto>/`. |
 | `project.dir.import` | `args.project` (string), `args.source` (string, ruta absoluta origen), `args.path` (string, ruta relativa destino en `src/`), `args.overwrite` (bool, opcional) | Importa una carpeta completa recursivamente dentro de `src<proyecto>/`. |
 | `project.fs.create` | `args.project` (string, requerido), `args.name` (string, nombre del directorio) | Crea un directorio dentro del vfs `<proyecto>/fs/`. |
 | `file.create` | `args.project` (string, requerido), `args.name` (string, nombre del archivo), `args.path` (string, ruta relativa dentro de `fs/`, opcional), `args.content` (string, opcional) | Crea un archivo dentro del vfs `<proyecto>/fs/`. |
 | `scene.list` | `args.project` (string, requerido) | Lista las escenas (archivos `.db`/`.txt`) del proyecto. |
 | `scene.objects` | `args.project` (string, requerido) | Devuelve la jerarquía completa de objetos de la escena con sus componentes. |
-| `scene.object.get` | `args.project` (string, requerido), `args.id` (int) **o** `args.tag` (string) | Obtiene un objeto específico por id o tag (búsqueda recursiva). |
+| `scene.object.get` | `args.project` (string, requerido), `args.id` (int) **o** `args.tag` (string) | Obtiene un objeto específico por id o tag (búsqueda recursiva). Cada componente que el motor cataloga trae `properties` con todos sus valores, en el formato que acepta `scene.object.setcomponent`. |
 | `scene.hierarchy` | `args.project` (string, requerido) | Devuelve la jerarquía completa de objetos (mismo contenido que `scene.objects`). |
 | `scene.viewport` | `args.project` (string, requerido), `args.width` / `args.height` (enteros opcionales, default `1280×720`) | Límites visibles exactos de la cámara activa en mundo y píxeles (`minX`, `maxX`, `minY`, `maxY`, `pixelsPerUnit`). |
 | `scene.bounds` | `args.project` (string, requerido), opcionales `id`, `width`, `height`, `onlyWarnings`, `includeInactive` | Mide tamaño efectivo en mundo, AABB global, píxeles en pantalla, ratio texel/píxel y alertas (`out_of_viewport`, `blurry_upscale`, `aspect_distortion`, `zero_scale`). |
-| `scene.render` | `args.project` (string, requerido), opcionales `output` (ruta PNG), `width` (640), `height` (360), `background` | Renderiza los sprites 2D activos a un PNG por software sin abrir ventana gráfica. |
+| `scene.render` | `args.project` (string, requerido), opcionales `output` (ruta PNG), `width` (640), `height` (360), `background`, `camera` (id de un objeto con cámara o `editor`), `orthoSize` (> 0) | Renderiza la escena a un PNG por software sin abrir ventana gráfica. `camera=editor` usa la cámara activa del proyecto (desde la que mira el editor); `orthoSize` acerca o aleja la vista sin cambiar la escena guardada. |
+| `scene.camera.setActive` | `args.project` (string, requerido), `args.id` (int, requerido) | Elige la cámara que usan el editor al abrir el proyecto, el juego exportado y `scene.render`. Valida que el objeto exista y tenga `CameraComponent`; `-1` vuelve a la primera cámara de la escena. |
+| `component.schema` | `args.type` (string, opcional; `CameraComponent` o `Camera`) | Campos que `scene.object.setcomponent` puede cambiar: `name`, `label`, `type` (`int`, `float`, `bool`, `string`, `vec2`-`vec4`, `enum`), `allowed`, `min`, `max`, `default`. Sin `type`, todos los componentes. |
+| `engine.launch` | `args.project` (string, requerido), `args.executable` (ruta, opcional), `args.dryRun` (bool, opcional) | Abre el editor en el proyecto (`--proyecto`) con la carpeta de datos de la CLI, en un proceso aparte que sigue abierto aunque la CLI termine. Sin `executable` usa el que anotó el editor al arrancar. |
 | `scene.simulate` | `args.project` (string, requerido), opcionales `frames` (60), `dt`, `keys` (array de teclas), `renderOutput`, `renderWidth`, `renderHeight` | Compila y ejecuta `onStart` + `frames` iteraciones de `onUpdate`, captura la consola y opcionalmente guarda un PNG del último frame. |
 | `asset.import` | `args.project` (string, requerido), `args.source` (string, requerido, ruta absoluta al archivo) | Importa un modelo/textura/audio al proyecto y devuelve su ruta relativa y tipo. |
 | `asset.list` | `args.project` (string, requerido), `args.type` (string, opcional: `modelo`, `imagen`, `audio`, `prefab`, `tileset`, `particulas`, `interfaz`) | Lista los assets de `src/` con su tipo y tamaño (sin scripts). |
@@ -815,6 +819,7 @@ agregar funcionalidad; los campos nuevos se agregan al final.
 | `script.compile` | `args.project` (string, requerido) | Compila **todos** los scripts (C++ y Java) del proyecto vía `ScriptRuntime`. |
 | `diagnostics.list` | `args.project` (opcional), `args.limit` (opcional, máx 1000, default 100) | Devuelve los últimos eventos del registro de diagnósticos del proyecto (sin `project`, el global). |
 | `diagnostics.clear` | `args.project` (opcional) | Borra el archivo de diagnósticos del proyecto (sin `project`, el global). |
+| `diagnostics.tail` | `args.source` (`engine` default, `diagnostics`, `project`, `cli`), `args.lines` (1 a 1000, default 50), `args.project` (para `project`) | Últimas líneas del log de texto más reciente del editor (`engine`), de los diagnósticos globales del editor, de los del proyecto o de los de la carpeta de la CLI. `exists: false` si no hay archivo. |
 | `data.paths` | ninguno | Carpeta de datos de la CLI (`cli.root`, `cli.origin`), la del editor (`engine.root`, `engine.executable`, `engine.found`) y si coinciden (`same`). |
 | `data.list` | `args.root` (`cli`\|`engine`, default `cli`), `args.path` (relativa, opcional), `args.depth` (1 a 5, default 1) | Archivos y carpetas con `type` (`file`, `dir`, `link`), `size` y `modified`; hasta 2000 entradas (`truncated`). No sale de la carpeta de datos ni entra en enlaces. |
 | `data.copy` | `args.from` y `args.to` (`cli`\|`engine`, requeridos), `args.path` (relativa, requerida), `args.dest` (relativa, opcional), `args.overwrite` (bool, default false) | Copia un archivo o una carpeta. Sin `overwrite` no pisa nada (`destination_exists`); con `overwrite` reemplaza archivos y no borra los que sobran. Rechaza `..`, rutas absolutas, copiar una carpeta dentro de sí misma y nombres de proyecto inválidos en `Proyects/`. No copia enlaces. |
@@ -1010,6 +1015,27 @@ sprite: un segundo `addcomponent` de `SpriteRenderer` actualiza el que ya tiene
 
 En `scene.object.get` el sprite se ve con `texture`, `tint` y `size`, y cada
 componente trae `typeName` legible (`SpriteRenderer`, `Transform`…).
+
+**Cámaras y demás componentes.** Lo que no es uno de los casos de arriba se
+asigna por el catálogo de propiedades del motor, con el tipo y el rango que
+declara (pasa por su historial: `scene.undo` lo deshace). `component.schema`
+lista los campos de cada componente. Para la cámara: `projection`
+(`Perspectiva`/`Ortografica`, también `perspective`/`orthographic` o el
+índice), `orthoSize` (> 0), `fov` (1 a 179), `nearPlane`, `farPlane`, `speed`
+y `pintar` (vista previa en vivo). El tipo se puede abreviar (`Camera`) y la
+respuesta trae el valor leído de vuelta:
+
+```json
+{"command": "scene.object.setcomponent", "args": {"project": "MiProyecto", "id": 2, "componentType": "Camera", "field": "projection", "value": "orthographic"}}
+{"command": "scene.object.setcomponent", "args": {"project": "MiProyecto", "id": 2, "componentType": "Camera", "field": "orthoSize", "value": 8}}
+{"command": "scene.camera.setActive", "args": {"project": "MiProyecto", "id": 2}}
+{"command": "scene.render", "args": {"project": "MiProyecto", "camera": "editor", "orthoSize": 12}}
+```
+
+Un valor fuera de rango se rechaza con el motivo (`invalid_request`, por
+ejemplo `CameraComponent.fov: el valor 500 es mayor que el maximo (179)`); un
+campo que no existe devuelve la lista de campos y un objeto sin el componente,
+`component_not_found`.
 
 `scene.object.removecomponent` quita un componente de un objeto por tipo:
 
