@@ -70,6 +70,7 @@ int main(int argc, char** argv) {
     probarAssets(env);
     probarLotes(env);
     probarInspeccionYRender(env);
+    probarEscenaMotor(env);
     probarHerramientas3D(env);
     probarCarpetaDatos(bin, tmpDir.ruta());
     probarComandosDatos(bin, tmpDir.ruta());

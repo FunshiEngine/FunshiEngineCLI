@@ -44,6 +44,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "Comandos/Escena/ComandosEscenaCatalogo.h"
 #include "Comandos/Escena/ComandosEscenaInterno.h"
 namespace funshi {
 
@@ -181,6 +182,10 @@ ResultadoComando escenaObjetoSetComponente(const nlohmann::json& argumentosIn) {
     }
 
     bool modificado = false;
+    const bool esCasoEspecial =
+        componentType == "Transform" || componentType == "Model" || componentType == "Script" ||
+        componentType == "Collider" || componentType == "RigidBody" || componentType == "Color" ||
+        componentType == "AudioSource" || componentType == "SpriteRenderer" || componentType == "Sprite";
 
     if (componentType == "Transform") {
         if (auto* t = obj->getComponent<Transform>()) {
@@ -386,12 +391,19 @@ ResultadoComando escenaObjetoSetComponente(const nlohmann::json& argumentosIn) {
                 modificado = true;
             }
         }
-    } else {
+    }
+
+    // Lo que los casos de arriba no conocen (otro componente, como la camara,
+    // u otro campo) va por el catalogo de propiedades del motor, con el tipo
+    // y el rango que declara.
+    if (!modificado && !tipoEnCatalogo(componentType).empty())
+        return asignarComponenteDesdeCatalogo(contexto, nombreProyecto, obj, componentType, field,
+                                              argumentos);
+    if (!modificado && !esCasoEspecial) {
         std::string mensaje = "Tipo de componente no soportado: " + componentType;
         registrarErrorUso("unsupported", mensaje);
         return ResultadoComando::fallo("unsupported", mensaje, codigosSalida::kErrorUso);
     }
-
     if (!modificado) {
         std::string mensaje = "No se pudo establecer el campo '" + field +
                               "' en el componente '" + componentType + "'";
