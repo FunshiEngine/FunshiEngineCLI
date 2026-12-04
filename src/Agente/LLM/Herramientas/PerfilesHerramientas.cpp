@@ -23,6 +23,7 @@ const std::set<std::string>& comandosLectura() {
         "scene.hierarchy", "scene.object.components", "scene.object.findbytag",
         "scene.object.findbyname", "scene.object.getglobaltransform", "asset.validar",
         "asset.extensions", "asset.list", "asset.info", "script.list", "diagnostics.list", "cli.config.get", "cli.models.list", "trash.list",
+        "data.paths", "data.list",
     };
     return s;
 }
@@ -42,6 +43,7 @@ const std::set<std::string>& comandosArchivos() {
     static const std::set<std::string> s = {
         "project.src.create", "project.src.rename", "project.dir.import", "project.fs.create",
         "file.create", "asset.import", "asset.create", "asset.delete", "project.src.delete", "trash.restore", "trash.empty",
+        "data.copy",
     };
     return s;
 }
