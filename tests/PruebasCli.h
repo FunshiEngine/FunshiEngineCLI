@@ -78,5 +78,7 @@ void probarLotes(const EntornoAislado& env);
 void probarInspeccionYRender(const EntornoAislado& env);
 // PruebasCli3D.cpp
 void probarHerramientas3D(const EntornoAislado& env);
+// PruebasCliCarpetaDatos.cpp
+void probarCarpetaDatos(const fs::path& bin, const fs::path& tmp);
 
 }  // namespace pruebas_cli

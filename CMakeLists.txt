@@ -41,7 +41,12 @@ endif()
 # Generadores e inspectores de assets (imagenes, texturas PBR, skybox, mallas,
 # sonidos, musica y terrenos): viven en el repositorio FunshiEngineAssets para
 # no duplicar codigo ni acoplar dependencias pesadas a la CLI.
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/FunshiEngineAssets/CMakeLists.txt")
+# El motor ya trae su propia copia (External/FunshiEngineAssets, la version que
+# su codigo necesita): si la agrego, no se agrega otra (el target se repetiria y
+# la configuracion falla).
+if(TARGET funshi_assets)
+    message(STATUS "FunshiEngineAssets: se usa la copia que trae el motor")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/FunshiEngineAssets/CMakeLists.txt")
     add_subdirectory(extern/FunshiEngineAssets EXCLUDE_FROM_ALL)
 elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../FunshiEngineAssets/CMakeLists.txt")
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../FunshiEngineAssets"
@@ -97,6 +102,7 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Nucleo/NucleoCLI.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Validacion/ValidacionArgs.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Proyectos/ResolucionProyectos.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Proyectos/CarpetaDatos.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Escena/ContextoEscena.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Escena/SerializacionEscena.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosProyecto.cpp
@@ -332,6 +338,7 @@ add_executable(cli-tests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliLotes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliInspeccion.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCli3D.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliCarpetaDatos.cpp
 )
 # TempPruebas.h puede vivir en tests/ o en .local/tests/ según el checkout del motor.
 set(FUNSHI_ENGINE_TESTS_DIR "${FUNSHI_ENGINE_ROOT}/tests")

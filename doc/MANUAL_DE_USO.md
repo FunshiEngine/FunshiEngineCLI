@@ -543,6 +543,27 @@ Los cambios de `projectsDataDir` (ubicación de datos/proyectos del motor) puede
 junto a ella (por ejemplo `FunshiEngine-DATA/Projects`), la CLI usa la raíz
 real: `cli.config.get` muestra en `effectivePaths` la ruta que se usa.
 
+### De dónde sale la carpeta de datos
+
+La CLI elige la carpeta `FunshiEngine-DATA` en este orden:
+
+1. `projectsDataDir` de la configuración (`cli.config.set`).
+2. La variable de entorno `FUNSHI_DATA_DIR`, si estaba puesta al arrancar.
+3. La carpeta del editor: al arrancar, FunshiEngineGL anota la suya en
+   `ubicacion-motor.json`, dentro de la carpeta de datos por usuario
+   (`%APPDATA%\FunshiEngineGL` en Windows, `~/.local/share/FunshiEngineGL` en
+   Linux). Así, sin configurar nada, los proyectos de la CLI y del editor son
+   los mismos (basta con abrir el editor una vez).
+4. `FunshiEngine-DATA` junto al ejecutable de la CLI.
+
+`cli.config.get` muestra en `effectivePaths` la ruta usada
+(`projectsDataDir`), de dónde salió (`projectsDataDirOrigin`: `config`, `env`,
+`engine` o `executable`) y la del editor (`engineDataDir`). `project.create` y
+`project.list` devuelven lo mismo en `dataRoot` y `dataRootOrigin`. Una
+`projectsDataDir` de otro sistema operativo (por ejemplo `/home/...` copiada a
+Windows) se rechaza en `cli.config.set` y se ignora con aviso si ya estaba
+guardada.
+
 ## Integración con el agente
 
 `agente.procesar` entrega un texto a Silvy y devuelve la respuesta junto con el
