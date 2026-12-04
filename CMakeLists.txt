@@ -112,6 +112,7 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaComun.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaTransform.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaCatalogo.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaCamara.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaJerarquia.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaClonar.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaComponentes.cpp

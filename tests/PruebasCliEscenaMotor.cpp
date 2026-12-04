@@ -115,6 +115,25 @@ void probarEscenaMotor(const EntornoAislado& env) {
           "component.schema: sin type lista todos los componentes");
     j = env.ejecutar("em-schema-no", solicitudJson("component.schema", {{"type", "Inventado"}}), rc);
     CHECK(rc == 2 && codigoError(j) == "unsupported", "component.schema: tipo desconocido");
+
+    // scene.camera.setActive y project.config.set
+    j = env.ejecutar("em-activa", solicitudJson("scene.camera.setActive", {{"project", P}, {"id", cam}}), rc);
+    j = env.ejecutar("em-cfg", solicitudJson("project.config.get", {{"project", P}}), rc);
+    CHECK(rc == 0 && res(j).value("camaraActivaId", 0) == cam, "scene.camera.setActive: queda en la configuracion");
+    j = env.ejecutar("em-activa-no", solicitudJson("scene.camera.setActive", {{"project", P}, {"id", plano}}), rc);
+    CHECK(rc != 0 && codigoError(j) == "component_not_found", "scene.camera.setActive: objeto sin camara");
+    j = env.ejecutar("em-activa-999", solicitudJson("scene.camera.setActive", {{"project", P}, {"id", 999}}), rc);
+    CHECK(rc != 0 && codigoError(j) == "object_not_found", "scene.camera.setActive: objeto inexistente");
+    j = env.ejecutar("em-cfgset", solicitudJson("project.config.set", {{"project", P},
+                                                                     {"editor.camaraActivaId", -1},
+                                                                     {"gizmoGlobal", true}}),
+                     rc);
+    CHECK(rc == 0 && res(j).value("camaraActivaId", 0) == -1 && res(j).value("gizmoGlobal", false),
+          "project.config.set: camaraActivaId con prefijo editor. y gizmoGlobal");
+    j = env.ejecutar("em-cfgset-dim", solicitudJson("project.config.set", {{"project", P}, {"dimension", 3}}), rc);
+    CHECK(rc == 2 && codigoError(j) == "invalid_request", "project.config.set: la dimension no cambia");
+    j = env.ejecutar("em-cfgset-x", solicitudJson("project.config.set", {{"project", P}, {"otra", 1}}), rc);
+    CHECK(rc == 2 && codigoError(j) == "invalid_request", "project.config.set: clave desconocida");
 }
 
 }  // namespace pruebas_cli

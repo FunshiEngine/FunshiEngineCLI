@@ -34,7 +34,7 @@ const std::set<std::string>& comandosEscena() {
         "scene.object.setparent", "scene.object.addcomponent", "scene.object.create",
         "scene.object.clone", "scene.object.removecomponent", "scene.objects.create", "scene.object.addcomponents", "scene.object.removecomponents", "scene.object.unparent",
         "scene.object.settag", "scene.object.setactive", "scene.undo", "scene.redo",
-        "scene.autosave", "scene.object.delete", "scene.objects.delete", "trash.restore",
+        "scene.autosave", "scene.camera.setActive", "project.config.set", "scene.object.delete", "scene.objects.delete", "trash.restore",
     };
     return s;
 }

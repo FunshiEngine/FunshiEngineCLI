@@ -17,6 +17,7 @@
     SPDX-License-Identifier: Apache-2.0
 */
 #include "Comandos/ComandosProyecto.h"
+#include "Comandos/Escena/ComandosEscenaCamara.h"
 
 #include <Configuracion/ConfigPersistence.h>
 #include <Configuracion/DimensionProyecto.h>
@@ -132,4 +133,67 @@ ResultadoComando proyectoConfigLeer(const nlohmann::json& argumentosIn) {
     return ResultadoComando::exito(std::move(resultado));
 }
 
+ResultadoComando proyectoConfigEscribir(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string nombreProyecto;
+    std::string error;
+    auto falloUso = [](const std::string& mensaje) {
+        registrarErrorUso("invalid_request", mensaje);
+        return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
+    };
+    if (!argumentoProyecto(argumentos, nombreProyecto, error)) return falloUso(error);
+    ProjectManager::Proyecto proyecto;
+    if (!resolverProyectoPorNombre(nombreProyecto, proyecto, error)) {
+        registrarErrorOperacional("invalid_project", error);
+        return ResultadoComando::fallo("invalid_project", error, codigosSalida::kProyectoInvalido);
+    }
+    ConfigPersistence::Proyecto config = ConfigPersistence::cargarProyecto(nombreProyecto);
+    nlohmann::json cambiados = nlohmann::json::array();
+    // Claves del editor que se pueden cambiar; tambien con el prefijo
+    // "editor." como en el archivo. La dimension no: se decide al crear.
+    for (auto it = argumentos.begin(); it != argumentos.end(); ++it) {
+        std::string clave = it.key();
+        const nlohmann::json& valor = it.value();
+        if (clave == "project" || clave == "force") continue;
+        if (clave.rfind("editor.", 0) == 0) clave = clave.substr(7);
+        if (clave == "camaraActivaId" && valor.is_number_integer()) {
+            std::string nombre, codigo;
+            if (!validarCamaraActiva(nombreProyecto, valor.get<int>(), nombre, codigo, error)) {
+                registrarErrorOperacional(codigo, error);
+                return ResultadoComando::fallo(codigo, error, codigosSalida::kRecursoNoEncontrado);
+            }
+            config.camaraActivaId = valor.get<int>();
+        } else if (clave == "ventanaCamarasAbierta" && valor.is_boolean()) {
+            config.ventanaCamarasAbierta = valor.get<bool>();
+        } else if (clave == "gizmoGlobal" && valor.is_boolean()) {
+            config.gizmoGlobal = valor.get<bool>();
+        } else if (clave == "gizmoOperacion" && valor.is_number_integer() && valor.get<int>() >= 0) {
+            config.gizmoOperacion = valor.get<int>();
+        } else if (clave == "estadoVentanas" && valor.is_object()) {
+            for (auto v = valor.begin(); v != valor.end(); ++v) {
+                if (!v.value().is_boolean()) return falloUso("estadoVentanas: cada ventana va con true o false");
+                config.estadoVentanas[v.key()] = v.value().get<bool>();
+            }
+        } else if (clave == "dimension") {
+            return falloUso("La dimension del proyecto se decide al crearlo y no cambia");
+        } else {
+            return falloUso("Clave o valor no admitido: " + it.key() +
+                            ". Claves: camaraActivaId (entero), ventanaCamarasAbierta, gizmoGlobal "
+                            "(bool), gizmoOperacion (entero >= 0), estadoVentanas (objeto de bool)");
+        }
+        cambiados.push_back(clave);
+    }
+    if (cambiados.empty()) return falloUso("No hay nada que cambiar (ver help project.config.set)");
+    ConfigPersistence::guardarProyecto(config, nombreProyecto);
+    registrarEvento("Configuracion del proyecto", nombreProyecto + ": " + cambiados.dump());
+    return ResultadoComando::exito({{"name", nombreProyecto},
+                                    {"changed", std::move(cambiados)},
+                                    {"camaraActivaId", config.camaraActivaId},
+                                    {"ventanaCamarasAbierta", config.ventanaCamarasAbierta},
+                                    {"gizmoOperacion", config.gizmoOperacion},
+                                    {"gizmoGlobal", config.gizmoGlobal},
+                                    {"estadoVentanas", config.estadoVentanas}});
+}
+
 }  // namespace funshi
+

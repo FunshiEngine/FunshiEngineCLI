@@ -110,6 +110,8 @@ enum class ComandoCLI {
     DatosListar,
     DatosCopiar,
     ComponenteEsquema,
+    ProyectoConfigEscribir,
+    EscenaCamaraActivar,
     CliConfigLeer,
     CliConfigEscribir,
     CliModelosListar,
