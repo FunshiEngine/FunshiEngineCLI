@@ -29,6 +29,12 @@ nlohmann::json res(const nlohmann::json& j) {
     return j.is_object() ? j.value("result", nlohmann::json::object()) : nlohmann::json::object();
 }
 
+nlohmann::json componenteDe(const nlohmann::json& respuesta, const std::string& tipo) {
+    for (const auto& c : res(respuesta)["object"].value("components", nlohmann::json::array()))
+        if (c.value("typeName", "") == tipo) return c;
+    return nlohmann::json();
+}
+
 nlohmann::json ajustarCamara(const EntornoAislado& env, const std::string& proyecto, int id,
                              const std::string& tipo, const std::string& campo,
                              const nlohmann::json& valor, int& rc) {
@@ -78,6 +84,16 @@ void probarEscenaMotor(const EntornoAislado& env) {
           "setcomponent: el objeto no tiene el componente");
     j = ajustarCamara(env, P, cam, "Inventado", "x", 1, rc);
     CHECK(rc == 2 && codigoError(j) == "unsupported", "setcomponent: componente desconocido");
+
+    // scene.object.get muestra lo que quedo guardado.
+    j = env.ejecutar("em-get", solicitudJson("scene.object.get", {{"project", P}, {"id", cam}}), rc);
+    const nlohmann::json camara = componenteDe(j, "CameraComponent");
+    CHECK(!camara.is_null() && camara.value("projection", "") == "orthographic" &&
+              camara.value("orthoSize", 0.0) == 12.0 && camara.value("pintar", false),
+          "scene.object.get: projection, orthoSize y pintar de la camara");
+    CHECK(camara.contains("properties") && camara["properties"].value("nearPlane", "") == "0.5" &&
+              camara["properties"].value("fov", "") == "45",
+          "scene.object.get: properties con los valores del catalogo");
 }
 
 }  // namespace pruebas_cli
