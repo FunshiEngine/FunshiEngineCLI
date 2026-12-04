@@ -342,6 +342,8 @@ std::vector<AyudaComando> construirAyuda() {
          "diagnostics.list limit=20"},
         {"diagnostics.clear", "Borra el registro de diagnósticos del proyecto (sin project, el global del motor).", true, {},
          "diagnostics.clear"},
+        {"data.paths", "Muestra la carpeta de datos de la CLI (y de dónde sale) y la del editor, y si coinciden.", false, {},
+         "data.paths"},
         {"cli.config.get", "Muestra las rutas, el contexto y la configuración LLM (claves enmascaradas).", false, {},
          "cli.config.get"},
         {"cli.config.set",

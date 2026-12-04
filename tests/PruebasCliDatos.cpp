@@ -1,0 +1,82 @@
+/*
+    FunshiEngineCLI - CLI de automación del motor FunshiEngineGL
+    Copyright 2026 Gianfranco Ivan Enrique
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+
+    SPDX-License-Identifier: Apache-2.0
+*/
+#include "PruebasCli.h"
+
+#include <fstream>
+
+namespace pruebas_cli {
+
+namespace {
+
+nlohmann::json resultadoDe(const nlohmann::json& j) {
+    return j.is_object() ? j.value("result", nlohmann::json::object()) : nlohmann::json::object();
+}
+
+bool mismaRutaDatos(const std::string& a, const fs::path& b) {
+    std::error_code ec;
+    return !a.empty() && fs::equivalent(fs::path(a), b, ec);
+}
+
+// Escenario: la CLI con su carpeta (por config) y el editor con otra,
+// anotada en la carpeta por usuario de prueba.
+struct EscenarioDatos {
+    fs::path base, trabajo, usuario, cli, motor;
+};
+
+EscenarioDatos prepararEscenario(const fs::path& tmp) {
+    EscenarioDatos e;
+    e.base = tmp / "comandos-datos";
+    e.trabajo = e.base / "trabajo";
+    e.usuario = tmp / "carpeta-datos" / "usuario";  // la que fijo CliTests
+    e.cli = e.base / "cli" / "FunshiEngine-DATA";
+    e.motor = e.base / "motor" / "FunshiEngine-DATA";
+    fs::create_directories(e.trabajo);
+    fs::create_directories(e.cli / "Proyects");
+    fs::create_directories(e.motor / "Proyects");
+    fs::create_directories(e.usuario / "FunshiEngineGL");
+    std::ofstream fh(e.usuario / "FunshiEngineGL" / "ubicacion-motor.json");
+    fh << nlohmann::json{{"version", 1}, {"raizDatos", e.motor.string()}, {"ejecutable", "editor"}}
+              .dump();
+    return e;
+}
+
+}  // namespace
+
+void probarComandosDatos(const fs::path& bin, const fs::path& tmp) {
+    const EscenarioDatos e = prepararEscenario(tmp);
+    const EntornoAislado env{bin, e.trabajo, tmp};
+    fijarVariable("FUNSHI_CONFIG_DIR", (e.trabajo / ".agentes").string());
+    int rc = 0;
+    nlohmann::json j = env.ejecutar(
+        "datos-cfg", solicitudJson("cli.config.set", {{"projectsDataDir", e.cli.string()}}), rc);
+    CHECK(rc == 0, "data.*: configura la carpeta de la CLI");
+
+    // data.paths
+    j = env.ejecutar("datos-paths", solicitudJson("data.paths"), rc);
+    nlohmann::json r = resultadoDe(j);
+    CHECK(rc == 0 && mismaRutaDatos(r["cli"].value("root", ""), e.cli) &&
+              r["cli"].value("origin", "") == "config",
+          "data.paths: carpeta de la CLI y su origen");
+    CHECK(r["engine"].value("found", false) && mismaRutaDatos(r["engine"].value("root", ""), e.motor) &&
+              r["engine"].value("executable", "") == "editor",
+          "data.paths: carpeta y ejecutable del editor");
+    CHECK(!r.value("same", true), "data.paths: dice que no coinciden");
+}
+
+}  // namespace pruebas_cli

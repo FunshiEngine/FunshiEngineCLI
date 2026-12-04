@@ -107,6 +107,7 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"scene.object.setfield", ComandoCLI::EscenaObjetoSetField},
         {"diagnostics.list", ComandoCLI::DiagnosticoListar},
         {"diagnostics.clear", ComandoCLI::DiagnosticoLimpiar},
+        {"data.paths", ComandoCLI::DatosRutas},
         {"cli.config.get", ComandoCLI::CliConfigLeer},
         {"cli.config.set", ComandoCLI::CliConfigEscribir},
         {"cli.models.list", ComandoCLI::CliModelosListar},
@@ -203,6 +204,7 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::EscenaObjetoSetField: return "scene.object.setfield";
         case ComandoCLI::DiagnosticoListar: return "diagnostics.list";
         case ComandoCLI::DiagnosticoLimpiar: return "diagnostics.clear";
+        case ComandoCLI::DatosRutas: return "data.paths";
         case ComandoCLI::CliConfigLeer: return "cli.config.get";
         case ComandoCLI::CliConfigEscribir: return "cli.config.set";
         case ComandoCLI::CliModelosListar: return "cli.models.list";
@@ -292,6 +294,7 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::EscenaObjetoSetField,
         ComandoCLI::DiagnosticoListar,
         ComandoCLI::DiagnosticoLimpiar,
+        ComandoCLI::DatosRutas,
         ComandoCLI::CliConfigLeer,
         ComandoCLI::CliConfigEscribir,
         ComandoCLI::CliModelosListar,

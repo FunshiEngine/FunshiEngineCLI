@@ -27,6 +27,7 @@
 #include "Comandos/ComandosBorrado.h"
 #include "Comandos/ComandosPapelera.h"
 #include "Comandos/ComandosConfig.h"
+#include "Comandos/ComandosDatos.h"
 #include "Comandos/ComandosDiagnosticos.h"
 #include "Comandos/Escena/ComandosEscena.h"
 #include "Comandos/Escena/ComandosPrefabs.h"
@@ -283,6 +284,8 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return diagnosticoListar(argumentos);
             case ComandoCLI::DiagnosticoLimpiar:
                 return diagnosticoLimpiar(argumentos);
+            case ComandoCLI::DatosRutas:
+                return datosRutas(argumentos);
             case ComandoCLI::CliConfigLeer:
                 return cliConfigLeer(argumentos);
             case ComandoCLI::CliConfigEscribir:

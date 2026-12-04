@@ -106,6 +106,7 @@ enum class ComandoCLI {
     EscenaObjetoSetField,
     DiagnosticoListar,
     DiagnosticoLimpiar,
+    DatosRutas,
     CliConfigLeer,
     CliConfigEscribir,
     CliModelosListar,
