@@ -564,6 +564,15 @@ La CLI elige la carpeta `FunshiEngine-DATA` en este orden:
 Windows) se rechaza en `cli.config.set` y se ignora con aviso si ya estaba
 guardada.
 
+Para ver y mover cosas entre las dos carpetas (por ejemplo, un proyecto que
+quedó en la de la CLI antes de este cambio):
+
+```bash
+printf '{"command":"data.paths"}' | FunshiCLI --request
+printf '{"command":"data.list","args":{"root":"cli","path":"Proyects"}}' | FunshiCLI --request
+printf '{"command":"data.copy","args":{"from":"cli","to":"engine","path":"Proyects/MiJuego"}}' | FunshiCLI --request
+```
+
 ## Integración con el agente
 
 `agente.procesar` entrega un texto a Silvy y devuelve la respuesta junto con el
@@ -806,6 +815,9 @@ agregar funcionalidad; los campos nuevos se agregan al final.
 | `script.compile` | `args.project` (string, requerido) | Compila **todos** los scripts (C++ y Java) del proyecto vía `ScriptRuntime`. |
 | `diagnostics.list` | `args.project` (opcional), `args.limit` (opcional, máx 1000, default 100) | Devuelve los últimos eventos del registro de diagnósticos del proyecto (sin `project`, el global). |
 | `diagnostics.clear` | `args.project` (opcional) | Borra el archivo de diagnósticos del proyecto (sin `project`, el global). |
+| `data.paths` | ninguno | Carpeta de datos de la CLI (`cli.root`, `cli.origin`), la del editor (`engine.root`, `engine.executable`, `engine.found`) y si coinciden (`same`). |
+| `data.list` | `args.root` (`cli`\|`engine`, default `cli`), `args.path` (relativa, opcional), `args.depth` (1 a 5, default 1) | Archivos y carpetas con `type` (`file`, `dir`, `link`), `size` y `modified`; hasta 2000 entradas (`truncated`). No sale de la carpeta de datos ni entra en enlaces. |
+| `data.copy` | `args.from` y `args.to` (`cli`\|`engine`, requeridos), `args.path` (relativa, requerida), `args.dest` (relativa, opcional), `args.overwrite` (bool, default false) | Copia un archivo o una carpeta. Sin `overwrite` no pisa nada (`destination_exists`); con `overwrite` reemplaza archivos y no borra los que sobran. Rechaza `..`, rutas absolutas, copiar una carpeta dentro de sí misma y nombres de proyecto inválidos en `Proyects/`. No copia enlaces. |
 | `cli.config.get` | ninguno | Devuelve rutas/configuración efectiva; incluye bloque `llm` con secretos enmascarados. |
 | `cli.config.set` | `args.*` (rutas/contexto y/o `provider`, `remoteBaseUrl`, `modelName`, `modelRef`, `apiKey`, `googleApiKey`, `nvidiaApiKey`, `thinking`, `power`) | Persiste configuración y la aplica al entorno. |
 | `cli.models.list` | `provider`/`remoteBaseUrl`/keys opcionales | Lista modelos consultando el endpoint OpenAI-compatible configurado. |

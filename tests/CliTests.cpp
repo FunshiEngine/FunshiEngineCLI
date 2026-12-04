@@ -72,6 +72,7 @@ int main(int argc, char** argv) {
     probarInspeccionYRender(env);
     probarHerramientas3D(env);
     probarCarpetaDatos(bin, tmpDir.ruta());
+    probarComandosDatos(bin, tmpDir.ruta());
 
     std::cout << (fallos == 0 ? "OK" : "FALLOS") << ": "
               << total << " comprobaciones, " << fallos << " fallos\n";
