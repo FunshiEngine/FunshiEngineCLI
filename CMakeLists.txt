@@ -338,6 +338,7 @@ add_executable(cli-tests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliLotes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliInspeccion.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCli3D.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliCarpetaDatos.cpp
 )
 # TempPruebas.h puede vivir en tests/ o en .local/tests/ según el checkout del motor.
 set(FUNSHI_ENGINE_TESTS_DIR "${FUNSHI_ENGINE_ROOT}/tests")

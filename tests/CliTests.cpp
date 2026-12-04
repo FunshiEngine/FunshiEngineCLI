@@ -43,6 +43,14 @@ int main(int argc, char** argv) {
     // Configuración aislada: la CLI busca `.agentes/` en el cwd y sus padres,
     // y los tests no deben leer ni escribir la del usuario.
     fijarVariable("FUNSHI_CONFIG_DIR", (tmpDir.ruta() / "config").string());
+    // Carpeta por usuario aislada: si no, la CLI encontraria la carpeta de
+    // datos que anoto el editor de verdad y crearia los proyectos de prueba
+    // en ella. Tampoco se hereda un FUNSHI_DATA_DIR del usuario.
+    const fs::path usuario = tmpDir.ruta() / "carpeta-datos" / "usuario";
+    fs::create_directories(usuario);
+    fijarVariable("XDG_DATA_HOME", usuario.string());
+    fijarVariable("APPDATA", usuario.string());
+    fijarVariable("FUNSHI_DATA_DIR", "");
 
     probarComandosBasicos(bin, tmpDir.ruta());
     probarRecorridoProyecto(bin, tmpDir.ruta());
@@ -63,6 +71,7 @@ int main(int argc, char** argv) {
     probarLotes(env);
     probarInspeccionYRender(env);
     probarHerramientas3D(env);
+    probarCarpetaDatos(bin, tmpDir.ruta());
 
     std::cout << (fallos == 0 ? "OK" : "FALLOS") << ": "
               << total << " comprobaciones, " << fallos << " fallos\n";
