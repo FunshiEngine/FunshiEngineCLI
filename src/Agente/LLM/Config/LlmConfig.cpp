@@ -18,6 +18,7 @@
 // (de)serialización JSON en LlmConfig_Json.cpp.
 #include "Agente/LLM/Config/LlmConfig.h"
 #include "Agente/LLM/Local/LlamaBinarios.h"
+#include "Proyectos/CarpetaDatos.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -322,20 +323,14 @@ std::filesystem::path LlmConfig::projectsDataDirEfectivo() const {
 }
 
 void LlmConfig::aplicarRutasEntorno() const {
-    if (!projectsDataDir.empty()) {
-        const std::string valor = projectsDataDirEfectivo().string();
-#ifdef _WIN32
-        _putenv_s("FUNSHI_DATA_DIR", valor.c_str());
-#else
-        setenv("FUNSHI_DATA_DIR", valor.c_str(), 1);
-#endif
-    } else {
-#ifdef _WIN32
-        _putenv_s("FUNSHI_DATA_DIR", "");
-#else
-        unsetenv("FUNSHI_DATA_DIR");
-#endif
-    }
+    // Orden: esta configuracion > FUNSHI_DATA_DIR del usuario > la carpeta que
+    // anoto el editor > junto al ejecutable (ver Proyectos/CarpetaDatos.h).
+    // Una ruta de otro sistema se pasa tal cual para que se descarte con aviso.
+    std::string config;
+    if (!projectsDataDir.empty())
+        config = esRutaDeOtroSistema(projectsDataDir) ? projectsDataDir
+                                                      : projectsDataDirEfectivo().string();
+    aplicarCarpetaDatos(config);
 }
 
 int LlmConfig::effectiveMaxTokens() const {
