@@ -49,8 +49,11 @@ struct ViewportEscena {
     std::string cameraName;
 };
 
+// camaraId > 0 elige la camara (si no, la activa del proyecto); orthoSize > 0
+// reemplaza el de la camara.
 ViewportEscena calcularViewportEscena(SceneRegistry& registro, const std::string& proyecto,
-                                      int widthPx, int heightPx);
+                                      int widthPx, int heightPx, int camaraId = -1,
+                                      float orthoSize = 0.0f);
 
 nlohmann::json viewportAJson(const ViewportEscena& vp);
 

@@ -134,6 +134,33 @@ void probarEscenaMotor(const EntornoAislado& env) {
     CHECK(rc == 2 && codigoError(j) == "invalid_request", "project.config.set: la dimension no cambia");
     j = env.ejecutar("em-cfgset-x", solicitudJson("project.config.set", {{"project", P}, {"otra", 1}}), rc);
     CHECK(rc == 2 && codigoError(j) == "invalid_request", "project.config.set: clave desconocida");
+
+    // scene.render camera= y orthoSize=
+    auto render = [&](const std::string& nombre, nlohmann::json args) {
+        args["project"] = P;
+        args["mode"] = "2d";
+        args["width"] = 320;
+        args["height"] = 180;
+        return env.ejecutar(nombre, solicitudJson("scene.render", args), rc);
+    };
+    j = render("em-render-cam", {{"camera", cam}});
+    CHECK(rc == 0 && res(j)["viewport"].value("cameraId", 0) == cam &&
+              res(j)["viewport"].value("orthoSize", 0.0) == 12.0,
+          "scene.render: camera=<id> usa esa camara y su orthoSize");
+    j = render("em-render-orto", {{"camera", cam}, {"orthoSize", 3}});
+    CHECK(rc == 0 && res(j)["viewport"].value("orthoSize", 0.0) == 3.0,
+          "scene.render: orthoSize reemplaza el de la camara");
+    env.ejecutar("em-activa-2", solicitudJson("scene.camera.setActive", {{"project", P}, {"id", cam}}), rc);
+    j = render("em-render-editor", {{"camera", "editor"}});
+    CHECK(rc == 0 && res(j)["viewport"].value("cameraId", 0) == cam,
+          "scene.render: camera=editor usa la camara activa del proyecto");
+    j = render("em-render-plano", {{"camera", plano}});
+    CHECK(rc != 0 && codigoError(j) == "component_not_found", "scene.render: camera sin CameraComponent");
+    j = render("em-render-cero", {{"orthoSize", 0}});
+    CHECK(rc == 2 && codigoError(j) == "invalid_request", "scene.render: orthoSize 0 se rechaza");
+    j = env.ejecutar("em-get-2", solicitudJson("scene.object.get", {{"project", P}, {"id", cam}}), rc);
+    CHECK(componenteDe(j, "CameraComponent").value("orthoSize", 0.0) == 12.0,
+          "scene.render: orthoSize no cambia la escena guardada");
 }
 
 }  // namespace pruebas_cli

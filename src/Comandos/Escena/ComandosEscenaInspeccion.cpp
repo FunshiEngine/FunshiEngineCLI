@@ -81,7 +81,7 @@ GameObject* buscarCamaraActiva(SceneRegistry& registro, int camaraId) {
 }  // namespace
 
 ViewportEscena calcularViewportEscena(SceneRegistry& registro, const std::string& proyecto,
-                                      int widthPx, int heightPx) {
+                                      int widthPx, int heightPx, int camaraId, float orthoSize) {
     ViewportEscena vp;
     vp.widthPx = std::max(1, widthPx);
     vp.heightPx = std::max(1, heightPx);
@@ -91,7 +91,7 @@ ViewportEscena calcularViewportEscena(SceneRegistry& registro, const std::string
     float ortho = 5.0f;
     float cx = 0.0f;
     float cy = 0.0f;
-    if (GameObject* camObj = buscarCamaraActiva(registro, cfg.camaraActivaId)) {
+    if (GameObject* camObj = buscarCamaraActiva(registro, camaraId > 0 ? camaraId : cfg.camaraActivaId)) {
         vp.cameraId = camObj->getId();
         vp.cameraName = camObj->inputName;
         if (auto* cam = camObj->getComponent<CameraComponent>()) {
@@ -103,6 +103,7 @@ ViewportEscena calcularViewportEscena(SceneRegistry& registro, const std::string
         }
     }
 
+    if (orthoSize > 0.0f) ortho = orthoSize;
     const float aspect = static_cast<float>(vp.widthPx) / static_cast<float>(vp.heightPx);
     const float halfH = ortho;
     const float halfW = ortho * aspect;

@@ -50,6 +50,38 @@ bool validarCamaraActiva(const std::string& proyecto, int id, std::string& nombr
     return true;
 }
 
+bool camaraParaRender(SceneRegistry& registro, const std::string& proyecto,
+                      const nlohmann::json& argumentos, int& id, std::string& codigo,
+                      std::string& error) {
+    id = -1;
+    if (!argumentos.contains("camera")) return true;
+    const nlohmann::json& camara = argumentos["camera"];
+    if (camara.is_string() && (camara == "editor" || camara == "active")) {
+        id = ConfigPersistence::cargarProyecto(proyecto).camaraActivaId;
+        GameObject* objeto = id > 0 ? findObjectById(&registro, id) : nullptr;
+        if (!objeto || !objeto->getComponent<CameraComponent>()) id = -1;
+        return true;
+    }
+    if (!camara.is_number_integer()) {
+        codigo = "invalid_request";
+        error = "camera tiene que ser el id de un objeto con camara, \"editor\" o \"active\"";
+        return false;
+    }
+    id = camara.get<int>();
+    GameObject* objeto = id > 0 ? findObjectById(&registro, id) : nullptr;
+    if (!objeto) {
+        codigo = "object_not_found";
+        error = "No existe el objeto " + std::to_string(id);
+        return false;
+    }
+    if (!objeto->getComponent<CameraComponent>()) {
+        codigo = "component_not_found";
+        error = "El objeto " + std::to_string(id) + " no tiene CameraComponent";
+        return false;
+    }
+    return true;
+}
+
 ResultadoComando escenaCamaraActivar(const nlohmann::json& argumentosIn) {
     nlohmann::json argumentos = argumentosIn;
     std::string proyecto;

@@ -26,7 +26,17 @@
 
 #include "Nucleo/Respuesta.h"
 
+class SceneRegistry;
+
 namespace funshi {
+
+// args.camera de scene.render: el id de un objeto con CameraComponent, o
+// "editor" / "active" (la camara activa del proyecto, desde la que mira el
+// editor). `id` queda en -1 si no vino o el proyecto no tiene camara activa.
+// false con codigo y motivo si el id no es una camara de la escena.
+bool camaraParaRender(SceneRegistry& registro, const std::string& proyecto,
+                      const nlohmann::json& argumentos, int& id, std::string& codigo,
+                      std::string& error);
 
 // true si `id` es -1 (ninguna: se usa la primera camara activa de la escena)
 // o un objeto de la escena con CameraComponent; si no, false con el codigo

@@ -4,6 +4,7 @@
     SPDX-License-Identifier: Apache-2.0
 */
 // Renderizado 2D por software (headless a PNG) y simulación de scripts por frames.
+#include "Comandos/Escena/ComandosEscenaCamara.h"
 #include "Comandos/Escena/ComandosEscenaInspeccion.h"
 #include "Comandos/Escena/ComandosEscenaRender3D.h"
 
@@ -15,6 +16,7 @@
 #include <Configuracion/ProjectPaths.h>
 #include <Input/InputScripts.h>
 #include <Objetos/GameObject.h>
+#include <Objetos/Componentes/Escena/CameraComponent.h>
 #include <Objetos/Componentes/Escena/Transform.h>
 #include <Objetos/Componentes/Render/SpriteRenderer.h>
 #include <Objetos/Componentes/Scripting/Script.h>
@@ -263,6 +265,7 @@ ResultadoComando escenaRender(const nlohmann::json& argumentosIn) {
                             {"height", false, nlohmann::json::value_t::number_unsigned},
                             {"fov", false, nlohmann::json::value_t::number_float},
                             {"cameraId", false, nlohmann::json::value_t::number_integer},
+                            {"orthoSize", false, nlohmann::json::value_t::number_float},
                             {"renderHud", false, nlohmann::json::value_t::boolean}},
                            error)) {
         registrarErrorUso("invalid_request", error);
@@ -290,6 +293,33 @@ ResultadoComando escenaRender(const nlohmann::json& argumentosIn) {
     }
 
     ContextoEscena contexto(proyecto);
+    // camera=<id>|editor elige la camara; orthoSize la acerca o aleja sin
+    // tocar la escena guardada (el render no guarda).
+    int camaraElegida = argumentos.value("cameraId", -1);
+    if (argumentos.contains("camera")) {
+        std::string codigo;
+        if (!camaraParaRender(contexto.registro(), proyecto, argumentos, camaraElegida, codigo, error)) {
+            registrarErrorOperacional(codigo, error);
+            return ResultadoComando::fallo(codigo, error, codigo == "invalid_request"
+                                                              ? codigosSalida::kErrorUso
+                                                              : codigosSalida::kRecursoNoEncontrado);
+        }
+    }
+    const float orthoPedido = static_cast<float>(argumentos.value("orthoSize", 0.0));
+    if (argumentos.contains("orthoSize") && orthoPedido <= 0.0f) {
+        registrarErrorUso("invalid_request", "orthoSize tiene que ser mayor que 0");
+        return ResultadoComando::fallo("invalid_request", "orthoSize tiene que ser mayor que 0",
+                                       codigosSalida::kErrorUso);
+    }
+    if (orthoPedido > 0.0f && camaraElegida <= 0) {
+        // Sin camera, orthoSize va a la camara activa del proyecto.
+        std::string codigo;
+        camaraParaRender(contexto.registro(), proyecto, {{"camera", "editor"}}, camaraElegida, codigo, error);
+    }
+    if (orthoPedido > 0.0f && camaraElegida > 0) {
+        if (GameObject* o = findObjectById(&contexto.registro(), camaraElegida))
+            if (auto* cam = o->getComponent<CameraComponent>()) cam->setOrthoSize(orthoPedido);
+    }
     const std::string modo = argumentos.value("mode", std::string("auto"));
     const bool tieneCamLibre = argumentos.contains("cameraPos") && argumentos["cameraPos"].is_array() &&
                                argumentos["cameraPos"].size() >= 3;
@@ -301,7 +331,7 @@ ResultadoComando escenaRender(const nlohmann::json& argumentosIn) {
         op.width = w;
         op.height = h;
         op.fov = static_cast<float>(argumentos.value("fov", 70.0));
-        op.cameraId = argumentos.value("cameraId", -1);
+        op.cameraId = camaraElegida;
         op.dibujarHud = argumentos.value("renderHud", !tieneCamLibre);
         op.fondo[0] = fondo[0]; op.fondo[1] = fondo[1]; op.fondo[2] = fondo[2];
         if (tieneCamLibre) {
@@ -338,7 +368,7 @@ ResultadoComando escenaRender(const nlohmann::json& argumentosIn) {
         });
     }
 
-    const ViewportEscena vp = calcularViewportEscena(contexto.registro(), proyecto, w, h);
+    const ViewportEscena vp = calcularViewportEscena(contexto.registro(), proyecto, w, h, camaraElegida, orthoPedido);
     int dibujados = 0;
     if (!renderizarEscena2DPng(contexto.registro(), vp, salida, fondo, dibujados, error)) {
         registrarErrorOperacional("render_failed", error);
