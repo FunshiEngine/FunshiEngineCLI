@@ -7,6 +7,7 @@
 // formas nuevas de asset.create y filtro/active/tag en objetos 2D.
 #include "PruebasCli.h"
 
+#include <cmath>
 #include <filesystem>
 
 namespace pruebas_cli {
@@ -167,6 +168,183 @@ extern "C" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAM
         }
     }
     CHECK(vioLog, "scene.simulate captura la salida de api->imprimirConsola");
+
+    // 7. inputsTimeline, includeUI y flags.saveState: la tecla se presiona en
+    // el frame 5 (0..4 quieto) y el estado final queda guardado en la escena.
+    auto jAntes = env.ejecutar("insp_pos_antes",
+                               solicitudJson("scene.object.getglobaltransform",
+                                             {{"project", proj}, {"id", heroeId}}),
+                               rc);
+    const double xAntes = jAntes["result"]["position"][0].get<double>();
+    auto jTimeline = env.ejecutar(
+        "insp_sim_timeline",
+        solicitudJson("scene.simulate",
+                      {{"project", proj},
+                       {"frames", 10},
+                       {"dt", 0.1},
+                       {"inputsTimeline", {{{"frame", 5}, {"press", {"RIGHT"}}}}},
+                       {"includeUI", false},
+                       {"flags", {{"saveState", true}}}}),
+        rc);
+    const nlohmann::json rTimeline = jTimeline.value("result", nlohmann::json::object());
+    CHECK(rc == 0 && rTimeline.value("timelineEvents", 0) == 1 &&
+              rTimeline.value("includeUI", true) == false &&
+              rTimeline.value("savedState", false) == true,
+          "scene.simulate: inputsTimeline, includeUI y flags.saveState");
+    auto jDespues = env.ejecutar("insp_pos_despues",
+                                 solicitudJson("scene.object.getglobaltransform",
+                                               {{"project", proj}, {"id", heroeId}}),
+                                 rc);
+    const double xDespues = jDespues["result"]["position"][0].get<double>();
+    CHECK(std::fabs(xDespues - (xAntes + 1.0)) < 0.01,
+          "scene.simulate: la tecla del timeline mueve el objeto solo desde su frame");
+
+    // 8. scene.ui.list, scene.ui.widget.set (con textAlign/wordWrap) y scene.ui.widget.remove.
+    auto jHudObj = env.ejecutar("insp_hud_crear",
+                                solicitudJson("scene.object.create",
+                                              {{"project", proj},
+                                               {"name", "HUD"},
+                                               {"components", {{{"componentType", "UIComponent"}}}}}),
+                                rc);
+    const int hudId = jHudObj["result"].value("id", -1);
+    CHECK(rc == 0 && hudId > 0, "crea objeto con UIComponent");
+
+    auto jWSet = env.ejecutar("insp_ui_set",
+                              solicitudJson("scene.ui.widget.set",
+                                            {{"project", proj},
+                                             {"id", hudId},
+                                             {"widgetId", "lbl_dialogo"},
+                                             {"type", "label"},
+                                             {"anchor", "top_center"},
+                                             {"position", {0, 12}},
+                                             {"size", {300, 48}},
+                                             {"text", "Hola mundo"},
+                                             {"textAlign", "right"},
+                                             {"wordWrap", true}}),
+                              rc);
+    CHECK(rc == 0 && jWSet["result"].value("created", false) &&
+              jWSet["result"]["widget"].value("textAlign", "") == "right" &&
+              jWSet["result"]["widget"].value("wordWrap", false) == true,
+          "scene.ui.widget.set crea widget con textAlign y wordWrap");
+
+    auto jUiList = env.ejecutar("insp_ui_list",
+                                solicitudJson("scene.ui.list", {{"project", proj}, {"id", hudId}}),
+                                rc);
+    CHECK(rc == 0 && jUiList["result"].value("widgetCount", 0) == 1 &&
+              jUiList["result"]["widgets"][0].value("textAlign", "") == "right",
+          "scene.ui.list devuelve widgets persistidos con textAlign/wordWrap");
+
+    // 9. scene.simulate con inputs ({frame, key, action}), includeUI=true, render2D y expect.
+    auto jSimExp = env.ejecutar(
+        "insp_sim_expect",
+        solicitudJson("scene.simulate",
+                      {{"project", proj},
+                       {"frames", 4},
+                       {"dt", 0.1},
+                       {"inputs", {{{"frame", 0}, {"key", "RIGHT"}, {"action", "down"}}}},
+                       {"includeUI", true},
+                       {"renderOutput", "Memory/sim_hud_2d.png"},
+                       {"expect", {{"noLoadErrors", true}, {"minScriptsLoaded", 1}}}}),
+        rc);
+    CHECK(rc == 0 && jSimExp["result"]["expectations"].value("passed", false) == true &&
+              jSimExp["result"]["expectations"].value("total", 0) == 2 &&
+              !jSimExp["result"].value("renderOutput", "").empty(),
+          "scene.simulate evalua expect y renderiza 2D con HUD nativo");
+
+    auto jWRem = env.ejecutar("insp_ui_rem",
+                              solicitudJson("scene.ui.widget.remove",
+                                            {{"project", proj},
+                                             {"id", hudId},
+                                             {"widgetId", "lbl_dialogo"}}),
+                              rc);
+    CHECK(rc == 0 && jWRem["result"].value("removed", false) &&
+              jWRem["result"].value("remainingWidgets", -1) == 0,
+          "scene.ui.widget.remove elimina widget por id");
+
+    // 10. asset.sprite.slice y asset.tileset.validate (delegados en FunshiEngineAssets)
+    //     + scene.bounds sin falso positivo aspect_distortion con uvRect parcial.
+    auto jSheet = env.ejecutar("insp_sheet_crear",
+                               solicitudJson("asset.create",
+                                             {{"project", proj},
+                                              {"path", "Sprites/strip4.png"},
+                                              {"kind", "image"},
+                                              {"shape", "rect"},
+                                              {"width", 128},
+                                              {"height", 32},
+                                              {"color", "azul"}}),
+                               rc);
+    CHECK(rc == 0 && esRespuestaOk(jSheet), "crea spritesheet 128x32 (4x1)");
+
+    auto jSlice = env.ejecutar("insp_sprite_slice",
+                               solicitudJson("asset.sprite.slice",
+                                             {{"project", proj},
+                                              {"path", "Sprites/strip4.png"},
+                                              {"cols", 4},
+                                              {"rows", 1},
+                                              {"writeFiles", true},
+                                              {"outputDir", "Sprites/cortes"},
+                                              {"prefix", "f"}}),
+                               rc);
+    CHECK(rc == 0 && jSlice["result"].value("frameCount", 0) == 4 &&
+              std::fabs(jSlice["result"]["frames"][1]["uvRect"][0].get<double>() - 0.25) < 1e-4,
+          "asset.sprite.slice calcula uvRect y exporta frames via FunshiEngineAssets");
+
+    auto jTsJson = env.ejecutar(
+        "insp_tileset_json",
+        solicitudJson("project.src.write",
+                      {{"project", proj},
+                       {"path", "Sprites/strip4_tileset.json"},
+                       {"content",
+                        R"({"tilewidth":32,"tileheight":32,"image":"strip4.png","imagewidth":128,"imageheight":32,"columns":4,"tilecount":4})"}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jTsJson), "escribe tileset JSON de prueba");
+
+    auto jTsVal = env.ejecutar("insp_tileset_val",
+                               solicitudJson("asset.tileset.validate",
+                                             {{"project", proj},
+                                              {"path", "Sprites/strip4_tileset.json"}}),
+                               rc);
+    CHECK(rc == 0 && jTsVal["result"].value("valid", false) == true &&
+              jTsVal["result"].value("expectedColumns", 0) == 4,
+          "asset.tileset.validate valida tileset JSON via FunshiEngineAssets");
+
+    // Sprite 1x1 con spritesheet 128x32 y uvRect=[0, 0, 0.25, 1] (celda 32x32 -> aspecto 1:1):
+    // sin strict NO debe dar aspect_distortion; con strict=true SI lo reporta.
+    auto jSubObj = env.ejecutar(
+        "insp_subrect_crear",
+        solicitudJson("scene.object.create",
+                      {{"project", proj},
+                       {"name", "HeroeSheet"},
+                       {"position", {0, 0, 0}},
+                       {"components",
+                        {{{"componentType", "SpriteRenderer"},
+                          {"texture", "Sprites/strip4.png"},
+                          {"size", {1.0, 1.0}},
+                          {"uvRect", {0.0, 0.0, 0.25, 1.0}}}}}}),
+        rc);
+    const int subId = jSubObj["result"].value("id", -1);
+    CHECK(rc == 0 && subId > 0, "crea sprite con uvRect parcial");
+
+    auto jBoundsDef = env.ejecutar("insp_bounds_subrect",
+                                   solicitudJson("scene.bounds", {{"project", proj}, {"id", subId}}),
+                                   rc);
+    auto tieneAlerta = [](const nlohmann::json& j, const std::string& alerta) {
+        if (!j.contains("result") || !j["result"].contains("objects") || j["result"]["objects"].empty())
+            return false;
+        for (const auto& w : j["result"]["objects"][0]["warnings"]) {
+            if (w.is_string() && w.get<std::string>() == alerta) return true;
+        }
+        return false;
+    };
+    CHECK(rc == 0 && !tieneAlerta(jBoundsDef, "aspect_distortion"),
+          "scene.bounds no genera falso positivo aspect_distortion con uvRect parcial");
+
+    auto jBoundsStrict = env.ejecutar(
+        "insp_bounds_strict",
+        solicitudJson("scene.bounds", {{"project", proj}, {"id", subId}, {"strict", true}}),
+        rc);
+    CHECK(rc == 0 && tieneAlerta(jBoundsStrict, "aspect_distortion"),
+          "scene.bounds con strict=true reporta aspect_distortion sobre textura completa");
 }
 
 }  // namespace pruebas_cli

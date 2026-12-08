@@ -30,8 +30,10 @@
 #include "Validacion/ValidacionArgs.h"
 
 #include <Objetos/Componentes/Escena/CameraComponent.h>
+#include <Objetos/Componentes/Escena/Grid.h>
 #include <Objetos/Componentes/Escena/Light.h>
 #include <Objetos/Componentes/Escena/Transform.h>
+#include <Objetos/Componentes/Interfaz/InterfaceComponent.h>
 #include <Objetos/Componentes/Interfaz/UIComponent.h>
 #include <Objetos/Componentes/Render/Material.h>
 #include <Objetos/Componentes/Render/Materiales.h>
@@ -42,9 +44,14 @@
 #include <Behaviour/Reflection/BehaviourReflection.h>
 #include <Objetos/Componentes/Render/Color.h>
 #include <Objetos/Componentes/Audio/AudioSource.h>
+#include <Objetos/Componentes/Audio/Musica.h>
 #include <Objetos/Componentes/Colliders/EsfereCollider.h>
 #include <Objetos/Componentes/Colliders/CubeCollider.h>
+#include <Objetos/Componentes/Colliders/MallaCollider.h>
+#include <Objetos/Componentes/Colliders/TerrenoCollider.h>
 #include <Objetos/Componentes/Colliders/TilemapCollider.h>
+#include <Objetos/Componentes/Sombras/Sombras.h>
+#include <Objetos/Componentes/Terreno/Terreno.h>
 #include <Objetos/Componentes/RigidBody/RigidBody.h>
 #include <Objetos/Componentes/Juego2D/Animador2D.h>
 #include <Objetos/Componentes/Juego2D/Tilemap.h>
@@ -56,6 +63,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "Comandos/Escena/ComandosEscenaCatalogo.h"
 #include "Comandos/Escena/ComandosEscenaInterno.h"
 namespace funshi {
 // ---------------------------------------------------------------------------
@@ -165,7 +173,9 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
         audio->setReproduccionAutomatica(argumentos.value("autoplay", false));
         audio->setEspacial(argumentos.value("espacial", false));
         obj->addComponent(std::unique_ptr<Component>(audio));
-    } else if (componentType == "Collider") {
+    } else if (componentType == "Collider" || componentType == "EsfereCollider" ||
+               componentType == "CubeCollider" || componentType == "MallaCollider" ||
+               componentType == "TerrenoCollider") {
         nlohmann::json val = nlohmann::json::object();
         if (argumentos.contains("value") && argumentos["value"].is_object()) {
             val = argumentos["value"];
@@ -175,6 +185,10 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
             if (s == "esfera" || s == "cubo") val["tipo"] = s;
         }
         std::string tipo = val.value("tipo", std::string("esfera"));
+        // El tipo del catalogo (EsfereCollider, CubeCollider...) ya dice la
+        // forma; "Collider" la toma de value.tipo.
+        if (componentType == "CubeCollider") tipo = "cubo";
+        else if (componentType == "EsfereCollider") tipo = "esfera";
         float radio = static_cast<float>(val.value("radio", 1.0));
         Transform* transform = obj->getComponent<Transform>();
         if (!transform) {
@@ -200,8 +214,16 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
             } else {
                 collider = new CubeCollider(radio, transform, obj);
             }
+            componentType = "CubeCollider";
+        } else if (tipo == "malla" || tipo == "mesh" || componentType == "MallaCollider") {
+            collider = new MallaCollider(radio, transform, obj);
+            componentType = "MallaCollider";
+        } else if (tipo == "terreno" || tipo == "terrain" || componentType == "TerrenoCollider") {
+            collider = new TerrenoCollider(radio, transform, obj);
+            componentType = "TerrenoCollider";
         } else {
             collider = new EsfereCollider(radio, transform, obj);
+            componentType = "EsfereCollider";
         }
         obj->addComponent(std::unique_ptr<Component>(collider));
     } else if (componentType == "RigidBody") {
@@ -238,6 +260,18 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
         if (argumentos.contains("size") && argumentos["size"].is_array() && argumentos["size"].size() >= 2) {
             const auto& s = argumentos["size"];
             sprite->setTamano(static_cast<float>(s[0].get<double>()), static_cast<float>(s[1].get<double>()));
+        }
+        // Region del spritesheet (u0, v0, u1, v1): con esto se usa una celda
+        // sin duplicar la textura.
+        if (argumentos.contains("uvRect") && argumentos["uvRect"].is_array() && argumentos["uvRect"].size() >= 4) {
+            const auto& uv = argumentos["uvRect"];
+            sprite->setUvRect(static_cast<float>(uv[0].get<double>()),
+                              static_cast<float>(uv[1].get<double>()),
+                              static_cast<float>(uv[2].get<double>()),
+                              static_cast<float>(uv[3].get<double>()));
+        }
+        if (argumentos.contains("flipX") && argumentos["flipX"].is_boolean()) {
+            sprite->setFlipX(argumentos["flipX"].get<bool>());
         }
         if (argumentos.contains("filter") && argumentos["filter"].is_string()) {
             const std::string f = argumentos["filter"].get<std::string>();
@@ -307,7 +341,21 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
         if (argumentos.contains("loop") && argumentos["loop"].is_boolean()) {
             anim->setBucle(argumentos["loop"].get<bool>());
         }
+        if (argumentos.contains("firstFrame") && argumentos["firstFrame"].is_number_integer()) {
+            anim->setPrimerFrame(argumentos["firstFrame"].get<int>());
+        }
+        if (argumentos.contains("lastFrame") && argumentos["lastFrame"].is_number_integer()) {
+            anim->setUltimoFrame(argumentos["lastFrame"].get<int>());
+        }
+        if (argumentos.contains("playing") && argumentos["playing"].is_boolean()) {
+            anim->setReproduciendo(argumentos["playing"].get<bool>());
+        }
+        // Un animador recien creado (o con otro primer fotograma) arranca en
+        // ese fotograma; onUpdate no avanza si esta pausado, asi que la region
+        // UV se escribe ya para que el sprite no quede con la textura entera.
+        if (!existente || argumentos.contains("firstFrame")) anim->reiniciar();
         if (!existente) obj->addComponent(std::unique_ptr<Component>(anim));
+        sincronizarAnimador2D(obj);
     } else if (componentType == "AnimadorTransform") {
         AnimadorTransform* existente = obj->getComponent<AnimadorTransform>();
         actualizado = existente != nullptr;
@@ -340,10 +388,11 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
         Light* existente = obj->getComponent<Light>();
         actualizado = existente != nullptr;
         auto* luz = existente ? existente : new Light();
-        if (argumentos.contains("lightType") && argumentos["lightType"].is_string()) {
-            const std::string t = argumentos["lightType"].get<std::string>();
-            if (t == "point") luz->setType(LightType::POINT);
-            else if (t == "spot") luz->setType(LightType::SPOT);
+        const char* claveLuz = argumentos.contains("lightType") ? "lightType" : "type";
+        if (argumentos.contains(claveLuz) && argumentos[claveLuz].is_string()) {
+            const std::string t = argumentos[claveLuz].get<std::string>();
+            if (t == "point" || t == "Point" || t == "Punto" || t == "punto") luz->setType(LightType::POINT);
+            else if (t == "spot" || t == "Spot" || t == "Foco" || t == "foco") luz->setType(LightType::SPOT);
             else luz->setType(LightType::DIRECTIONAL);
         }
         auto leerRgb = [&](const char* k, float out[3]) {
@@ -556,17 +605,201 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
         CameraComponent* existente = obj->getComponent<CameraComponent>();
         actualizado = existente != nullptr;
         auto* cam = existente ? existente : new CameraComponent();
+        if (argumentos.contains("projection")) {
+            const auto& p = argumentos["projection"];
+            bool ortografica = false;
+            bool conocida = false;
+            if (p.is_number_integer()) {
+                ortografica = p.get<int>() != 0;
+                conocida = true;
+            } else if (p.is_string()) {
+                const std::string t = p.get<std::string>();
+                ortografica = t == "orthographic" || t == "Orthographic" || t == "ortho" ||
+                              t == "Ortografica" || t == "ortografica" ||
+                              t == "Ortográfica" || t == "ortográfica";
+                conocida = ortografica || t == "perspective" || t == "Perspective" ||
+                           t == "perspectiva" || t == "Perspectiva";
+            }
+            if (conocida) {
+                cam->setProjection(ortografica ? CameraComponent::Projection::Orthographic
+                                               : CameraComponent::Projection::Perspective);
+            }
+        }
+        if (argumentos.contains("orthoSize") && argumentos["orthoSize"].is_number()) {
+            const float valor = static_cast<float>(argumentos["orthoSize"].get<double>());
+            if (valor > 0.0f) cam->setOrthoSize(valor);
+        }
         if (argumentos.contains("fov") && argumentos["fov"].is_number()) {
             cam->setFov(static_cast<float>(argumentos["fov"].get<double>()));
         }
-        if (argumentos.contains("near") && argumentos["near"].is_number()) {
-            cam->setNearPlane(static_cast<float>(argumentos["near"].get<double>()));
+        const char* claveCerca = argumentos.contains("nearPlane") ? "nearPlane" : "near";
+        if (argumentos.contains(claveCerca) && argumentos[claveCerca].is_number()) {
+            cam->setNearPlane(static_cast<float>(argumentos[claveCerca].get<double>()));
         }
-        if (argumentos.contains("far") && argumentos["far"].is_number()) {
-            cam->setFarPlane(static_cast<float>(argumentos["far"].get<double>()));
+        const char* claveLejos = argumentos.contains("farPlane") ? "farPlane" : "far";
+        if (argumentos.contains(claveLejos) && argumentos[claveLejos].is_number()) {
+            cam->setFarPlane(static_cast<float>(argumentos[claveLejos].get<double>()));
+        }
+        if (argumentos.contains("speed") && argumentos["speed"].is_number()) {
+            cam->setSpeed(static_cast<float>(argumentos["speed"].get<double>()));
+        }
+        if (argumentos.contains("pintar") && argumentos["pintar"].is_boolean()) {
+            cam->setPintar(argumentos["pintar"].get<bool>());
         }
         if (!existente) obj->addComponent(std::unique_ptr<Component>(cam));
         componentType = "CameraComponent";
+    } else if (componentType == "Interface" || componentType == "InterfaceComponent") {
+        // Interfaz HTML del jugador (HUD): una por objeto.
+        InterfaceComponent* existente = obj->getComponent<InterfaceComponent>();
+        actualizado = existente != nullptr;
+        auto* interfaz = existente ? existente : new InterfaceComponent();
+        if (argumentos.contains("value") && argumentos["value"].is_string()) {
+            interfaz->setRutaHtml(rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto));
+        } else if (argumentos.contains("html") && argumentos["html"].is_string()) {
+            interfaz->setRutaHtml(rutaAssetDeComponente(argumentos["html"].get<std::string>(), nombreProyecto));
+        }
+        if (argumentos.contains("active") && argumentos["active"].is_boolean()) {
+            interfaz->setActivo(argumentos["active"].get<bool>());
+        }
+        if (argumentos.contains("anchor") && argumentos["anchor"].is_string()) {
+            const std::string a = argumentos["anchor"].get<std::string>();
+            AnclaInterfaz ancla = AnclaInterfaz::Centro;
+            if (a == "top_left" || a == "ArribaIzquierda") ancla = AnclaInterfaz::ArribaIzquierda;
+            else if (a == "top_center" || a == "ArribaCentro") ancla = AnclaInterfaz::ArribaCentro;
+            else if (a == "top_right" || a == "ArribaDerecha") ancla = AnclaInterfaz::ArribaDerecha;
+            else if (a == "mid_left" || a == "MedioIzquierda") ancla = AnclaInterfaz::MedioIzquierda;
+            else if (a == "center" || a == "Centro") ancla = AnclaInterfaz::Centro;
+            else if (a == "mid_right" || a == "MedioDerecha") ancla = AnclaInterfaz::MedioDerecha;
+            else if (a == "bottom_left" || a == "AbajoIzquierda") ancla = AnclaInterfaz::AbajoIzquierda;
+            else if (a == "bottom_center" || a == "AbajoCentro") ancla = AnclaInterfaz::AbajoCentro;
+            else if (a == "bottom_right" || a == "AbajoDerecha") ancla = AnclaInterfaz::AbajoDerecha;
+            interfaz->setAncla(ancla);
+        }
+        if (argumentos.contains("offset") && argumentos["offset"].is_array() && argumentos["offset"].size() >= 2) {
+            interfaz->setDesplazamiento({static_cast<float>(argumentos["offset"][0].get<double>()),
+                                         static_cast<float>(argumentos["offset"][1].get<double>())});
+        }
+        if (argumentos.contains("autoSize") && argumentos["autoSize"].is_boolean()) {
+            interfaz->setTamanoAuto(argumentos["autoSize"].get<bool>());
+        }
+        if (argumentos.contains("size") && argumentos["size"].is_array() && argumentos["size"].size() >= 2) {
+            interfaz->setTamano({static_cast<float>(argumentos["size"][0].get<double>()),
+                                 static_cast<float>(argumentos["size"][1].get<double>())});
+        }
+        if (argumentos.contains("z") && argumentos["z"].is_number()) {
+            interfaz->setZ(static_cast<float>(argumentos["z"].get<double>()));
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(interfaz));
+        componentType = "InterfaceComponent";
+    } else if (componentType == "Grid") {
+        Grid* existente = obj->getComponent<Grid>();
+        actualizado = existente != nullptr;
+        auto* grilla = existente ? existente : new Grid();
+        if (argumentos.contains("visible") && argumentos["visible"].is_boolean()) {
+            grilla->setVisible(argumentos["visible"].get<bool>());
+        }
+        auto leerRgb = [&](const char* k, float out[3]) {
+            if (!argumentos.contains(k) || !argumentos[k].is_array() || argumentos[k].size() < 3) return false;
+            out[0] = static_cast<float>(argumentos[k][0].get<double>());
+            out[1] = static_cast<float>(argumentos[k][1].get<double>());
+            out[2] = static_cast<float>(argumentos[k][2].get<double>());
+            return true;
+        };
+        float rgb[3];
+        if (leerRgb("color", rgb)) grilla->setColor(rgb[0], rgb[1], rgb[2]);
+        const char* claveTam = argumentos.contains("tam") ? "tam" : "size";
+        if (argumentos.contains(claveTam) && argumentos[claveTam].is_number()) {
+            grilla->setTam(static_cast<float>(argumentos[claveTam].get<double>()));
+        }
+        const char* claveSep = argumentos.contains("separation") ? "separation"
+                              : argumentos.contains("separacion") ? "separacion"
+                                                                  : "spacing";
+        if (argumentos.contains(claveSep) && argumentos[claveSep].is_number()) {
+            grilla->setSeparacion(static_cast<float>(argumentos[claveSep].get<double>()));
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(grilla));
+    } else if (componentType == "Musica") {
+        Musica* existente = obj->getComponent<Musica>();
+        actualizado = existente != nullptr;
+        auto* musica = existente ? existente : new Musica();
+        auto leerPistas = [&](const nlohmann::json& valor) {
+            std::vector<std::string> pistas;
+            if (valor.is_string()) {
+                pistas.push_back(rutaAssetDeComponente(valor.get<std::string>(), nombreProyecto));
+            } else if (valor.is_array()) {
+                for (const auto& p : valor) {
+                    if (p.is_string()) {
+                        pistas.push_back(rutaAssetDeComponente(p.get<std::string>(), nombreProyecto));
+                    }
+                }
+            }
+            if (!pistas.empty()) musica->setRutas(std::move(pistas));
+        };
+        if (argumentos.contains("value")) leerPistas(argumentos["value"]);
+        if (argumentos.contains("tracks")) leerPistas(argumentos["tracks"]);
+        if (argumentos.contains("volume") && argumentos["volume"].is_number()) {
+            musica->setVolume(static_cast<float>(argumentos["volume"].get<double>()));
+        }
+        const char* claveFundido = argumentos.contains("fade") ? "fade" : "duracionFundido";
+        if (argumentos.contains(claveFundido) && argumentos[claveFundido].is_number()) {
+            musica->setDuracionFundido(static_cast<float>(argumentos[claveFundido].get<double>()));
+        }
+        const char* claveAuto = argumentos.contains("autoplay") ? "autoplay" : "reproduccionAutomatica";
+        if (argumentos.contains(claveAuto) && argumentos[claveAuto].is_boolean()) {
+            musica->setReproduccionAutomatica(argumentos[claveAuto].get<bool>());
+        }
+        const char* claveRepetir = argumentos.contains("loop") ? "loop" : "repetirLista";
+        if (argumentos.contains(claveRepetir) && argumentos[claveRepetir].is_boolean()) {
+            musica->setRepetirLista(argumentos[claveRepetir].get<bool>());
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(musica));
+    } else if (componentType == "Terreno") {
+        Terreno* existente = obj->getComponent<Terreno>();
+        actualizado = existente != nullptr;
+        auto* terreno = existente ? existente : new Terreno();
+        if (argumentos.contains("value") && argumentos["value"].is_string()) {
+            terreno->setRutaDatos(rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto));
+        } else if (argumentos.contains("path") && argumentos["path"].is_string()) {
+            terreno->setRutaDatos(rutaAssetDeComponente(argumentos["path"].get<std::string>(), nombreProyecto));
+        }
+        if (argumentos.contains("size") && argumentos["size"].is_array() && argumentos["size"].size() >= 3) {
+            terreno->setTamano(static_cast<float>(argumentos["size"][0].get<double>()),
+                               static_cast<float>(argumentos["size"][1].get<double>()),
+                               static_cast<float>(argumentos["size"][2].get<double>()));
+        }
+        if (argumentos.contains("detailDistance") && argumentos["detailDistance"].is_number()) {
+            terreno->setDistanciaDetalle(static_cast<float>(argumentos["detailDistance"].get<double>()));
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(terreno));
+    } else if (componentType == "Sombras") {
+        if (!obj->getComponent<Light>()) {
+            registrarErrorUso("invalid_request", "Sombras necesita que el objeto tenga una Light");
+            return ResultadoComando::fallo("invalid_request", "Falta Light",
+                                          codigosSalida::kErrorUso);
+        }
+        Sombras* existente = obj->getComponent<Sombras>();
+        actualizado = existente != nullptr;
+        auto* sombras = existente ? existente : new Sombras();
+        const char* claveActivo = argumentos.contains("enabled") ? "enabled" : "active";
+        if (argumentos.contains(claveActivo) && argumentos[claveActivo].is_boolean()) {
+            sombras->setActivado(argumentos[claveActivo].get<bool>());
+        }
+        if (argumentos.contains("resolution") && argumentos["resolution"].is_number_integer()) {
+            sombras->setResolucion(argumentos["resolution"].get<int>());
+        }
+        if (argumentos.contains("bias") && argumentos["bias"].is_number()) {
+            sombras->setSesgo(static_cast<float>(argumentos["bias"].get<double>()));
+        }
+        if (argumentos.contains("strength") && argumentos["strength"].is_number()) {
+            sombras->setFuerza(static_cast<float>(argumentos["strength"].get<double>()));
+        }
+        if (argumentos.contains("radius") && argumentos["radius"].is_number()) {
+            sombras->setRadio(static_cast<float>(argumentos["radius"].get<double>()));
+        }
+        if (argumentos.contains("distance") && argumentos["distance"].is_number()) {
+            sombras->setDistancia(static_cast<float>(argumentos["distance"].get<double>()));
+        }
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(sombras));
     } else {
         std::string mensaje = "Tipo de componente no soportado para agregar: " + componentType;
         registrarErrorUso("unsupported", mensaje);
@@ -620,14 +853,21 @@ ResultadoComando escenaObjetoAddComponente(const nlohmann::json& argumentosIn) {
 // Quita del objeto el primer componente del tipo. No guarda la escena; el
 // error dice qué componentes tiene.
 ResultadoComando quitarComponenteDeObjeto(GameObject* obj, const std::string& componentType) {
-    // Buscar el componente por tipo y eliminarlo
+    // Acepta el nombre canonico y los alias del catalogo ("Camera" ->
+    // "CameraComponent", "Interface" -> "InterfaceComponent"), igual que
+    // scene.object.setcomponent.
+    const std::string canonico = tipoEnCatalogo(componentType);
+    const std::string& tipoBuscado = canonico.empty() ? componentType : canonico;
     bool eliminado = false;
     ListaDE<Component*>* componentes = obj->getComponents();
     if (componentes && !componentes->isEmpty()) {
         Position<Component*>* pos = componentes->first();
         while (pos != nullptr) {
             Component* comp = pos->getElement();
-            if (tipoComponenteNombre(comp) == componentType) {
+            // "Collider" es el nombre generico: vale para cualquier forma.
+            const bool coincide = tipoComponenteNombre(comp) == tipoBuscado ||
+                                  (tipoBuscado == "Collider" && dynamic_cast<Collider*>(comp) != nullptr);
+            if (coincide) {
                 obj->deleteComponent(comp);
                 eliminado = true;
                 break;

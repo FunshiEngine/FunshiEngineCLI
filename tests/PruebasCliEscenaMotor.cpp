@@ -249,6 +249,111 @@ void probarEscenaMotor(const EntornoAislado& env) {
           "engine.launch: el proceso arranca con --proyecto y FUNSHI_DATA_DIR de la CLI");
 #endif
 
+    // Payload completo de componentes en scene.object.create/addcomponent.
+    j = env.ejecutar("em-payload", solicitudJson("scene.object.create", {
+        {"project", P}, {"name", "Payload"},
+        {"components",
+         {{{"componentType", "SpriteRenderer"},
+           {"uvRect", {0.25, 0.0, 0.5, 1.0}},
+           {"size", {2.0, 1.0}},
+           {"flipX", true}},
+          {{"componentType", "CameraComponent"},
+           {"projection", "orthographic"},
+           {"orthoSize", 8.0},
+           {"pintar", true},
+           {"speed", 7.0}},
+          {{"componentType", "Grid"},
+           {"visible", false},
+           {"size", 12.0},
+           {"spacing", 2.0}},
+          {{"componentType", "CubeCollider"}, {"halfExtents", {1.0, 2.0, 3.0}}},
+          {{"componentType", "InterfaceComponent"},
+           {"value", "UI/hud.html"},
+           {"anchor", "top_right"},
+           {"offset", {8, 12}},
+           {"autoSize", false},
+           {"size", {320, 120}},
+           {"z", 3}}}}}),
+        rc);
+    const int payload = res(j).value("id", -1);
+    CHECK(rc == 0 && payload > 0, "scene.object.create: payload completo de componentes");
+
+    j = env.ejecutar("em-payload-get", solicitudJson("scene.object.get", {{"project", P}, {"id", payload}}), rc);
+    const nlohmann::json spritePayload = componenteDe(j, "SpriteRenderer");
+    const nlohmann::json camaraPayload = componenteDe(j, "CameraComponent");
+    const nlohmann::json grillaPayload = componenteDe(j, "Grid");
+    const nlohmann::json interfazPayload = componenteDe(j, "InterfaceComponent");
+    const nlohmann::json cuboPayload = componenteDe(j, "CubeCollider");
+    CHECK(spritePayload["properties"].value("uvRect", "") == "0.25 0 0.5 1",
+          "addcomponent: SpriteRenderer.uvRect llega al motor");
+    CHECK(camaraPayload.value("projection", "") == "orthographic" &&
+              camaraPayload.value("orthoSize", 0.0) == 8.0 &&
+              camaraPayload.value("pintar", false),
+          "addcomponent: CameraComponent.projection/orthoSize/pintar llegan al motor");
+    CHECK(grillaPayload["properties"].value("visible", "") == "false" &&
+              grillaPayload["properties"].value("size", "") == "12",
+          "addcomponent: Grid.visible/size llegan al motor");
+    CHECK(cuboPayload.value("halfExtents", nlohmann::json::array()) ==
+              nlohmann::json::array({1.0, 2.0, 3.0}),
+          "addcomponent: CubeCollider.halfExtents llega al motor");
+    CHECK(interfazPayload.value("html", "").find("hud.html") != std::string::npos &&
+              interfazPayload["properties"].value("anchor", "") == "ArribaDerecha" &&
+              interfazPayload["properties"].value("autoSize", "") == "false" &&
+              interfazPayload["properties"].value("size", "") == "320 120",
+          "addcomponent: InterfaceComponent con html, ancla, tamaño y z");
+
+    j = env.ejecutar("em-payload-lista", solicitudJson("scene.object.components", {{"project", P}, {"id", payload}}), rc);
+    bool hayUnknown = false;
+    bool hayInterfaz = false;
+    bool hayCamara = false;
+    for (const auto& c : res(j).value("components", nlohmann::json::array())) {
+        const std::string tipo = c.value("type", "");
+        if (tipo == "Unknown") hayUnknown = true;
+        if (tipo == "InterfaceComponent") hayInterfaz = true;
+        if (tipo == "CameraComponent") hayCamara = true;
+    }
+    CHECK(rc == 0 && !hayUnknown && hayInterfaz && hayCamara,
+          "scene.object.components: nombres del catalogo, sin Unknown");
+
+    // Quitar con el alias viejo sigue funcionando tras el cambio de nombres.
+    j = env.ejecutar("em-payload-rm-cam", solicitudJson("scene.object.removecomponent", {
+        {"project", P}, {"id", payload}, {"componentType", "Camera"}}), rc);
+    CHECK(rc == 0 && res(j).value("removed", false),
+          "scene.object.removecomponent: alias Camera sigue quitando CameraComponent");
+
+    // Animador2D pausado: el sprite muestra ya el fotograma de arranque y
+    // scene.simulate evalua los componentes con estado (no solo scripts).
+    j = env.ejecutar("em-anim", solicitudJson("scene.object.create", {
+        {"project", P}, {"name", "AnimPausa"},
+        {"components",
+         {{{"componentType", "SpriteRenderer"}, {"size", {2.0, 2.0}}},
+          {{"componentType", "Animador2D"},
+           {"columns", 2},
+           {"rows", 2},
+           {"fps", 10.0},
+           {"firstFrame", 2},
+           {"playing", false}}}}}), rc);
+    const int animId = res(j).value("id", -1);
+    CHECK(rc == 0 && animId > 0, "scene.object.create: objeto con Animador2D pausado");
+
+    j = env.ejecutar("em-anim-get", solicitudJson("scene.object.get", {{"project", P}, {"id", animId}}), rc);
+    CHECK(componenteDe(j, "SpriteRenderer")["properties"].value("uvRect", "") == "0 0.5 0.5 1",
+          "Animador2D pausado: el sprite ya muestra el primer fotograma del rango");
+
+    j = env.ejecutar("em-anim-play", solicitudJson("scene.object.setcomponent", {
+        {"project", P}, {"id", animId}, {"componentType", "Animador2D"},
+        {"field", "playing"}, {"value", true}}), rc);
+    CHECK(rc == 0, "scene.object.setcomponent: reanuda el Animador2D");
+    j = env.ejecutar("em-anim-sim", solicitudJson("scene.simulate", {
+        {"project", P}, {"frames", 1}, {"dt", 0.1}}), rc);
+    const nlohmann::json animadores = res(j).value("animators", nlohmann::json::array());
+    CHECK(rc == 0 && res(j).value("framesRun", 0) == 1,
+          "scene.simulate: corre frames aunque no haya scripts");
+    CHECK(animadores.size() == 1 && animadores[0].value("id", -1) == animId &&
+              animadores[0].value("frame", -1) == 3 &&
+              animadores[0].value("playing", false),
+          "scene.simulate: evalua el Animador2D y reporta el fotograma 3");
+
     probarDiagnosticosTail(env, P);
 }
 

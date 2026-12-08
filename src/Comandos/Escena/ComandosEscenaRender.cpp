@@ -18,6 +18,8 @@
 #include <Objetos/GameObject.h>
 #include <Objetos/Componentes/Escena/CameraComponent.h>
 #include <Objetos/Componentes/Escena/Transform.h>
+#include <Objetos/Componentes/Interfaz/UIComponent.h>
+#include <Objetos/Componentes/Juego2D/Animador2D.h>
 #include <Objetos/Componentes/Render/SpriteRenderer.h>
 #include <Objetos/Componentes/Scripting/Script.h>
 #include <stb_image/stb_image.h>
@@ -128,7 +130,8 @@ struct CapturaCoutGuard {
 
 bool renderizarEscena2DPng(SceneRegistry& registro, const ViewportEscena& vp,
                            const fs::path& destino, const float fondoRgba[4],
-                           int& spritesDibujados, std::string& error) {
+                           int& spritesDibujados, std::string& error,
+                           bool dibujarHud) {
     spritesDibujados = 0;
     const int W = vp.widthPx;
     const int H = vp.heightPx;
@@ -242,6 +245,52 @@ bool renderizarEscena2DPng(SceneRegistry& registro, const ViewportEscena& vp,
             }
         }
         ++spritesDibujados;
+    }
+
+    // Overlay HUD nativo (UIComponent) cuando dibujarHud=true.
+    if (dibujarHud && objs && !objs->isEmpty()) {
+        std::vector<UIComponent*> uis;
+        for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
+            GameObject* obj = p->getElement();
+            if (!obj || !obj->estaActivoEnJerarquia()) continue;
+            if (auto* ui = obj->getComponent<UIComponent>()) {
+                if (ui->estaActivo()) uis.push_back(ui);
+            }
+        }
+        std::stable_sort(uis.begin(), uis.end(),
+                         [](const UIComponent* a, const UIComponent* b) { return a->getZ() < b->getZ(); });
+        for (UIComponent* ui : uis) {
+            const auto& widgets = ui->lienzo().widgets();
+            const auto& rects = ui->lienzo().layout(static_cast<float>(W), static_cast<float>(H));
+            const std::size_t n = std::min(widgets.size(), rects.size());
+            for (std::size_t i = 0; i < n; ++i) {
+                const WidgetUI& w = widgets[i];
+                if (!w.visible) continue;
+                const RectUI& r = rects[i];
+                const int rx0 = std::max(0, static_cast<int>(std::floor(r.x)));
+                const int ry0 = std::max(0, static_cast<int>(std::floor(r.y)));
+                const int rx1 = std::min(W - 1, static_cast<int>(std::ceil(r.x + r.ancho)) - 1);
+                const int ry1 = std::min(H - 1, static_cast<int>(std::ceil(r.y + r.alto)) - 1);
+                if (rx1 < rx0 || ry1 < ry0) continue;
+                const ColorUI col = (w.tipo == TipoWidgetUI::Etiqueta && w.color.a <= 0.01f)
+                                        ? ColorUI{w.colorTexto.r, w.colorTexto.g, w.colorTexto.b,
+                                                  std::min(0.85f, w.colorTexto.a)}
+                                        : w.color;
+                const float a = std::clamp(col.a, 0.0f, 1.0f);
+                if (a <= 0.001f) continue;
+                const float invA = 1.0f - a;
+                for (int py = ry0; py <= ry1; ++py) {
+                    for (int px = rx0; px <= rx1; ++px) {
+                        float* dst = &fb[(static_cast<std::size_t>(py) * static_cast<std::size_t>(W) +
+                                          static_cast<std::size_t>(px)) * 4];
+                        dst[0] = col.r * a + dst[0] * invA;
+                        dst[1] = col.g * a + dst[1] * invA;
+                        dst[2] = col.b * a + dst[2] * invA;
+                        dst[3] = 1.0f;
+                    }
+                }
+            }
+        }
     }
 
     std::vector<std::uint8_t> pixeles(static_cast<std::size_t>(W) * static_cast<std::size_t>(H) * 4);
@@ -370,7 +419,8 @@ ResultadoComando escenaRender(const nlohmann::json& argumentosIn) {
 
     const ViewportEscena vp = calcularViewportEscena(contexto.registro(), proyecto, w, h, camaraElegida, orthoPedido);
     int dibujados = 0;
-    if (!renderizarEscena2DPng(contexto.registro(), vp, salida, fondo, dibujados, error)) {
+    const bool dibujarHud2d = argumentos.value("renderHud", false);
+    if (!renderizarEscena2DPng(contexto.registro(), vp, salida, fondo, dibujados, error, dibujarHud2d)) {
         registrarErrorOperacional("render_failed", error);
         return ResultadoComando::fallo("render_failed", error, codigosSalida::kFalloEscritura);
     }
@@ -403,6 +453,14 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
                            {{"frames", false, nlohmann::json::value_t::number_unsigned},
                             {"dt", false, nlohmann::json::value_t::number_float},
                             {"keys", false, nlohmann::json::value_t::array},
+                            {"inputs", false, nlohmann::json::value_t::array},
+                            {"inputsTimeline", false, nlohmann::json::value_t::array},
+                            {"includeUI", false, nlohmann::json::value_t::boolean},
+                            {"renderHud", false, nlohmann::json::value_t::boolean},
+                            {"advanceAnimators", false, nlohmann::json::value_t::boolean},
+                            {"runScripts", false, nlohmann::json::value_t::boolean},
+                            {"expect", false, nlohmann::json::value_t::object},
+                            {"flags", false, nlohmann::json::value_t::object},
                             {"renderOutput", false, nlohmann::json::value_t::string},
                             {"renderWidth", false, nlohmann::json::value_t::number_unsigned},
                             {"renderHeight", false, nlohmann::json::value_t::number_unsigned}},
@@ -413,6 +471,103 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
 
     const int frames = std::clamp(static_cast<int>(argumentos.value("frames", 60u)), 1, 600);
     const float dt = std::clamp(static_cast<float>(argumentos.value("dt", 1.0 / 60.0)), 0.001f, 0.1f);
+
+    // flags: interruptores de la simulacion. includeUI/renderHud deciden si el
+    // PNG incluye el HUD; stepComponents/advanceAnimators permiten avanzar
+    // animadores y componentes; runScripts controla la compilacion/ejecucion
+    // de scripts; saveState guarda la escena al terminar (opt-in).
+    nlohmann::json flags = argumentos.value("flags", nlohmann::json::object());
+    const auto flagBooleana = [&](const char* nombre, bool porDefecto) -> bool {
+        if (argumentos.contains(nombre) && argumentos[nombre].is_boolean())
+            return argumentos[nombre].get<bool>();
+        if (flags.contains(nombre) && flags[nombre].is_boolean())
+            return flags[nombre].get<bool>();
+        return porDefecto;
+    };
+    const bool includeUI = flagBooleana("includeUI", flagBooleana("renderHud", true));
+    const bool stepComponents = flagBooleana("stepComponents", flagBooleana("advanceAnimators", true));
+    const bool runScripts = flagBooleana("runScripts", true);
+    const bool saveState = flagBooleana("saveState", false);
+
+    // inputsTimeline / inputs: eventos por frame. Cada entrada acepta
+    // {frame, press?, release?, keys?} o {frame, key, action:"down"|"up"|"pressed"}.
+    struct EventoTimeline {
+        int frame = 0;
+        std::vector<int> press;
+        std::vector<int> release;
+    };
+    std::vector<EventoTimeline> timeline;
+    const auto codigosDe = [&](const nlohmann::json& lista, std::vector<int>& codigos) -> bool {
+        if (!lista.is_array()) return false;
+        for (const auto& k : lista) {
+            if (!k.is_string()) return false;
+            const int code = InputScripts::codigoDe(k.get<std::string>());
+            if (code < 0) return false;
+            codigos.push_back(code);
+        }
+        return true;
+    };
+    const nlohmann::json* listaTimeline = nullptr;
+    if (argumentos.contains("inputsTimeline")) listaTimeline = &argumentos["inputsTimeline"];
+    else if (argumentos.contains("inputs")) listaTimeline = &argumentos["inputs"];
+    if (listaTimeline) {
+        if (!listaTimeline->is_array()) {
+            const std::string mensaje = "inputsTimeline/inputs tiene que ser una lista de eventos por frame";
+            registrarErrorUso("invalid_request", mensaje);
+            return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
+        }
+        for (const auto& entrada : *listaTimeline) {
+            if (!entrada.is_object() || !entrada.contains("frame") ||
+                !entrada["frame"].is_number_integer()) {
+                const std::string mensaje =
+                    "Cada entrada de inputs necesita frame (entero) y press/release/keys o key/action";
+                registrarErrorUso("invalid_request", mensaje);
+                return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
+            }
+            EventoTimeline evento;
+            evento.frame = entrada["frame"].get<int>();
+            if (evento.frame < 0) evento.frame = 0;
+            if (evento.frame >= frames) continue;
+            bool valido = true;
+            if (entrada.contains("press")) valido = valido && codigosDe(entrada["press"], evento.press);
+            if (entrada.contains("keys")) valido = valido && codigosDe(entrada["keys"], evento.press);
+            if (entrada.contains("release")) valido = valido && codigosDe(entrada["release"], evento.release);
+            if (entrada.contains("key")) {
+                if (!entrada["key"].is_string()) {
+                    valido = false;
+                } else {
+                    const int code = InputScripts::codigoDe(entrada["key"].get<std::string>());
+                    const std::string act = entrada.value("action", std::string("down"));
+                    if (code < 0) {
+                        valido = false;
+                    } else if (act == "up" || act == "release") {
+                        evento.release.push_back(code);
+                    } else if (act == "down" || act == "press" || act == "pressed") {
+                        evento.press.push_back(code);
+                        if (act == "pressed" && evento.frame + 1 < frames) {
+                            EventoTimeline soltar;
+                            soltar.frame = evento.frame + 1;
+                            soltar.release.push_back(code);
+                            timeline.push_back(std::move(soltar));
+                        }
+                    } else {
+                        valido = false;
+                    }
+                }
+            }
+            if (!valido) {
+                const std::string mensaje =
+                    "inputsTimeline/inputs: teclas o action invalidos";
+                registrarErrorUso("invalid_request", mensaje);
+                return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
+            }
+            timeline.push_back(std::move(evento));
+        }
+        std::stable_sort(timeline.begin(), timeline.end(),
+                         [](const EventoTimeline& a, const EventoTimeline& b) {
+                             return a.frame < b.frame;
+                         });
+    }
 
     ContextoEscena contexto(proyecto);
     SceneRegistry& registro = contexto.registro();
@@ -427,7 +582,7 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
     nlohmann::json erroresCarga = nlohmann::json::array();
 
     auto* objs = registro.getGameObjects();
-    if (objs && !objs->isEmpty()) {
+    if (runScripts && objs && !objs->isEmpty()) {
         for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
             GameObject* obj = p->getElement();
             if (!obj || !obj->estaActivoEnJerarquia()) continue;
@@ -474,12 +629,42 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
         }
 
         for (int f = 0; f < frames; ++f) {
+            for (const EventoTimeline& evento : timeline) {
+                if (evento.frame != f) continue;
+                for (int code : evento.release) input.onKey(code, 0);
+                for (int code : evento.press) input.onKey(code, 1);
+            }
+
             for (auto& inst : activos) {
                 if (inst.owner && inst.owner->estaActivoEnJerarquia()) {
                     ScriptRuntime::llamarActualizar(inst.comp, inst.owner, dt);
                 }
             }
             MotorScript::procesarPeticionesObjetos();
+
+            // Componentes con estado propio (Animador2D, particulas, etc.):
+            // el loop real del motor llama a onUpdate en GameObject::update y
+            // la simulacion headless hace lo mismo para que el resultado
+            // renderizado coincida. Los Script ya avanzaron arriba con su
+            // instancia cargada por la CLI, asi que se excluyen para no
+            // ejecutarlos dos veces.
+            if (stepComponents && objs && !objs->isEmpty()) {
+                for (auto* p = objs->first(); p != nullptr;
+                     p = (p != objs->last()) ? objs->next(p) : nullptr) {
+                    GameObject* obj = p->getElement();
+                    if (!obj || !obj->estaActivoEnJerarquia()) continue;
+                    auto* comps = obj->getComponents();
+                    if (!comps || comps->isEmpty()) continue;
+                    for (auto* cp = comps->first(); cp != nullptr;
+                         cp = (cp != comps->last()) ? comps->next(cp) : nullptr) {
+                        Component* componente = cp->getElement();
+                        if (!componente || dynamic_cast<Script*>(componente)) continue;
+                        componente->onUpdate(*obj, dt);
+                        if (dynamic_cast<Animador2D*>(componente))
+                            sincronizarAnimador2D(obj);
+                    }
+                }
+            }
             input.avanzarFrame();
         }
 
@@ -503,7 +688,7 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
             OpcionesRender3D op3d;
             op3d.width = rw;
             op3d.height = rh;
-            op3d.dibujarHud = true;
+            op3d.dibujarHud = includeUI;
             ResumenRender3D res3d;
             if (renderizarEscena3DPng(registro, op3d, destino, res3d, errRender)) {
                 renderSalida = AssetPath::normalize(destino.string());
@@ -511,7 +696,7 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
         } else {
             const float fondo[4] = {0.06f, 0.06f, 0.09f, 1.0f};
             int dibujados = 0;
-            if (renderizarEscena2DPng(registro, vp, destino, fondo, dibujados, errRender)) {
+            if (renderizarEscena2DPng(registro, vp, destino, fondo, dibujados, errRender, includeUI)) {
                 renderSalida = AssetPath::normalize(destino.string());
             }
         }
@@ -526,6 +711,109 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
     }
     MotorScript::inyectarServiciosScript(nullptr, nullptr, nullptr);
 
+    if (saveState) guardarEscena(contexto, proyecto);
+
+    // Estado de los animadores al terminar: la escena no se guarda (como en
+    // play del editor), asi que se reporta para que el cliente pueda validar
+    // que la simulacion avanzo los componentes sin releer del disco.
+    nlohmann::json animadores = nlohmann::json::array();
+    if (objs && !objs->isEmpty()) {
+        for (auto* p = objs->first(); p != nullptr;
+             p = (p != objs->last()) ? objs->next(p) : nullptr) {
+            GameObject* obj = p->getElement();
+            if (!obj) continue;
+            if (auto* anim = obj->getComponent<Animador2D>()) {
+                animadores.push_back({{"id", obj->getId()},
+                                      {"name", obj->inputName},
+                                      {"frame", anim->getFrameActual()},
+                                      {"totalFrames", anim->getTotalFrames()},
+                                      {"playing", anim->getReproduciendo()}});
+            }
+        }
+    }
+
+    // Evaluacion opcional de aserciones `expect`.
+    nlohmann::json expectativas;
+    if (argumentos.contains("expect") && argumentos["expect"].is_object()) {
+        const auto& exp = argumentos["expect"];
+        int totalExp = 0;
+        nlohmann::json fallosExp = nlohmann::json::array();
+
+        if (exp.contains("noLoadErrors") && exp["noLoadErrors"].is_boolean() &&
+            exp["noLoadErrors"].get<bool>()) {
+            ++totalExp;
+            if (!erroresCarga.empty()) {
+                fallosExp.push_back("Se esperaban 0 errores de carga, hubo " +
+                                    std::to_string(erroresCarga.size()));
+            }
+        }
+        if (exp.contains("minScriptsLoaded") && exp["minScriptsLoaded"].is_number_integer()) {
+            ++totalExp;
+            const int minS = exp["minScriptsLoaded"].get<int>();
+            if (static_cast<int>(activos.size()) < minS) {
+                fallosExp.push_back("scriptsLoaded (" + std::to_string(activos.size()) +
+                                    ") < " + std::to_string(minS));
+            }
+        }
+        if (exp.contains("maxWarnings") && exp["maxWarnings"].is_number_integer()) {
+            ++totalExp;
+            const int maxW = exp["maxWarnings"].get<int>();
+            const int actualW = bounds.value("warningCount", 0);
+            if (actualW > maxW) {
+                fallosExp.push_back("warningCount (" + std::to_string(actualW) +
+                                    ") > " + std::to_string(maxW));
+            }
+        }
+        if (exp.contains("consoleContains")) {
+            std::string todoConsola;
+            for (const auto& l : consolaLineas) {
+                todoConsola += l;
+                todoConsola.push_back('\n');
+            }
+            const auto revisarTexto = [&](const std::string& buscado) {
+                ++totalExp;
+                if (todoConsola.find(buscado) == std::string::npos) {
+                    fallosExp.push_back("consoleOutput no contiene '" + buscado + "'");
+                }
+            };
+            if (exp["consoleContains"].is_string()) {
+                revisarTexto(exp["consoleContains"].get<std::string>());
+            } else if (exp["consoleContains"].is_array()) {
+                for (const auto& it : exp["consoleContains"]) {
+                    if (it.is_string()) revisarTexto(it.get<std::string>());
+                }
+            }
+        }
+        if (exp.contains("animatorFrames") && exp["animatorFrames"].is_object()) {
+            for (auto it = exp["animatorFrames"].begin(); it != exp["animatorFrames"].end(); ++it) {
+                ++totalExp;
+                const std::string clave = it.key();
+                const int esperado = it.value().is_number_integer() ? it.value().get<int>() : -1;
+                bool encontrado = false;
+                for (const auto& a : animadores) {
+                    if (a.value("name", "") == clave || std::to_string(a.value("id", -1)) == clave) {
+                        encontrado = true;
+                        const int actualF = a.value("frame", -1);
+                        if (actualF != esperado) {
+                            fallosExp.push_back("animador '" + clave + "' en frame " +
+                                                std::to_string(actualF) + ", esperado " +
+                                                std::to_string(esperado));
+                        }
+                        break;
+                    }
+                }
+                if (!encontrado) {
+                    fallosExp.push_back("no se encontro animador '" + clave + "'");
+                }
+            }
+        }
+        expectativas = {
+            {"passed", fallosExp.empty()},
+            {"total", totalExp},
+            {"failures", std::move(fallosExp)},
+        };
+    }
+
     nlohmann::json out = {
         {"project", proyecto},
         {"framesRun", frames},
@@ -534,9 +822,16 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
         {"scriptsFailed", static_cast<int>(erroresCarga.size())},
         {"errors", std::move(erroresCarga)},
         {"consoleOutput", std::move(consolaLineas)},
+        {"animators", std::move(animadores)},
+        {"includeUI", includeUI},
+        {"stepComponents", stepComponents},
+        {"runScripts", runScripts},
+        {"savedState", saveState},
+        {"timelineEvents", static_cast<int>(timeline.size())},
         {"warningCount", bounds["warningCount"]},
         {"warnings", bounds["objects"]},
     };
+    if (!expectativas.is_null()) out["expectations"] = std::move(expectativas);
     if (!renderSalida.empty()) out["renderOutput"] = renderSalida;
     return ResultadoComando::exito(std::move(out));
 }

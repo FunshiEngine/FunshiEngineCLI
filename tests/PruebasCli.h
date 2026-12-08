@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -42,6 +43,12 @@ nlohmann::json ejecutarSolicitudJson(const fs::path& bin, const fs::path& tmp,
 nlohmann::json ejecutarAislado(const fs::path& bin, const fs::path& trabajo,
                                const fs::path& tmp, const std::string& nombre,
                                const nlohmann::json& solicitud, int& rc);
+// Igual que ejecutarAislado pero inserta argumentos extra antes de
+// --request-file (por ejemplo --project o --data-dir).
+nlohmann::json ejecutarAisladoConArgumentos(const fs::path& bin, const fs::path& trabajo,
+                                            const fs::path& tmp, const std::string& nombre,
+                                            const std::vector<std::string>& argumentos,
+                                            const nlohmann::json& solicitud, int& rc);
 void fijarVariable(const char* nombre, const std::string& valor);
 fs::path rutaBinarioCLI(const char* argv0);
 
@@ -54,6 +61,11 @@ struct EntornoAislado {
     nlohmann::json ejecutar(const std::string& nombre, const nlohmann::json& solicitud,
                             int& rc) const {
         return ejecutarAislado(bin, trabajo, tmp, nombre, solicitud, rc);
+    }
+    nlohmann::json ejecutarCon(const std::string& nombre,
+                               const std::vector<std::string>& argumentos,
+                               const nlohmann::json& solicitud, int& rc) const {
+        return ejecutarAisladoConArgumentos(bin, trabajo, tmp, nombre, argumentos, solicitud, rc);
     }
 };
 
@@ -78,10 +90,14 @@ void probarLotes(const EntornoAislado& env);
 void probarInspeccionYRender(const EntornoAislado& env);
 // PruebasCli3D.cpp
 void probarHerramientas3D(const EntornoAislado& env);
+// PruebasCliMallas.cpp
+void probarMallas(const EntornoAislado& env);
 // PruebasCliCarpetaDatos.cpp
 void probarCarpetaDatos(const fs::path& bin, const fs::path& tmp);
 // PruebasCliEscenaMotor.cpp
 void probarEscenaMotor(const EntornoAislado& env);
+// PruebasCliTilemap.cpp
+void probarTilemaps(const EntornoAislado& env);
 // PruebasCliDatos.cpp
 void probarComandosDatos(const fs::path& bin, const fs::path& tmp);
 

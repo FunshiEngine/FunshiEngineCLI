@@ -120,6 +120,20 @@ ResultadoComando escenaObjetoSetField(const nlohmann::json& argumentos);
 // ids, tag o namePrefix, con cálculo automático opcional de uvScale por tamaño.
 ResultadoComando escenaMaterialAplicar(const nlohmann::json& argumentos);
 
+// Tilemap: inspección y edición de capas/celdas. layer acepta el índice
+// (0-based) o el nombre de la capa.
+ResultadoComando escenaTilemapInfo(const nlohmann::json& argumentos);
+ResultadoComando escenaTilemapCapaAgregar(const nlohmann::json& argumentos);
+ResultadoComando escenaTilemapCapaQuitar(const nlohmann::json& argumentos);
+ResultadoComando escenaTilemapCapaEditar(const nlohmann::json& argumentos);
+ResultadoComando escenaTilemapPintar(const nlohmann::json& argumentos);
+ResultadoComando escenaTilemapLeerTile(const nlohmann::json& argumentos);
+
+// Interfaz nativa (UIComponent): listar, crear/editar y quitar widgets.
+ResultadoComando escenaUiListar(const nlohmann::json& argumentos);
+ResultadoComando escenaUiWidgetSet(const nlohmann::json& argumentos);
+ResultadoComando escenaUiWidgetQuitar(const nlohmann::json& argumentos);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_COMANDOS_ESCENA_H

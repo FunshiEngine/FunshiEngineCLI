@@ -31,22 +31,37 @@
 #include "Validacion/ValidacionArgs.h"
 
 #include <Objetos/Componentes/Escena/Transform.h>
+#include <Objetos/Componentes/Escena/CameraComponent.h>
+#include <Objetos/Componentes/Escena/Grid.h>
+#include <Objetos/Componentes/Escena/Light.h>
 #include <Objetos/Componentes/Render/Model.h>
 #include <Objetos/Componentes/Scripting/Script.h>
 #include <Behaviour/ScriptRuntime.h>
 #include <Behaviour/Reflection/BehaviourReflection.h>
 #include <Objetos/Componentes/Render/Color.h>
 #include <Objetos/Componentes/Audio/AudioSource.h>
+#include <Objetos/Componentes/Audio/Musica.h>
 #include <Objetos/Componentes/Colliders/EsfereCollider.h>
 #include <Objetos/Componentes/Colliders/CubeCollider.h>
+#include <Objetos/Componentes/Colliders/MallaCollider.h>
+#include <Objetos/Componentes/Colliders/TerrenoCollider.h>
 #include <Objetos/Componentes/RigidBody/RigidBody.h>
 #include <Objetos/Componentes/Colliders/TilemapCollider.h>
-#include <Objetos/Componentes/Escena/CameraComponent.h>
 #include <Objetos/Componentes/Interfaz/InterfaceComponent.h>
+#include <Objetos/Componentes/Interfaz/UIComponent.h>
+#include <Objetos/Componentes/Juego2D/Animador2D.h>
 #include <Objetos/Componentes/Juego2D/Tilemap.h>
+#include <Objetos/Componentes/Efectos/AnimadorEsqueletico.h>
+#include <Objetos/Componentes/Efectos/AnimadorTransform.h>
+#include <Objetos/Componentes/Efectos/EmisorParticulas.h>
 #include <Objetos/Componentes/Render/Material.h>
+#include <Objetos/Componentes/Render/Materiales.h>
+#include <Objetos/Componentes/Render/Skybox.h>
 #include <Objetos/Componentes/Render/SpriteRenderer.h>
+#include <Objetos/Componentes/Sombras/Sombras.h>
+#include <Objetos/Componentes/Terreno/Terreno.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 
@@ -56,21 +71,61 @@ namespace funshi {
 // Helper: obtiene el nombre legible del tipo de un componente usando dynamic_cast
 // ---------------------------------------------------------------------------
 std::string tipoComponenteNombre(Component* comp) {
+    // Los nombres coinciden con el catalogo del motor (CatalogoComponentes),
+    // que es el mismo que usan component.schema y scene.object.setcomponent.
+    // Asi scene.object.components no devuelve "Unknown" para los tipos que el
+    // catalogo si conoce y el cliente puede volver a pasar ese nombre a
+    // addcomponent/removecomponent.
     if (dynamic_cast<Transform*>(comp)) return "Transform";
     if (dynamic_cast<Script*>(comp)) return "Script";
     if (dynamic_cast<Model*>(comp)) return "Model";
     if (dynamic_cast<Color*>(comp)) return "Color";
     if (dynamic_cast<AudioSource*>(comp)) return "AudioSource";
+    if (dynamic_cast<Musica*>(comp)) return "Musica";
     if (dynamic_cast<SpriteRenderer*>(comp)) return "SpriteRenderer";
     if (dynamic_cast<Tilemap*>(comp)) return "Tilemap";
+    if (dynamic_cast<Materiales*>(comp)) return "Materiales";
     if (dynamic_cast<Material*>(comp)) return "Material";
-    if (dynamic_cast<InterfaceComponent*>(comp)) return "Interface";
-    if (dynamic_cast<CameraComponent*>(comp)) return "Camera";
-    // TilemapCollider deriva de Collider: va antes.
+    if (dynamic_cast<Light*>(comp)) return "Light";
+    if (dynamic_cast<Grid*>(comp)) return "Grid";
+    if (dynamic_cast<Skybox*>(comp)) return "Skybox";
+    if (dynamic_cast<Terreno*>(comp)) return "Terreno";
+    if (dynamic_cast<Sombras*>(comp)) return "Sombras";
+    if (dynamic_cast<EmisorParticulas*>(comp)) return "EmisorParticulas";
+    if (dynamic_cast<Animador2D*>(comp)) return "Animador2D";
+    if (dynamic_cast<AnimadorTransform*>(comp)) return "AnimadorTransform";
+    if (dynamic_cast<AnimadorEsqueletico*>(comp)) return "AnimadorEsqueletico";
+    if (dynamic_cast<InterfaceComponent*>(comp)) return "InterfaceComponent";
+    if (dynamic_cast<UIComponent*>(comp)) return "UIComponent";
+    if (dynamic_cast<CameraComponent*>(comp)) return "CameraComponent";
+    // Las clases de colision derivan de Collider: van antes.
     if (dynamic_cast<TilemapCollider*>(comp)) return "TilemapCollider";
+    if (dynamic_cast<MallaCollider*>(comp)) return "MallaCollider";
+    if (dynamic_cast<TerrenoCollider*>(comp)) return "TerrenoCollider";
+    if (dynamic_cast<CubeCollider*>(comp)) return "CubeCollider";
+    if (dynamic_cast<EsfereCollider*>(comp)) return "EsfereCollider";
     if (dynamic_cast<Collider*>(comp)) return "Collider";
     if (dynamic_cast<RigidBody*>(comp)) return "RigidBody";
     return "Unknown";
+}
+
+void sincronizarAnimador2D(GameObject* obj) {
+    if (!obj) return;
+    auto* animador = obj->getComponent<Animador2D>();
+    auto* sprite = obj->getComponent<SpriteRenderer>();
+    if (!animador || !sprite) return;
+
+    const int columnas = animador->getColumnas();
+    const int filas = animador->getFilas();
+    if (columnas <= 0 || filas <= 0) return;
+
+    const int frame = std::clamp(animador->getFrameActual(), 0, columnas * filas - 1);
+    const int columna = frame % columnas;
+    const int fila = frame / columnas;
+    const float invColumnas = 1.0f / static_cast<float>(columnas);
+    const float invFilas = 1.0f / static_cast<float>(filas);
+    sprite->setUvRect(columna * invColumnas, fila * invFilas,
+                      (columna + 1) * invColumnas, (fila + 1) * invFilas);
 }
 
 std::string rutaAssetDeComponente(const std::string& valor, const std::string& nombreProyecto) {
