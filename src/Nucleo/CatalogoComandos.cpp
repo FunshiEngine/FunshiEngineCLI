@@ -83,6 +83,9 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"scene.ui.list", ComandoCLI::EscenaUiListar},
         {"scene.ui.widget.set", ComandoCLI::EscenaUiWidgetSet},
         {"scene.ui.widget.remove", ComandoCLI::EscenaUiWidgetQuitar},
+        {"scene.ui.layer.add", ComandoCLI::EscenaUiCapaAgregar},
+        {"scene.ui.layer.set", ComandoCLI::EscenaUiCapaEditar},
+        {"scene.ui.layer.remove", ComandoCLI::EscenaUiCapaQuitar},
         {"asset.import", ComandoCLI::AssetImportar},
         {"asset.list", ComandoCLI::AssetListar},
         {"asset.delete", ComandoCLI::AssetBorrar},
@@ -211,6 +214,9 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::EscenaUiListar: return "scene.ui.list";
         case ComandoCLI::EscenaUiWidgetSet: return "scene.ui.widget.set";
         case ComandoCLI::EscenaUiWidgetQuitar: return "scene.ui.widget.remove";
+        case ComandoCLI::EscenaUiCapaAgregar: return "scene.ui.layer.add";
+        case ComandoCLI::EscenaUiCapaEditar: return "scene.ui.layer.set";
+        case ComandoCLI::EscenaUiCapaQuitar: return "scene.ui.layer.remove";
         case ComandoCLI::AssetImportar: return "asset.import";
         case ComandoCLI::AssetListar: return "asset.list";
         case ComandoCLI::AssetBorrar: return "asset.delete";
@@ -332,6 +338,9 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::EscenaUiListar,
         ComandoCLI::EscenaUiWidgetSet,
         ComandoCLI::EscenaUiWidgetQuitar,
+        ComandoCLI::EscenaUiCapaAgregar,
+        ComandoCLI::EscenaUiCapaEditar,
+        ComandoCLI::EscenaUiCapaQuitar,
         ComandoCLI::AssetImportar,
         ComandoCLI::AssetListar,
         ComandoCLI::AssetBorrar,

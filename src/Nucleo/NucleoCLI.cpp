@@ -308,6 +308,12 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return escenaUiWidgetSet(argumentos);
             case ComandoCLI::EscenaUiWidgetQuitar:
                 return escenaUiWidgetQuitar(argumentos);
+            case ComandoCLI::EscenaUiCapaAgregar:
+                return escenaUiCapaAgregar(argumentos);
+            case ComandoCLI::EscenaUiCapaEditar:
+                return escenaUiCapaEditar(argumentos);
+            case ComandoCLI::EscenaUiCapaQuitar:
+                return escenaUiCapaQuitar(argumentos);
             case ComandoCLI::AssetImportar:
                 return assetImportar(argumentos);
             case ComandoCLI::AssetListar:

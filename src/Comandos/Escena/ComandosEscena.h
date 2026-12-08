@@ -129,10 +129,13 @@ ResultadoComando escenaTilemapCapaEditar(const nlohmann::json& argumentos);
 ResultadoComando escenaTilemapPintar(const nlohmann::json& argumentos);
 ResultadoComando escenaTilemapLeerTile(const nlohmann::json& argumentos);
 
-// Interfaz nativa (UIComponent): listar, crear/editar y quitar widgets.
+// Interfaz nativa (UIComponent) y unificada (InterfazGrafica: Nativa/Web/Kotlin).
 ResultadoComando escenaUiListar(const nlohmann::json& argumentos);
 ResultadoComando escenaUiWidgetSet(const nlohmann::json& argumentos);
 ResultadoComando escenaUiWidgetQuitar(const nlohmann::json& argumentos);
+ResultadoComando escenaUiCapaAgregar(const nlohmann::json& argumentos);
+ResultadoComando escenaUiCapaEditar(const nlohmann::json& argumentos);
+ResultadoComando escenaUiCapaQuitar(const nlohmann::json& argumentos);
 
 }  // namespace funshi
 
