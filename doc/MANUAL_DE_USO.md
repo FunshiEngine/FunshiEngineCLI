@@ -547,22 +547,23 @@ real: `cli.config.get` muestra en `effectivePaths` la ruta que se usa.
 
 La CLI elige la carpeta `FunshiEngine-DATA` en este orden:
 
-1. `projectsDataDir` de la configuración (`cli.config.set`).
-2. La variable de entorno `FUNSHI_DATA_DIR`, si estaba puesta al arrancar.
-3. La carpeta del editor: al arrancar, FunshiEngineGL anota la suya en
+1. `--data-dir RUTA` en la línea de comandos (solo para esa ejecución).
+2. `projectsDataDir` de la configuración (`cli.config.set`).
+3. La variable de entorno `FUNSHI_DATA_DIR`, si estaba puesta al arrancar.
+4. La carpeta del editor: al arrancar, FunshiEngineGL anota la suya en
    `ubicacion-motor.json`, dentro de la carpeta de datos por usuario
    (`%APPDATA%\FunshiEngineGL` en Windows, `~/.local/share/FunshiEngineGL` en
    Linux). Así, sin configurar nada, los proyectos de la CLI y del editor son
    los mismos (basta con abrir el editor una vez).
-4. `FunshiEngine-DATA` junto al ejecutable de la CLI.
+5. `FunshiEngine-DATA` junto al ejecutable de la CLI.
 
 `cli.config.get` muestra en `effectivePaths` la ruta usada
-(`projectsDataDir`), de dónde salió (`projectsDataDirOrigin`: `config`, `env`,
-`engine` o `executable`) y la del editor (`engineDataDir`). `project.create` y
-`project.list` devuelven lo mismo en `dataRoot` y `dataRootOrigin`. Una
-`projectsDataDir` de otro sistema operativo (por ejemplo `/home/...` copiada a
-Windows) se rechaza en `cli.config.set` y se ignora con aviso si ya estaba
-guardada.
+(`projectsDataDir`), de dónde salió (`projectsDataDirOrigin`: `flag`, `config`,
+`env`, `engine` o `executable`) y la del editor (`engineDataDir`).
+`project.create` y `project.list` devuelven lo mismo en `dataRoot` y
+`dataRootOrigin`. Una `projectsDataDir` de otro sistema operativo (por ejemplo
+`/home/...` copiada a Windows) se rechaza en `cli.config.set` y se ignora con
+aviso si ya estaba guardada.
 
 Para ver y mover cosas entre las dos carpetas (por ejemplo, un proyecto que
 quedó en la de la CLI antes de este cambio):
@@ -723,26 +724,61 @@ FunshiCLI --request-file crear-proyecto.json       # por archivo
 
 - `--request` lee la solicitud por stdin; `--request-file ARCHIVO` la lee de un
   archivo. Hay que indicar **exactamente uno** de los dos.
-- `--project RUTA` hoy no tiene efecto: el proyecto se elige con `args.project`
-  (nombre). Ver «Selección del proyecto».
+- `--project NOMBRE|RUTA` fija el proyecto de la solicitud cuando `args.project`
+  no viene: se inyecta como `args.project` antes de ejecutar. Acepta el nombre
+  del proyecto o la ruta a su carpeta; en ambos casos se normaliza al nombre
+  canónico. Ver «Selección del proyecto».
+- `--data-dir RUTA` fuerza la carpeta de datos (`FunshiEngine-DATA`) para esta
+  ejecución: manda sobre `projectsDataDir` de la configuración, sobre
+  `FUNSHI_DATA_DIR` y sobre la carpeta que anotó el editor. Acepta rutas
+  relativas (se resuelven desde la carpeta actual). Ver «De dónde sale la
+  carpeta de datos».
+- Si el archivo o stdin contiene un **array de solicitudes** o un objeto
+  `{"requests": [...]}`, se ejecuta como un único `batch` (ver más abajo).
+
+### Lotes (`batch`)
+
+`batch` ejecuta varias solicitudes en el mismo proceso y comparte el proyecto
+con las que no traigan `args.project`:
+
+```json
+{
+  "command": "batch",
+  "args": {
+    "project": "MiProyecto",
+    "stopOnError": false,
+    "requests": [
+      {"command": "asset.mesh.info", "args": {"path": "Modelos/caja.obj"}},
+      {"command": "asset.thumbnail", "args": {"path": "Modelos/caja.obj"}},
+      {"command": "version", "id": "v"}
+    ]
+  }
+}
+```
+
+La respuesta trae `count`, `succeeded`, `failed`, `stopped` y `results`; cada
+resultado conserva su `index`, `command`, `ok`, `exitCode` y el `id` si se envió.
+El código de salida es 0 solo si todos los pedidos terminaron bien. Un archivo
+que sea directamente un array de solicitudes se envuelve en `batch`
+automáticamente.
 
 ### Selección del proyecto
 
 Los comandos que trabajan sobre un proyecto lo identifican **por nombre**, en
-`args.project` (por ejemplo `"project": "MiProyecto"`). El motor resuelve ese
-nombre contra la raíz de proyectos que calcula en cada arranque, y esa raíz no
-es fija: vive junto al ejecutable y, si esa carpeta no es escribible (por
-ejemplo el exe en `C:\Program Files\`), cae a la carpeta de datos del usuario
-(`%APPDATA%\FunshiEngineGL` o `~/.local/share/FunshiEngineGL`). Por eso el
-mismo `args.project` funciona en cualquier dispositivo e instalación: el motor
-ubica el nombre donde corresponda en cada máquina.
+`args.project` (por ejemplo `"project": "MiProyecto"`). Ese nombre también se
+puede pasar con `--project NOMBRE` o `--project RUTA` en cualquier comando; si
+la solicitud ya trae `args.project`, ese valor tiene prioridad y el flag se
+ignora. El motor resuelve el nombre contra la raíz de proyectos que calcula en
+cada arranque, y esa raíz no es fija: vive junto al ejecutable y, si esa carpeta
+no es escribible (por ejemplo el exe en `C:\Program Files\`), cae a la carpeta
+de datos del usuario (`%APPDATA%\FunshiEngineGL` o
+`~/.local/share/FunshiEngineGL`). Por eso el mismo `args.project` funciona en
+cualquier dispositivo e instalación: el motor ubica el nombre donde corresponda
+en cada máquina.
 
-El flag `--project RUTA` existe a medias y hoy no hace nada —la selección por
-nombre ya cubre el caso—. No conviene llenarlo con una ruta absoluta: una ruta
-clavaría la ubicación específica de un dispositivo y dejaría de funcionar donde
-la raíz cae en otro lado. Su destino no está definido: si se implementa,
-tomaría un nombre igual que `args.project` para mantenerse portátil, y si no se
-le encuentra uso puede eliminarse. Mejor no depender de él.
+La ruta de `--project` es una comodidad para scripts: se admite la ruta a la
+carpeta del proyecto además del nombre, y la CLI la convierte al nombre canónico
+antes de que cualquier comando la use.
 
 ### Forma de la respuesta
 
@@ -781,6 +817,7 @@ agregar funcionalidad; los campos nuevos se agregan al final.
 |---|---|---|
 | `help` | ninguno | Lista los comandos disponibles. |
 | `version` | ninguno | Devuelve la versión de la CLI. |
+| `batch` | `args.requests` (array de `{command, args?, id?}`), `args.project` (opcional, compartido), `args.stopOnError` (bool, default `false`) | Ejecuta varias solicitudes dentro del mismo proceso y devuelve `results` con `ok`, `exitCode`, `index` y `command` por pedido. `stopOnError` corta en el primer fallo. |
 | `project.create` | `args.name` (string), `args.dimension` (opcional: entero `2`/`3` o string `"2d"`/`"3d"`/`"DosD"`/`"TresD"`; default `3`) | Crea el proyecto y devuelve su nombre, ruta y dimensión. |
 | `project.list` | ninguno | Lista todos los proyectos descubiertos con su dimensión y validez. |
 | `project.config.get` | `args.project` (string, requerido) | Devuelve la configuración persistida del proyecto (dimensión, versión, gizmo, ventanas, cámara activa). |
@@ -794,12 +831,19 @@ agregar funcionalidad; los campos nuevos se agregan al final.
 | `scene.object.get` | `args.project` (string, requerido), `args.id` (int) **o** `args.tag` (string) | Obtiene un objeto específico por id o tag (búsqueda recursiva). Cada componente que el motor cataloga trae `properties` con todos sus valores, en el formato que acepta `scene.object.setcomponent`. |
 | `scene.hierarchy` | `args.project` (string, requerido) | Devuelve la jerarquía completa de objetos (mismo contenido que `scene.objects`). |
 | `scene.viewport` | `args.project` (string, requerido), `args.width` / `args.height` (enteros opcionales, default `1280×720`) | Límites visibles exactos de la cámara activa en mundo y píxeles (`minX`, `maxX`, `minY`, `maxY`, `pixelsPerUnit`). |
-| `scene.bounds` | `args.project` (string, requerido), opcionales `id`, `width`, `height`, `onlyWarnings`, `includeInactive` | Mide tamaño efectivo en mundo, AABB global, píxeles en pantalla, ratio texel/píxel y alertas (`out_of_viewport`, `blurry_upscale`, `aspect_distortion`, `zero_scale`). |
+| `scene.bounds` | `args.project` (string, requerido), opcionales `id`, `width`, `height`, `onlyWarnings`, `includeInactive` | Mide tamaño efectivo en mundo, AABB global, píxeles en pantalla, ratio texel/píxel y alertas (`out_of_viewport`, `blurry_upscale`, `aspect_distortion`, `zero_scale`). En proyectos 3D es un alias de `scene.bounds3d` (AABB de modelos y colliders). |
 | `scene.render` | `args.project` (string, requerido), opcionales `output` (ruta PNG), `width` (640), `height` (360), `background`, `camera` (id de un objeto con cámara o `editor`), `orthoSize` (> 0) | Renderiza la escena a un PNG por software sin abrir ventana gráfica. `camera=editor` usa la cámara activa del proyecto (desde la que mira el editor); `orthoSize` acerca o aleja la vista sin cambiar la escena guardada. |
 | `scene.camera.setActive` | `args.project` (string, requerido), `args.id` (int, requerido) | Elige la cámara que usan el editor al abrir el proyecto, el juego exportado y `scene.render`. Valida que el objeto exista y tenga `CameraComponent`; `-1` vuelve a la primera cámara de la escena. |
 | `component.schema` | `args.type` (string, opcional; `CameraComponent` o `Camera`) | Campos que `scene.object.setcomponent` puede cambiar: `name`, `label`, `type` (`int`, `float`, `bool`, `string`, `vec2`-`vec4`, `enum`), `allowed`, `min`, `max`, `default`. Sin `type`, todos los componentes. |
+| `command.schema` | `args.command` (string, opcional) | Esquema legible por máquina de los comandos (el mismo que la ayuda de la TUI): `command`, `description`, `usesProject`, `args` (`name`, `type`, `required`, `description`) y `example`. Sin `command`, devuelve `count` y la lista completa. |
 | `engine.launch` | `args.project` (string, requerido), `args.executable` (ruta, opcional), `args.dryRun` (bool, opcional) | Abre el editor en el proyecto (`--proyecto`) con la carpeta de datos de la CLI, en un proceso aparte que sigue abierto aunque la CLI termine. Sin `executable` usa el que anotó el editor al arrancar. |
-| `scene.simulate` | `args.project` (string, requerido), opcionales `frames` (60), `dt`, `keys` (array de teclas), `renderOutput`, `renderWidth`, `renderHeight` | Compila y ejecuta `onStart` + `frames` iteraciones de `onUpdate`, captura la consola y opcionalmente guarda un PNG del último frame. |
+| `scene.simulate` | `args.project` (string, requerido), opcionales `frames` (60), `dt`, `keys` (array de teclas), `inputsTimeline`, `includeUI`, `renderHud`, `flags`, `renderOutput`, `renderWidth`, `renderHeight` | Compila y ejecuta `onStart` + `frames` iteraciones de `onUpdate`, avanza también los componentes con estado (`Animador2D`, partículas…), captura la consola, reporta `animators` (`frame`/`totalFrames`/`playing`) y opcionalmente guarda un PNG del último frame. `inputsTimeline` son eventos `{frame, press/release/keys}` (0 = primer frame). `includeUI`/`renderHud` deciden si el PNG lleva HUD; `flags` admite `stepComponents` (default true) y `saveState` (default false; guarda la escena con el estado final). Sin `saveState` la escena no se guarda con la simulación. |
+| `scene.tilemap.info` | `args.project` (string, requerido), `args.id` (int) | Describe el `Tilemap` de un objeto: tileset y validez, tamaño de tile, capas (`name`, `width`, `height`, `visible`, `collision`, `painted`) y `revision`. |
+| `scene.tilemap.layer.add` | `args.project`, `args.id`, `args.width`, `args.height` (1–4096), opcionales `name`, `collision`, `visible` | Agrega una capa vacía (id 0 = celda vacía, convención Tiled) y devuelve su índice. |
+| `scene.tilemap.layer.remove` | `args.project`, `args.id`, `args.layer` (índice 0-based o nombre) o `args.name` | Quita una capa. |
+| `scene.tilemap.layer.set` | `args.project`, `args.id`, `args.layer`/`args.name`, opcionales `newName`, `visible`, `collision` | Renombra u oculta/muestra o marca la capa como de colisión. |
+| `scene.tilemap.paint` | `args.project`, `args.id`, `args.layer`/`args.name`; una forma: `tile` (con `x`,`y`), `tiles` (`[{x,y,tile}]` o `[[x,y,tile]]`) o `layout` (`[[ids]]` desde `x`,`y`); opcionales `x`, `y` | Escribe celdas con ids del tileset (0 borra). Devuelve `painted`, `cleared` y `revision`. Las celdas fuera de la capa se omiten en lote; en una celda suelta dan error. |
+| `scene.tilemap.tile.get` | `args.project`, `args.id`, `args.layer`/`args.name`, `args.x`, `args.y` | Lee el id de tile de una celda (`0` = vacía). |
 | `asset.import` | `args.project` (string, requerido), `args.source` (string, requerido, ruta absoluta al archivo) | Importa un modelo/textura/audio al proyecto y devuelve su ruta relativa y tipo. |
 | `asset.list` | `args.project` (string, requerido), `args.type` (string, opcional: `modelo`, `imagen`, `audio`, `prefab`, `tileset`, `particulas`, `interfaz`) | Lista los assets de `src/` con su tipo y tamaño (sin scripts). |
 | `asset.delete` | `args.project` (string, requerido), `args.path` (string, ruta dentro de `src/`, como la da `asset.list`) | Borra el asset y quita de los objetos los componentes que lo usaban (en un Material solo vacía el mapa). |
@@ -808,6 +852,11 @@ agregar funcionalidad; los campos nuevos se agregan al final.
 | `scene.object.removecomponents` | `args.project` (string, requerido), `args.id` (int) **o** `args.ids` (array<int>), `args.componentTypes` (array<string>) | Quita esos tipos de componente de uno o varios objetos. |
 | `project.export` | `args.project` (string, requerido), `args.platform` (opcional: `linux`/`windows`), `args.executable` y `args.name` (opcionales, por defecto el nombre del proyecto) | Exporta el juego como el editor (bloquea hasta terminar; tarda minutos). |
 | `asset.info` | `args.project` (string, requerido), `args.path` (string, ruta dentro de `src/`) | Describe el archivo en texto (imagen: medidas, colores dominantes y una vista en letras; WAV: duración, volumen y envolvente; tileset: medidas; script: lenguaje y líneas) y lista en `usedBy` los objetos que lo usan. |
+| `asset.mesh.info` | `args.project` (string, requerido), `args.path` (string, `.obj` en `src/`) | Analiza la malla: vértices, triángulos, caras, componentes, bordes abiertos, aristas no-manifold, bbox, volumen, UVs/normales y advertencias (`duplicate_vertices`, `open_mesh`, `non_manifold`, `inward_normals`, etc.). |
+| `asset.mesh.optimize` | `args.project` (string, requerido) y una fuente: `args.path`, `args.paths` (array) o `args.all` (bool); opcionales `weld` (true), `weldDistance` (0.0003), `removeLoose` (true), `recalcNormals` (true), `smoothAngle` (40), `removeStrayCubes` (false), `backup` (true), `dryRun` (false) | Suelda vértices, quita vértices sueltos y cubos basura, unifica el winding y regenera normales suavizadas. Devuelve antes/después y cambios por archivo; `dryRun` analiza sin escribir. |
+| `asset.mesh.export` | `args.project` (string, requerido), `args.path` (string, `.obj` origen), `args.output` (`.obj` destino, default `<nombre>_export.obj`), opcionales `overwrite`, `optimize`, `scale`, `center`, `weld`, `weldDistance`, `recalcNormals`, `smoothAngle`, `removeStrayCubes` | Escribe una copia normalizada del OBJ (escala, centrado y optimización opcionales) dentro de `src/`. |
+| `asset.thumbnail` | `args.project` (string, requerido), `args.path` (string, `.obj`), `args.output` (`.png`, default `Miniaturas/<nombre>.png`), opcionales `width`/`height` (16–2048, default 256), `azimuth` (35), `elevation` (22), `zoom` (1), `color`, `background`, `overwrite` | Rasteriza un modelo a PNG (vista 3/4, z-buffer y sombreado plano) sin abrir ventana gráfica. |
+| `asset.orphans` | `args.project` (string, requerido) | Lista los assets de `src/` que ningún objeto, prefab ni otro asset referencia. |
 | `asset.create` | `args.project` (string, requerido), `args.path` (string, `.png` o `.wav` dentro de `src/`), opcionales de imagen (`shape`, `width`, `height`, `color`, `background`) o de sonido (`wave`, `frequency`, `frequencyEnd`, `duration`, `volume`), `args.overwrite` (bool) | Genera una imagen PNG de una forma simple o un sonido WAV y devuelve la misma descripción que `asset.info`. |
 | `script.delete` | `args.project` (string, requerido), `args.path` (string, ruta del `.java`/`.cpp` dentro de `src/`) | Borra el script y quita el componente Script de los objetos que lo usaban. |
 | `scene.object.delete` | `args.project` (string, requerido), `args.id` (int, no 0) | Borra el objeto con sus hijos (a la papelera); `scene.undo` lo restaura (con un id nuevo) y `scene.redo` lo vuelve a borrar. |
@@ -1006,20 +1055,25 @@ archivo no existe se rechaza con `script_not_found`.
 **Sprites.** `SpriteRenderer` sin textura dibuja un rectángulo del color
 `tint` y del tamaño `size` (en unidades del mundo). Un objeto lleva un solo
 sprite: un segundo `addcomponent` de `SpriteRenderer` actualiza el que ya tiene
-(`"updated": true`). `scene.object.setcomponent` cambia `texture`, `tint` o
-`size`:
+(`"updated": true`). `addcomponent` y `setcomponent` aceptan `texture`, `tint`,
+`size`, `uvRect` (`[u0, v0, u1, v1]`, para usar una celda de un spritesheet) y
+`flipX` (espejado horizontal):
 
 ```json
 {"command": "scene.object.setcomponent", "args": {"project": "MiProyecto", "id": 6, "componentType": "SpriteRenderer", "field": "size", "value": [0.3, 2]}}
+{"command": "scene.object.addcomponent", "args": {"project": "MiProyecto", "id": 6, "componentType": "SpriteRenderer", "value": "Texturas/hoja.png", "uvRect": [0, 0, 0.25, 1], "flipX": true}}
 ```
 
-En `scene.object.get` el sprite se ve con `texture`, `tint` y `size`, y cada
-componente trae `typeName` legible (`SpriteRenderer`, `Transform`…).
+En `scene.object.get` el sprite se ve con `texture`, `tint` y `size` (y
+`properties.uvRect`), y cada componente trae `typeName` legible
+(`SpriteRenderer`, `Transform`…).
 
 **Cámaras y demás componentes.** Lo que no es uno de los casos de arriba se
 asigna por el catálogo de propiedades del motor, con el tipo y el rango que
 declara (pasa por su historial: `scene.undo` lo deshace). `component.schema`
-lista los campos de cada componente. Para la cámara: `projection`
+lista los campos de cada componente. `scene.object.addcomponent` acepta
+directamente esos mismos campos, así que una cámara se puede crear ya
+configurada; para la cámara: `projection`
 (`Perspectiva`/`Ortografica`, también `perspective`/`orthographic` o el
 índice), `orthoSize` (> 0), `fov` (1 a 179), `nearPlane`, `farPlane`, `speed`
 y `pintar` (vista previa en vivo). El tipo se puede abreviar (`Camera`) y la
@@ -1030,12 +1084,46 @@ respuesta trae el valor leído de vuelta:
 {"command": "scene.object.setcomponent", "args": {"project": "MiProyecto", "id": 2, "componentType": "Camera", "field": "orthoSize", "value": 8}}
 {"command": "scene.camera.setActive", "args": {"project": "MiProyecto", "id": 2}}
 {"command": "scene.render", "args": {"project": "MiProyecto", "camera": "editor", "orthoSize": 12}}
+{"command": "scene.object.addcomponent", "args": {"project": "MiProyecto", "id": 2, "componentType": "CameraComponent", "projection": "orthographic", "orthoSize": 8, "pintar": true}}
 ```
+
+`scene.object.addcomponent` cubre el resto del catálogo con sus campos
+principales: `Grid` (`visible`, `color`, `size`, `separation`), `Musica`
+(`tracks`, `volume`, `fade`, `autoplay`, `loop`), `Light` (`lightType`,
+`ambient`, `diffuse`, `specular`, `attenuation`), `Material`/`Materiales`
+(`diffuse`, `specular`, `emission`, `shininess`, `uvScale`, `uvOffset`, mapas),
+`Skybox` (`prefix`, caras, niebla), `Terreno` (`value`, `size`,
+`detailDistance`), `Sombras` (`enabled`, `resolution`, `bias`, `strength`,
+`radius`, `distance`; requiere una `Light`) y `InterfaceComponent`
+(`value`/`html`, `active`, `anchor`, `offset`, `autoSize`, `size`, `z`). Los
+colisionadores se pueden pedir por su nombre concreto (`EsfereCollider`,
+`CubeCollider`, `MallaCollider`, `TerrenoCollider`) o con `Collider` y
+`value.tipo`.
 
 Un valor fuera de rango se rechaza con el motivo (`invalid_request`, por
 ejemplo `CameraComponent.fov: el valor 500 es mayor que el maximo (179)`); un
 campo que no existe devuelve la lista de campos y un objeto sin el componente,
 `component_not_found`.
+
+**Tilemaps.** Un objeto con `Tilemap` combina un tileset (JSON compatible con
+el export de Tiled: `image`, `imagewidth`/`imageheight`, `tilewidth`/`tileheight`,
+`columns`, `tilecount` y, opcionalmente, `tiles` con la propiedad `solid`) y una o
+más capas de ids. El id `0` es celda vacía y el resto indexa el tileset. Las
+capas se pueden inspeccionar y editar sin abrir el editor:
+
+```json
+{"command": "scene.object.addcomponent", "args": {"project": "MiJuego", "id": 6, "componentType": "Tilemap", "tileset": "Texturas/atlas.json", "layer": {"name": "Suelo", "width": 32, "height": 18, "collision": true}}}
+{"command": "scene.tilemap.info", "args": {"project": "MiJuego", "id": 6}}
+{"command": "scene.tilemap.paint", "args": {"project": "MiJuego", "id": 6, "layer": "Suelo", "layout": [[1,1,1,1],[1,0,0,1],[1,1,1,1]]}}
+{"command": "scene.tilemap.tile.get", "args": {"project": "MiJuego", "id": 6, "layer": 0, "x": 0, "y": 0}}
+```
+
+`layer` acepta el índice (0-based) o el nombre de la capa. `paint` escribe una
+celda (`x`,`y`,`tile`), una lista (`tiles`) o una matriz (`layout`) y reporta
+`painted` y `cleared`; `tile: 0` borra. En `layout`/`tiles` las celdas fuera de
+la capa se omiten, mientras que una celda suelta fuera de rango devuelve
+`invalid_request`. Las ediciones de tilemap se guardan directamente en la
+escena (no pasan por `scene.undo`).
 
 `scene.object.removecomponent` quita un componente de un objeto por tipo:
 
@@ -1115,13 +1203,17 @@ Respuesta: `{"id": 6, "tag": "Enemigo", "tagged": true}`.
 
 Respuesta: `{"id": 6, "active": false, "activated": true}`.
 
-`scene.object.components` lista los componentes de un objeto con sus tipos:
+`scene.object.components` lista los componentes de un objeto con sus tipos
+(nombres del catálogo del motor: `CameraComponent`, `InterfaceComponent`,
+`UIComponent`, `Light`, `Grid`, `Musica`, `CubeCollider`…):
 
 ```json
 {"command": "scene.object.components", "args": {"project": "MiProyecto", "id": 6}}
 ```
 
 Respuesta: `{"id": 6, "components": [{"type": "Transform"}, {"type": "Script"}]}`.
+Esos mismos nombres (y los alias `Camera`/`Interface`, o `Collider` en
+general) se aceptan en `scene.object.removecomponent`.
 
 `scene.object.findbytag` busca objetos por etiqueta:
 
@@ -1272,6 +1364,30 @@ Respuesta: `{"saved": 1, "total": 4, "autosaved": true}`.
 ```
 
 Soporta tipos: int, float, double, bool, string, vec3.
+
+## Tilemaps (mapas de tiles 2D)
+
+Para inspeccionar y editar capas y celdas de un componente `Tilemap` sin abrir el editor:
+
+- `scene.tilemap.info` (`id`): devuelve el tileset configurado, validez y lista de capas con tamaño, visibilidad, colisión y cantidad de celdas pintadas.
+- `scene.tilemap.layer.add` (`id`, `width`, `height`, `name?`, `collision?`, `visible?`): agrega una capa vacía (id `0` = celda vacía).
+- `scene.tilemap.layer.set` (`id`, `layer`, `newName?`, `visible?`, `collision?`): modifica metadatos de una capa por índice o nombre.
+- `scene.tilemap.layer.remove` (`id`, `layer`): elimina una capa.
+- `scene.tilemap.paint` (`id`, `layer`, `x?`, `y?`, `tile?` | `tiles?` | `layout?`): pinta una celda, una lista de celdas o una matriz `[[...]]` de ids de tile (`0` borra).
+- `scene.tilemap.tile.get` (`id`, `layer`, `x`, `y`): lee el id del tile en `(x, y)`.
+
+## Interfaz nativa (HUD / `UIComponent`)
+
+- `scene.ui.list` (`id?`): inspecciona los widgets del `UIComponent` de un objeto (o de todos los objetos con HUD nativo si se omite `id`), incluyendo `textAlign` (`left`, `center`, `right`) y `wordWrap`.
+- `scene.ui.widget.set` (`id`, `widgetId`, `type?`, `anchor?`, `position?`, `size?`, `color?`, `textColor?`, `text?`, `textSize?`, `textAlign?`, `wordWrap?`, `texture?`, `visible?`): crea o actualiza un widget en el lienzo nativo.
+- `scene.ui.widget.remove` (`id`, `widgetId`): quita un widget por identificador.
+
+## Spritesheets y validación de tilesets
+
+Delegados en `FunshiEngineAssets`:
+
+- `asset.sprite.slice` (`path`, `cols`/`rows` o `cellWidth`/`cellHeight`, `margin?`, `spacing?`, `skipEmpty?`, `writeFiles?`, `outputDir?`, `prefix?`): calcula los `uvRect` exactos de cada fotograma (y opcionalmente exporta cada celda como PNG individual).
+- `asset.tileset.validate` (`path`): verifica que un tileset JSON estilo Tiled tenga dimensiones, columnas, `tilecount` e imagen referenciada consistentes.
 
 ## Códigos de salida
 

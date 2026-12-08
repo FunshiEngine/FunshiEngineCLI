@@ -59,7 +59,7 @@ const char* kApiJava =
 
 const char* kApiCpp =
     "- Objeto (api, puede ser nulo): api->posicionX(owner) (también Y, Z), api->fijarPosicion(owner, x, y, z), "
-    "api->fijarRotacionEjes(owner, angulo, x, y, z), api->fijarEscala(owner, x, y, z), "
+    "api->fijarRotacionEjes(owner, angulo, x, y, z) (angulo en RADIANES; settransform/Transform usan grados), api->fijarEscala(owner, x, y, z), "
     "api->estaActivo(owner), api->fijarActivo(owner, false), "
     "api->materialFijarDifuso(owner, r, g, b), api->materialFijarEmision(owner, r, g, b), "
     "api->fijarVelocidadHorizontal(owner, x, z), api->saltar(owner, velocidad), api->tieneEtiqueta(owner, \"Enemigo\"), "
