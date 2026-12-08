@@ -28,11 +28,13 @@
 #include "Nucleo/Registro.h"
 #include "Nucleo/Respuesta.h"
 #include "Nucleo/Solicitud.h"
+#include "Proyectos/CarpetaDatos.h"
 #include "Tui/InterfazTui.h"
 #include "Util/LogCrash.h"
 
 #include <nlohmann/json.hpp>
 
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -58,10 +60,27 @@ int errorUso(const std::string& codigo, const std::string& mensaje,
 
 int main(int argc, char* argv[]) {
     funshi::util::instalarManejadorCrash();
+    // --data-dir debe aplicarse antes que cualquier resolución de proyectos y
+    // tiene prioridad sobre la configuración guardada y FUNSHI_DATA_DIR.
+    std::string carpetaDatosFlag;
+    for (int i = 1; i < argc; ++i) {
+        const std::string argumento(argv[i]);
+        if (argumento == "--data-dir") {
+            if (i + 1 >= argc) {
+                return errorUso("invalid_arguments", "--data-dir requiere una ruta", 2);
+            }
+            carpetaDatosFlag = argv[++i];
+        }
+    }
     // Aplicar rutas configuradas/persistidas antes de cualquier operación que
     // pueda resolver ubicaciones (proyectos, modelos, etc.).
     {
         auto cfg = funshi::agente::llm::LlmConfig::load();
+        if (!carpetaDatosFlag.empty()) {
+            std::error_code ec;
+            auto absoluta = std::filesystem::absolute(carpetaDatosFlag, ec);
+            funshi::fijarCarpetaDatosForzada(ec ? carpetaDatosFlag : absoluta.string());
+        }
         cfg.aplicarRutasEntorno();
     }
     // cURL debe inicializarse una vez antes de que existan hilos de red.
@@ -82,13 +101,16 @@ int main(int argc, char* argv[]) {
 
     // Parseo de argumentos de línea de comandos.
     std::string archivoSolicitud;
+    std::string rutaProyecto;
     bool stdinSolicitud = false;
     bool modoTui = false;
     bool modoChat = false;
     for (int i = 1; i < argc; ++i) {
         const std::string argumento(argv[i]);
         if (argumento == "--project" && i + 1 < argc) {
-            ++i;  // La resolución de --project se difiere al comando que la necesite.
+            rutaProyecto = argv[++i];
+        } else if (argumento == "--data-dir" && i + 1 < argc) {
+            ++i;  // ya aplicado al arranque
         } else if (argumento == "--request") {
             stdinSolicitud = true;
         } else if (argumento == "--request-file" && i + 1 < argc) {
@@ -151,6 +173,15 @@ int main(int argc, char* argv[]) {
     } catch (const nlohmann::json::exception& excepcion) {
         return errorUso("invalid_json", excepcion.what(), 2);
     }
+    // Un archivo/stin con un array de pedidos o con {requests:[...]} es un lote:
+    // se envuelve en el comando batch sin exigir al cliente construirlo.
+    if (jsonSolicitud.is_array()) {
+        jsonSolicitud = {{"command", "batch"}, {"args", {{"requests", jsonSolicitud}}}};
+    } else if (jsonSolicitud.is_object() && !jsonSolicitud.contains("command") &&
+               jsonSolicitud.contains("requests")) {
+        nlohmann::json lote = jsonSolicitud;
+        jsonSolicitud = {{"command", "batch"}, {"args", std::move(lote)}};
+    }
     if (!jsonSolicitud.is_object() || !jsonSolicitud.contains("command") ||
         !jsonSolicitud["command"].is_string()) {
         return errorUso("invalid_request",
@@ -163,6 +194,7 @@ int main(int argc, char* argv[]) {
     if (!solicitud.argumentos.is_object()) {
         return errorUso("invalid_request", "args debe ser un objeto JSON", 2);
     }
+    solicitud.rutaProyecto = rutaProyecto;
     if (jsonSolicitud.contains("id")) {
         solicitud.id = jsonSolicitud["id"];
     }

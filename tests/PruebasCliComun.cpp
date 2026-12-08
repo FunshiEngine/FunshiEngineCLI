@@ -17,6 +17,7 @@
 #include <string>
 #include <array>
 #include <memory>
+#include <vector>
 
 #ifndef _WIN32
 #include <sys/wait.h>
@@ -129,14 +130,29 @@ nlohmann::json ejecutarAislado(const fs::path& bin,
                                const std::string& nombre,
                                const nlohmann::json& solicitud,
                                int& codigoSalida) {
+    return ejecutarAisladoConArgumentos(bin, directorioTrabajo, directorioTemporal, nombre, {},
+                                        solicitud, codigoSalida);
+}
+
+nlohmann::json ejecutarAisladoConArgumentos(const fs::path& bin,
+                                            const fs::path& directorioTrabajo,
+                                            const fs::path& directorioTemporal,
+                                            const std::string& nombre,
+                                            const std::vector<std::string>& argumentos,
+                                            const nlohmann::json& solicitud,
+                                            int& codigoSalida) {
     const fs::path peticion = directorioTemporal / ("solicitud-" + nombre + ".json");
     const fs::path salida = directorioTemporal / ("respuesta-" + nombre + ".json");
     {
         std::ofstream fh(peticion);
         fh << solicitud.dump();
     }
+    std::string extras;
+    for (const std::string& argumento : argumentos) {
+        extras += " \"" + argumento + "\"";
+    }
     const std::string cmd = "cd \"" + directorioTrabajo.string() + "\" && " +
-                            bin.string() + " --request-file \"" + peticion.string() +
+                            bin.string() + extras + " --request-file \"" + peticion.string() +
                             "\" > \"" + salida.string() + "\"";
     codigoSalida = codigoSalidaSistema(std::system(cmd.c_str()));
     return leerJson(salida);
