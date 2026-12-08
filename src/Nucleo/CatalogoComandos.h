@@ -136,6 +136,12 @@ enum class ComandoCLI {
     CliConfigEscribir,
     CliModelosListar,
     AgenteProcesar,
+    InputAccionesListar,
+    InputAccionSet,
+    InputAccionEliminar,
+    InputBindingAgregar,
+    InputBindingEliminar,
+    InputPresetAplicar,
     Desconocido
 };
 

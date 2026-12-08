@@ -1389,6 +1389,18 @@ Delegados en `FunshiEngineAssets`:
 - `asset.sprite.slice` (`path`, `cols`/`rows` o `cellWidth`/`cellHeight`, `margin?`, `spacing?`, `skipEmpty?`, `writeFiles?`, `outputDir?`, `prefix?`): calcula los `uvRect` exactos de cada fotograma (y opcionalmente exporta cada celda como PNG individual).
 - `asset.tileset.validate` (`path`): verifica que un tileset JSON estilo Tiled tenga dimensiones, columnas, `tilecount` e imagen referenciada consistentes.
 
+## Acciones de entrada del juego (Input Actions)
+
+Gestiona el mapa semántico de controles del proyecto (`<Proyecto>/Memory/InputActions.json`), consumido por los scripts (`accionActiva`, `accionPresionada`, `accionValor`, `accionEje2D`, etc.) y por `scene.simulate`:
+
+- `input.actions.list`: lista todas las acciones y sus bindings configurados en el proyecto.
+- `input.action.set` (`name`, `type?`: `digital | axis1d | axis2d`, `bindings?`): crea o actualiza una acción.
+- `input.action.remove` (`name`): elimina una acción por nombre.
+- `input.binding.add` (`name`, `code`, `device?`: `teclado | mouse_boton | mouse_eje | gamepad_boton | gamepad_eje | tactil_virtual`, `scale?`, `component?`, `deadzone?`): agrega un binding a una acción.
+- `input.binding.remove` (`name`, `index?` | `code` + `device?`): quita un binding específico.
+- `input.preset.apply` (`preset`: `fps | platformer2d | topdown`): aplica una plantilla de controles multiplataforma (teclado, mouse, gamepad y táctil virtual).
+- `scene.simulate`: acepta en `inputs` tanto teclas crudas como acciones semánticas `{"frame": 5, "action": "Saltar", "state": "down"|"up"|"pressed", "x"?: 1.0, "y"?: 0.0}`.
+
 ## Códigos de salida
 
 | Código | Significado |

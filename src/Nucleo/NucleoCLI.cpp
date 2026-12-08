@@ -39,6 +39,7 @@
 #include "Comandos/Escena/ComandosEscenaInspeccion.h"
 #include "Comandos/ComandosProyecto.h"
 #include "Comandos/ComandosScripts.h"
+#include "Comandos/ComandosInputActions.h"
 #include "Nucleo/CatalogoComandos.h"
 #include "Nucleo/AyudaComandos.h"
 #include "Nucleo/Registro.h"
@@ -415,6 +416,18 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return cliModelosListar(argumentos);
             case ComandoCLI::AgenteProcesar:
                 return agenteProcesar(argumentos);
+            case ComandoCLI::InputAccionesListar:
+                return inputAccionesListar(argumentos);
+            case ComandoCLI::InputAccionSet:
+                return inputAccionSet(argumentos);
+            case ComandoCLI::InputAccionEliminar:
+                return inputAccionEliminar(argumentos);
+            case ComandoCLI::InputBindingAgregar:
+                return inputBindingAgregar(argumentos);
+            case ComandoCLI::InputBindingEliminar:
+                return inputBindingEliminar(argumentos);
+            case ComandoCLI::InputPresetAplicar:
+                return inputPresetAplicar(argumentos);
             case ComandoCLI::Desconocido: {
                 const std::string mensaje = "Comando no encontrado: " + solicitud.comando;
                 registrarErrorUso("unknown_command", mensaje);

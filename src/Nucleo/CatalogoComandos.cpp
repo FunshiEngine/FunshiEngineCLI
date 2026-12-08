@@ -137,6 +137,12 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"cli.config.set", ComandoCLI::CliConfigEscribir},
         {"cli.models.list", ComandoCLI::CliModelosListar},
         {"agente.procesar", ComandoCLI::AgenteProcesar},
+        {"input.actions.list", ComandoCLI::InputAccionesListar},
+        {"input.action.set", ComandoCLI::InputAccionSet},
+        {"input.action.remove", ComandoCLI::InputAccionEliminar},
+        {"input.binding.add", ComandoCLI::InputBindingAgregar},
+        {"input.binding.remove", ComandoCLI::InputBindingEliminar},
+        {"input.preset.apply", ComandoCLI::InputPresetAplicar},
     };
     return mapa;
 }
@@ -259,6 +265,12 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::CliConfigEscribir: return "cli.config.set";
         case ComandoCLI::CliModelosListar: return "cli.models.list";
         case ComandoCLI::AgenteProcesar: return "agente.procesar";
+        case ComandoCLI::InputAccionesListar: return "input.actions.list";
+        case ComandoCLI::InputAccionSet: return "input.action.set";
+        case ComandoCLI::InputAccionEliminar: return "input.action.remove";
+        case ComandoCLI::InputBindingAgregar: return "input.binding.add";
+        case ComandoCLI::InputBindingEliminar: return "input.binding.remove";
+        case ComandoCLI::InputPresetAplicar: return "input.preset.apply";
         case ComandoCLI::Desconocido: return std::string();
     }
     return std::string();
@@ -374,6 +386,12 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::CliConfigEscribir,
         ComandoCLI::CliModelosListar,
         ComandoCLI::AgenteProcesar,
+        ComandoCLI::InputAccionesListar,
+        ComandoCLI::InputAccionSet,
+        ComandoCLI::InputAccionEliminar,
+        ComandoCLI::InputBindingAgregar,
+        ComandoCLI::InputBindingEliminar,
+        ComandoCLI::InputPresetAplicar,
     };
     return lista;
 }
