@@ -17,7 +17,9 @@
 #include <cctype>
 #include <chrono>
 #include <deque>
+#include <iostream>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 
@@ -48,7 +50,14 @@ ResultadoComando proyectoExportar(const nlohmann::json& argumentosIn) {
     std::string error;
     if (!validarArgumentos(argumentos, {{"platform", false, nlohmann::json::value_t::string},
                                         {"executable", false, nlohmann::json::value_t::string},
-                                        {"name", false, nlohmann::json::value_t::string}},
+                                        {"name", false, nlohmann::json::value_t::string},
+                                        {"packageName", false, nlohmann::json::value_t::string},
+                                        {"versionCode", false, nlohmann::json::value_t::number_integer},
+                                        {"versionName", false, nlohmann::json::value_t::string},
+                                        {"orientation", false, nlohmann::json::value_t::string},
+                                        {"abis", false, nlohmann::json::value_t::array},
+                                        {"aab", false, nlohmann::json::value_t::boolean},
+                                        {"gradleOnly", false, nlohmann::json::value_t::boolean}},
                            error)) {
         registrarErrorUso("invalid_request", error);
         return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
@@ -105,6 +114,28 @@ ResultadoComando proyectoExportar(const nlohmann::json& argumentosIn) {
     cfg.nombreProyectoExportado = nombre;
     cfg.plataforma = plataforma;
     cfg.directorioSalida = ProjectPaths::directorioExportaciones() + "/" + nombre;
+    if (plataforma == GameExporter::Plataforma::Android) {
+        if (argumentos.contains("packageName"))
+            cfg.android.packageName = argumentos["packageName"].get<std::string>();
+        if (argumentos.contains("versionCode"))
+            cfg.android.versionCode = std::max(1, argumentos["versionCode"].get<int>());
+        if (argumentos.contains("versionName"))
+            cfg.android.versionName = argumentos["versionName"].get<std::string>();
+        if (argumentos.contains("orientation"))
+            cfg.android.orientacion = argumentos["orientation"].get<std::string>();
+        if (argumentos.contains("abis")) {
+            cfg.android.abis.clear();
+            for (const auto& abi : argumentos["abis"]) {
+                if (abi.is_string() && !abi.get<std::string>().empty())
+                    cfg.android.abis.push_back(abi.get<std::string>());
+            }
+            if (cfg.android.abis.empty()) cfg.android.abis.push_back("arm64-v8a");
+        }
+        if (argumentos.contains("aab"))
+            cfg.android.generarAab = argumentos["aab"].get<bool>();
+        if (argumentos.contains("gradleOnly"))
+            cfg.android.soloGenerarProyectoGradle = argumentos["gradleOnly"].get<bool>();
+    }
     cfg.onLog = [&](const std::string& linea) {
         std::lock_guard<std::mutex> lock(mutex);
         ultimas.push_back(linea);
@@ -117,12 +148,21 @@ ResultadoComando proyectoExportar(const nlohmann::json& argumentosIn) {
     };
     registrarEvento("Exportación iniciada: " + nombre, proyecto);
     {
+        // GameExporter escribe trazas "[Exporter] ..." en std::cout; redirigir
+        // durante la exportacion para no contaminar la respuesta JSON de stdout.
+        std::ostringstream sumidero;
+        std::streambuf* previoCout = std::cout.rdbuf(sumidero.rdbuf());
+        struct RestaurarCout {
+            std::streambuf* buf;
+            ~RestaurarCout() { if (buf) std::cout.rdbuf(buf); }
+        } restaurar{previoCout};
+
         GameExporter exportador(cfg);
         exportador.iniciar();
         while (!exportador.haTerminado()) std::this_thread::sleep_for(std::chrono::milliseconds(200));
         std::lock_guard<std::mutex> lock(mutex);
         if (mensaje.empty()) mensaje = exportador.mensajeFinal();
-    }  // el destructor espera al hilo del exportador
+    }  // el destructor espera al hilo del exportador y restaura std::cout
 
     nlohmann::json log = nlohmann::json::array();
     for (const auto& l : ultimas) log.push_back(l);

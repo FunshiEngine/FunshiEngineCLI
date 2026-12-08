@@ -416,6 +416,95 @@ extern "C" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAM
         rc);
     CHECK(rc == 0 && esRespuestaOk(jSimAcc),
           "scene.simulate acepta eventos semanticos de Input Actions");
+
+    // --- InterfazGrafica unificada (nativa + web + kotlin) ---
+    auto jUiCapaNat = env.ejecutar(
+        "ui_layer_add_nativa",
+        solicitudJson("scene.ui.layer.add",
+                      {{"project", proj},
+                       {"id", hudId},
+                       {"layerId", "hud_base"},
+                       {"layerType", "nativa"},
+                       {"z", 0.0}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jUiCapaNat) &&
+              jUiCapaNat["result"].value("layerCount", 0) == 1,
+          "scene.ui.layer.add incorpora capa nativa en InterfazGrafica");
+
+    auto jUiCapaWeb = env.ejecutar(
+        "ui_layer_add_web",
+        solicitudJson("scene.ui.layer.add",
+                      {{"project", proj},
+                       {"id", hudId},
+                       {"layerId", "chat_web"},
+                       {"layerType", "web"},
+                       {"z", 5.0},
+                       {"html", "UI/chat.html"}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jUiCapaWeb) &&
+              jUiCapaWeb["result"].value("layerCount", 0) == 2,
+          "scene.ui.layer.add incorpora capa web en InterfazGrafica");
+
+    auto jUiCapaKt = env.ejecutar(
+        "ui_layer_add_kotlin",
+        solicitudJson("scene.ui.layer.add",
+                      {{"project", proj},
+                       {"id", hudId},
+                       {"layerId", "inv_kt"},
+                       {"layerType", "kotlin"},
+                       {"z", 10.0},
+                       {"script", "Scripts/InventarioUI.kt"},
+                       {"className", "InventarioUI"}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jUiCapaKt) &&
+              jUiCapaKt["result"].value("layerCount", 0) == 3,
+          "scene.ui.layer.add incorpora capa kotlin en InterfazGrafica");
+
+    auto jUiCapaSet = env.ejecutar(
+        "ui_layer_set",
+        solicitudJson("scene.ui.layer.set",
+                      {{"project", proj},
+                       {"id", hudId},
+                       {"layerId", "inv_kt"},
+                       {"active", false},
+                       {"z", 15.0},
+                       {"state", {{"oro", "250"}}}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jUiCapaSet),
+          "scene.ui.layer.set actualiza z, active y estado compartido");
+
+    auto jUiCapaRem = env.ejecutar(
+        "ui_layer_remove",
+        solicitudJson("scene.ui.layer.remove",
+                      {{"project", proj},
+                       {"id", hudId},
+                       {"layerId", "chat_web"}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jUiCapaRem) &&
+              jUiCapaRem["result"].value("remainingLayers", -1) == 2,
+          "scene.ui.layer.remove retira capa por layerId");
+
+    // --- Exportación Android (proyecto Gradle) vía CLI ---
+    auto jExpAndroid = env.ejecutar(
+        "export_android_gradle",
+        solicitudJson("project.export",
+                      {{"project", proj},
+                       {"platform", "android"},
+                       {"name", "InspeccionAndroidOut"},
+                       {"packageName", "com.funshi.inspeccion"},
+                       {"versionCode", 3},
+                       {"versionName", "1.2.0"},
+                       {"orientation", "landscape"},
+                       {"abis", {"arm64-v8a", "x86_64"}},
+                       {"gradleOnly", true}}),
+        rc);
+    const std::string outDirAndroid =
+        jExpAndroid.contains("result") ? jExpAndroid["result"].value("outputDir", "") : "";
+    CHECK(rc == 0 && esRespuestaOk(jExpAndroid) &&
+              !outDirAndroid.empty() &&
+              fs::exists(fs::path(outDirAndroid) / "app" / "build.gradle.kts") &&
+              fs::exists(fs::path(outDirAndroid) / "app" / "src" / "main" / "AndroidManifest.xml"),
+          "project.export platform=android gradleOnly=true genera proyecto Gradle completo");
 }
 
 }  // namespace pruebas_cli
