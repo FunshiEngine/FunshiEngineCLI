@@ -111,6 +111,27 @@ void probarLotes(const EntornoAislado& env)
     CHECK(rc == 2 && codigoError(nom) == "invalid_request", "project.export: nombre de carpeta inválido -> uso");
     const auto sinProy = env.ejecutar("lt-export-proy", solicitudJson("project.export", {{"project", "NoExiste"}}), rc);
     CHECK(rc == 3 && codigoError(sinProy) == "invalid_project", "project.export: proyecto inexistente");
+
+    // command.schema: esquema legible por máquina de la ayuda de comandos.
+    const auto esquemaUno = env.ejecutar("lt-esquema-uno",
+                                         solicitudJson("command.schema", {{"command", "asset.mesh.info"}}), rc);
+    CHECK(rc == 0 && esRespuestaOk(esquemaUno) &&
+              esquemaUno["result"].value("command", "") == "asset.mesh.info" &&
+              esquemaUno["result"].value("usesProject", false) == true,
+          "command.schema: devuelve el esquema de un comando");
+    CHECK(esquemaUno["result"]["args"].is_array() && !esquemaUno["result"]["args"].empty() &&
+              esquemaUno["result"]["args"][0].value("name", "") == "path" &&
+              esquemaUno["result"]["args"][0].value("required", false) == true,
+          "command.schema: incluye nombre, tipo y obligatoriedad de los argumentos");
+    const auto esquemaTodos = env.ejecutar("lt-esquema-todos", solicitudJson("command.schema"), rc);
+    CHECK(rc == 0 && esRespuestaOk(esquemaTodos) &&
+              esquemaTodos["result"].value("count", 0) > 0 &&
+              esquemaTodos["result"]["commands"].is_array(),
+          "command.schema: sin command devuelve todos los comandos");
+    const auto esquemaNo = env.ejecutar("lt-esquema-no",
+                                        solicitudJson("command.schema", {{"command", "no.existe"}}), rc);
+    CHECK(rc == 2 && codigoError(esquemaNo) == "unknown_command",
+          "command.schema: comando desconocido -> uso");
 }
 
 }  // namespace pruebas_cli

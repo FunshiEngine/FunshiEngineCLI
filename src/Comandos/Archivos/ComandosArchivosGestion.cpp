@@ -58,7 +58,7 @@ ResultadoComando proyectoDirImportar(const nlohmann::json& argumentosIn) {
     const bool overwrite = argumentos.value("overwrite", false);
 
     ProjectManager::Proyecto proyecto;
-    if (!resolverProyectoPorNombre(nombreProyecto, proyecto, error)) {
+    if (!resolverProyectoPorNombreODirectorio(nombreProyecto, proyecto, error)) {
         registrarErrorOperacional("invalid_project", error);
         return ResultadoComando::fallo("invalid_project", error,
                                        codigosSalida::kProyectoInvalido);

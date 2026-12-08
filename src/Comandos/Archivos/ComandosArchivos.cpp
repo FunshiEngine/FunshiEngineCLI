@@ -122,7 +122,7 @@ ResultadoComando proyectoSrcCrear(const nlohmann::json& argumentosIn) {
     const bool sobrescribir = argumentos.value("sobrescribir", false);
 
     ProjectManager::Proyecto proyecto;
-    if (!resolverProyectoPorNombre(nombreProyecto, proyecto, error)) {
+    if (!resolverProyectoPorNombreODirectorio(nombreProyecto, proyecto, error)) {
         registrarErrorOperacional("invalid_project", error);
         return ResultadoComando::fallo("invalid_project", error,
                                        codigosSalida::kProyectoInvalido);
@@ -179,7 +179,7 @@ ResultadoComando proyectoSrcEscribir(const nlohmann::json& argumentosIn) {
     const std::string contenido = argumentos["content"].get<std::string>();
 
     ProjectManager::Proyecto proyecto;
-    if (!resolverProyectoPorNombre(nombreProyecto, proyecto, error)) {
+    if (!resolverProyectoPorNombreODirectorio(nombreProyecto, proyecto, error)) {
         registrarErrorOperacional("invalid_project", error);
         return ResultadoComando::fallo("invalid_project", error,
                                        codigosSalida::kProyectoInvalido);
@@ -299,7 +299,7 @@ ResultadoComando proyectoFsCrear(const nlohmann::json& argumentosIn) {
     const std::string nombre = argumentos["name"].get<std::string>();
 
     ProjectManager::Proyecto proyecto;
-    if (!resolverProyectoPorNombre(nombreProyecto, proyecto, error)) {
+    if (!resolverProyectoPorNombreODirectorio(nombreProyecto, proyecto, error)) {
         registrarErrorOperacional("invalid_project", error);
         return ResultadoComando::fallo("invalid_project", error,
                                        codigosSalida::kProyectoInvalido);
@@ -354,7 +354,7 @@ ResultadoComando archivoCrear(const nlohmann::json& argumentosIn) {
     const std::string contenido = argumentos.value("content", std::string{});
 
     ProjectManager::Proyecto proyecto;
-    if (!resolverProyectoPorNombre(nombreProyecto, proyecto, error)) {
+    if (!resolverProyectoPorNombreODirectorio(nombreProyecto, proyecto, error)) {
         registrarErrorOperacional("invalid_project", error);
         return ResultadoComando::fallo("invalid_project", error,
                                        codigosSalida::kProyectoInvalido);
