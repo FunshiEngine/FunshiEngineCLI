@@ -82,6 +82,9 @@ enum class ComandoCLI {
     EscenaUiListar,
     EscenaUiWidgetSet,
     EscenaUiWidgetQuitar,
+    EscenaUiCapaAgregar,
+    EscenaUiCapaEditar,
+    EscenaUiCapaQuitar,
     AssetImportar,
     AssetListar,
     AssetBorrar,
@@ -136,6 +139,12 @@ enum class ComandoCLI {
     CliConfigEscribir,
     CliModelosListar,
     AgenteProcesar,
+    InputAccionesListar,
+    InputAccionSet,
+    InputAccionEliminar,
+    InputBindingAgregar,
+    InputBindingEliminar,
+    InputPresetAplicar,
     Desconocido
 };
 

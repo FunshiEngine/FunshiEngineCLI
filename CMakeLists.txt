@@ -139,6 +139,7 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosExportar.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosPapelera.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosScripts.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosInputActions.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosConfig.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosDiagnosticos.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Archivos/ComandosArchivos.cpp

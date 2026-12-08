@@ -25,6 +25,7 @@
 #include <stb_image/stb_image.h>
 
 #include "Comandos/Escena/ComandosEscenaInterno.h"
+#include <Configuracion/EditorConfig.h>
 #include "Escena/ContextoEscena.h"
 #include "Escena/SerializacionEscena.h"
 #include "Nucleo/Registro.h"
@@ -490,11 +491,19 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
     const bool saveState = flagBooleana("saveState", false);
 
     // inputsTimeline / inputs: eventos por frame. Cada entrada acepta
-    // {frame, press?, release?, keys?} o {frame, key, action:"down"|"up"|"pressed"}.
+    // {frame, press?, release?, keys?}, {frame, key, action:"down"|"up"|"pressed"}
+    // o {frame, action:"NombreAccion", state:"down"|"up"|"pressed", x?, y?}.
+    struct EventoAccionTimeline {
+        std::string nombre;
+        bool activa = true;
+        float x = 1.0f;
+        float y = 0.0f;
+    };
     struct EventoTimeline {
         int frame = 0;
         std::vector<int> press;
         std::vector<int> release;
+        std::vector<EventoAccionTimeline> acciones;
     };
     std::vector<EventoTimeline> timeline;
     const auto codigosDe = [&](const nlohmann::json& lista, std::vector<int>& codigos) -> bool {
@@ -554,6 +563,26 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
                         valido = false;
                     }
                 }
+            } else if (entrada.contains("action") && entrada["action"].is_string()) {
+                const std::string nombreAccion = entrada["action"].get<std::string>();
+                const std::string estado = entrada.value("state", std::string("down"));
+                const float vx = entrada.value("x", 1.0f);
+                const float vy = entrada.value("y", 0.0f);
+                if (nombreAccion.empty()) {
+                    valido = false;
+                } else if (estado == "up" || estado == "release") {
+                    evento.acciones.push_back({nombreAccion, false, 0.0f, 0.0f});
+                } else if (estado == "down" || estado == "press" || estado == "pressed") {
+                    evento.acciones.push_back({nombreAccion, true, vx, vy});
+                    if (estado == "pressed" && evento.frame + 1 < frames) {
+                        EventoTimeline soltar;
+                        soltar.frame = evento.frame + 1;
+                        soltar.acciones.push_back({nombreAccion, false, 0.0f, 0.0f});
+                        timeline.push_back(std::move(soltar));
+                    }
+                } else {
+                    valido = false;
+                }
             }
             if (!valido) {
                 const std::string mensaje =
@@ -572,6 +601,12 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
     ContextoEscena contexto(proyecto);
     SceneRegistry& registro = contexto.registro();
     InputScripts input;
+    {
+        const std::string rutaAcciones =
+            EditorConfig::directorioMemory(proyecto) + "/" +
+            MapaAccionesJuego::kNombreArchivoPorDefecto;
+        input.mapaAcciones().cargarDesdeArchivo(rutaAcciones, true);
+    }
     MotorScript::inyectarServiciosScript(nullptr, &registro, &input);
 
     struct InstanciaScript {
@@ -633,6 +668,9 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
                 if (evento.frame != f) continue;
                 for (int code : evento.release) input.onKey(code, 0);
                 for (int code : evento.press) input.onKey(code, 1);
+                for (const EventoAccionTimeline& act : evento.acciones) {
+                    input.inyectarAccionSimulada(act.nombre, act.activa, act.x, act.y);
+                }
             }
 
             for (auto& inst : activos) {

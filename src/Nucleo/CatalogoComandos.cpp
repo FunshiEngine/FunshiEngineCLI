@@ -83,6 +83,9 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"scene.ui.list", ComandoCLI::EscenaUiListar},
         {"scene.ui.widget.set", ComandoCLI::EscenaUiWidgetSet},
         {"scene.ui.widget.remove", ComandoCLI::EscenaUiWidgetQuitar},
+        {"scene.ui.layer.add", ComandoCLI::EscenaUiCapaAgregar},
+        {"scene.ui.layer.set", ComandoCLI::EscenaUiCapaEditar},
+        {"scene.ui.layer.remove", ComandoCLI::EscenaUiCapaQuitar},
         {"asset.import", ComandoCLI::AssetImportar},
         {"asset.list", ComandoCLI::AssetListar},
         {"asset.delete", ComandoCLI::AssetBorrar},
@@ -137,6 +140,12 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"cli.config.set", ComandoCLI::CliConfigEscribir},
         {"cli.models.list", ComandoCLI::CliModelosListar},
         {"agente.procesar", ComandoCLI::AgenteProcesar},
+        {"input.actions.list", ComandoCLI::InputAccionesListar},
+        {"input.action.set", ComandoCLI::InputAccionSet},
+        {"input.action.remove", ComandoCLI::InputAccionEliminar},
+        {"input.binding.add", ComandoCLI::InputBindingAgregar},
+        {"input.binding.remove", ComandoCLI::InputBindingEliminar},
+        {"input.preset.apply", ComandoCLI::InputPresetAplicar},
     };
     return mapa;
 }
@@ -205,6 +214,9 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::EscenaUiListar: return "scene.ui.list";
         case ComandoCLI::EscenaUiWidgetSet: return "scene.ui.widget.set";
         case ComandoCLI::EscenaUiWidgetQuitar: return "scene.ui.widget.remove";
+        case ComandoCLI::EscenaUiCapaAgregar: return "scene.ui.layer.add";
+        case ComandoCLI::EscenaUiCapaEditar: return "scene.ui.layer.set";
+        case ComandoCLI::EscenaUiCapaQuitar: return "scene.ui.layer.remove";
         case ComandoCLI::AssetImportar: return "asset.import";
         case ComandoCLI::AssetListar: return "asset.list";
         case ComandoCLI::AssetBorrar: return "asset.delete";
@@ -259,6 +271,12 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::CliConfigEscribir: return "cli.config.set";
         case ComandoCLI::CliModelosListar: return "cli.models.list";
         case ComandoCLI::AgenteProcesar: return "agente.procesar";
+        case ComandoCLI::InputAccionesListar: return "input.actions.list";
+        case ComandoCLI::InputAccionSet: return "input.action.set";
+        case ComandoCLI::InputAccionEliminar: return "input.action.remove";
+        case ComandoCLI::InputBindingAgregar: return "input.binding.add";
+        case ComandoCLI::InputBindingEliminar: return "input.binding.remove";
+        case ComandoCLI::InputPresetAplicar: return "input.preset.apply";
         case ComandoCLI::Desconocido: return std::string();
     }
     return std::string();
@@ -320,6 +338,9 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::EscenaUiListar,
         ComandoCLI::EscenaUiWidgetSet,
         ComandoCLI::EscenaUiWidgetQuitar,
+        ComandoCLI::EscenaUiCapaAgregar,
+        ComandoCLI::EscenaUiCapaEditar,
+        ComandoCLI::EscenaUiCapaQuitar,
         ComandoCLI::AssetImportar,
         ComandoCLI::AssetListar,
         ComandoCLI::AssetBorrar,
@@ -374,6 +395,12 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::CliConfigEscribir,
         ComandoCLI::CliModelosListar,
         ComandoCLI::AgenteProcesar,
+        ComandoCLI::InputAccionesListar,
+        ComandoCLI::InputAccionSet,
+        ComandoCLI::InputAccionEliminar,
+        ComandoCLI::InputBindingAgregar,
+        ComandoCLI::InputBindingEliminar,
+        ComandoCLI::InputPresetAplicar,
     };
     return lista;
 }

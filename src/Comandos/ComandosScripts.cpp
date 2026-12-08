@@ -46,14 +46,17 @@ ResultadoComando scriptListar(const nlohmann::json& argumentosIn) {
         for (const auto& entry : std::filesystem::directory_iterator(scriptsDir, ec)) {
             if (!entry.is_regular_file(ec)) continue;
             std::string ext = entry.path().extension().string();
-            if (ext == ".cpp" || ext == ".java") {
+            if (ext == ".cpp" || ext == ".java" || ext == ".rs" || ext == ".kt") {
+                const char* lang = ext == ".cpp" ? "cpp"
+                                   : (ext == ".java" ? "java"
+                                      : (ext == ".rs" ? "rust" : "kotlin"));
                 scripts.push_back({
                     {"name", entry.path().filename().string()},
                     {"path", AssetPath::normalize(
                          std::filesystem::relative(entry.path(),
                                                    ProjectPaths::directorioProyecto(nombreProyecto))
                              .string())},
-                    {"language", ext == ".cpp" ? "cpp" : "java"},
+                    {"language", lang},
                     {"size", static_cast<long long>(entry.file_size(ec))}
                 });
             }
@@ -78,7 +81,7 @@ ResultadoComando scriptCompilar(const nlohmann::json& argumentosIn) {
             if (!entry.is_regular_file(ec)) continue;
             std::string ext = entry.path().extension().string();
             std::string sourcePath = entry.path().string();
-            if (ext == ".cpp" || ext == ".java") {
+            if (ext == ".cpp" || ext == ".java" || ext == ".rs" || ext == ".kt") {
                 std::string className = AssetPath::basename(sourcePath);
                 ComportamientoCargado comportamiento;
                 std::string compileError;

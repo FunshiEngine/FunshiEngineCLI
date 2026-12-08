@@ -1376,11 +1376,19 @@ Para inspeccionar y editar capas y celdas de un componente `Tilemap` sin abrir e
 - `scene.tilemap.paint` (`id`, `layer`, `x?`, `y?`, `tile?` | `tiles?` | `layout?`): pinta una celda, una lista de celdas o una matriz `[[...]]` de ids de tile (`0` borra).
 - `scene.tilemap.tile.get` (`id`, `layer`, `x`, `y`): lee el id del tile en `(x, y)`.
 
-## Interfaz nativa (HUD / `UIComponent`)
+## Interfaz nativa (`UIComponent`) e Interfaz gráfica unificada (`InterfazGrafica`)
 
 - `scene.ui.list` (`id?`): inspecciona los widgets del `UIComponent` de un objeto (o de todos los objetos con HUD nativo si se omite `id`), incluyendo `textAlign` (`left`, `center`, `right`) y `wordWrap`.
 - `scene.ui.widget.set` (`id`, `widgetId`, `type?`, `anchor?`, `position?`, `size?`, `color?`, `textColor?`, `text?`, `textSize?`, `textAlign?`, `wordWrap?`, `texture?`, `visible?`): crea o actualiza un widget en el lienzo nativo.
 - `scene.ui.widget.remove` (`id`, `widgetId`): quita un widget por identificador.
+- `scene.ui.layer.add` (`id`, `layerId`, `layerType`: `nativa | web | kotlin`, `z?`, `html?`, `script?`, `className?`, `active?`): incorpora una capa al componente unificado `InterfazGrafica` del objeto (lo crea automáticamente si no existe), permitiendo combinar interfaces nativas, HTML/Web y Kotlin UI en un mismo objeto.
+- `scene.ui.layer.set` (`id`, `layerId`, `active?`, `z?`, `html?`, `script?`, `className?`, `state?`): actualiza propiedades de una capa o entradas del estado compartido (`EstadoInterfazCompartido`).
+- `scene.ui.layer.remove` (`id`, `layerId`): retira una capa de `InterfazGrafica`.
+
+## Scripting multi-lenguaje y exportación a Android
+
+- `script.list` y `script.compile` reconocen scripts en **C++ (`.cpp`)**, **Java (`.java`)**, **Rust (`.rs`)** y **Kotlin (`.kt`)**.
+- `project.export` acepta `platform="android"` junto con `packageName`, `versionCode`, `versionName`, `orientation` (`landscape | portrait | sensor`), `abis` (`["arm64-v8a", "x86_64"]`), `aab` y `gradleOnly` para generar el proyecto Gradle/NDK y compilar el APK o AAB.
 
 ## Spritesheets y validación de tilesets
 
@@ -1388,6 +1396,18 @@ Delegados en `FunshiEngineAssets`:
 
 - `asset.sprite.slice` (`path`, `cols`/`rows` o `cellWidth`/`cellHeight`, `margin?`, `spacing?`, `skipEmpty?`, `writeFiles?`, `outputDir?`, `prefix?`): calcula los `uvRect` exactos de cada fotograma (y opcionalmente exporta cada celda como PNG individual).
 - `asset.tileset.validate` (`path`): verifica que un tileset JSON estilo Tiled tenga dimensiones, columnas, `tilecount` e imagen referenciada consistentes.
+
+## Acciones de entrada del juego (Input Actions)
+
+Gestiona el mapa semántico de controles del proyecto (`<Proyecto>/Memory/InputActions.json`), consumido por los scripts (`accionActiva`, `accionPresionada`, `accionValor`, `accionEje2D`, etc.) y por `scene.simulate`:
+
+- `input.actions.list`: lista todas las acciones y sus bindings configurados en el proyecto.
+- `input.action.set` (`name`, `type?`: `digital | axis1d | axis2d`, `bindings?`): crea o actualiza una acción.
+- `input.action.remove` (`name`): elimina una acción por nombre.
+- `input.binding.add` (`name`, `code`, `device?`: `teclado | mouse_boton | mouse_eje | gamepad_boton | gamepad_eje | tactil_virtual`, `scale?`, `component?`, `deadzone?`): agrega un binding a una acción.
+- `input.binding.remove` (`name`, `index?` | `code` + `device?`): quita un binding específico.
+- `input.preset.apply` (`preset`: `fps | platformer2d | topdown`): aplica una plantilla de controles multiplataforma (teclado, mouse, gamepad y táctil virtual).
+- `scene.simulate`: acepta en `inputs` tanto teclas crudas como acciones semánticas `{"frame": 5, "action": "Saltar", "state": "down"|"up"|"pressed", "x"?: 1.0, "y"?: 0.0}`.
 
 ## Códigos de salida
 
