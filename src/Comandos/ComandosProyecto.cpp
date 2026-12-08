@@ -114,7 +114,7 @@ ResultadoComando proyectoConfigLeer(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
     }
     ProjectManager::Proyecto proyecto;
-    if (!resolverProyectoPorNombre(nombreProyecto, proyecto, error)) {
+    if (!resolverProyectoPorNombreODirectorio(nombreProyecto, proyecto, error)) {
         registrarErrorOperacional("invalid_project", error);
         return ResultadoComando::fallo("invalid_project", error,
                                        codigosSalida::kProyectoInvalido);
@@ -143,7 +143,7 @@ ResultadoComando proyectoConfigEscribir(const nlohmann::json& argumentosIn) {
     };
     if (!argumentoProyecto(argumentos, nombreProyecto, error)) return falloUso(error);
     ProjectManager::Proyecto proyecto;
-    if (!resolverProyectoPorNombre(nombreProyecto, proyecto, error)) {
+    if (!resolverProyectoPorNombreODirectorio(nombreProyecto, proyecto, error)) {
         registrarErrorOperacional("invalid_project", error);
         return ResultadoComando::fallo("invalid_project", error, codigosSalida::kProyectoInvalido);
     }

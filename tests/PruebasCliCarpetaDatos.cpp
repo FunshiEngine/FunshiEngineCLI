@@ -100,6 +100,46 @@ void probarCarpetaDatos(const fs::path& bin, const fs::path& tmp) {
     j = env.ejecutar("datos-ajena", solicitudJson("cli.config.set", {{"projectsDataDir", ajena}}), rc);
     CHECK(rc != 0 && codigoError(j) == "invalid_request",
           "cli.config.set: rechaza una ruta de otro sistema operativo");
+
+    // --data-dir manda sobre la configuracion guardada.
+    const fs::path bandera = base / "bandera";
+    fs::create_directories(bandera);
+    j = env.ejecutarCon("datos-bandera", {"--data-dir", bandera.string()},
+                        solicitudJson("project.list"), rc);
+    CHECK(rc == 0 && resultado(j).value("dataRootOrigin", "") == "flag" &&
+              mismaRuta(resultado(j).value("dataRoot", ""), bandera),
+          "carpeta de datos: --data-dir manda sobre la configuracion");
+    const fs::path entornoBandera = base / "entorno-bandera";
+    fijarVariable("FUNSHI_DATA_DIR", entornoBandera.string());
+    j = env.ejecutarCon("datos-bandera-env", {"--data-dir", bandera.string()},
+                        solicitudJson("project.list"), rc);
+    CHECK(rc == 0 && resultado(j).value("dataRootOrigin", "") == "flag" &&
+              mismaRuta(resultado(j).value("dataRoot", ""), bandera),
+          "carpeta de datos: --data-dir manda sobre FUNSHI_DATA_DIR");
+    fijarVariable("FUNSHI_DATA_DIR", "");
+    j = env.ejecutarCon("datos-bandera-crear", {"--data-dir", bandera.string()},
+                        solicitudJson("project.create", {{"name", "ConBandera"}}), rc);
+    const fs::path rutaBandera = resultado(j).value("path", std::string());
+    CHECK(rc == 0 && fs::is_directory(bandera / "Proyects" / "ConBandera"),
+          "carpeta de datos: --data-dir crea el proyecto en su raiz");
+
+    // --project acepta el nombre y la ruta de la carpeta del proyecto.
+    j = env.ejecutarCon("datos-proyecto-ruta", {"--data-dir", bandera.string(),
+                                                "--project", rutaBandera.string()},
+                        solicitudJson("project.config.get"), rc);
+    CHECK(rc == 0 && resultado(j).value("name", "") == "ConBandera",
+          "--project RUTA resuelve el proyecto al nombre canonico");
+    j = env.ejecutarCon("datos-proyecto-nombre", {"--data-dir", bandera.string(),
+                                                  "--project", "ConBandera"},
+                        solicitudJson("project.config.get"), rc);
+    CHECK(rc == 0 && resultado(j).value("name", "") == "ConBandera",
+          "--project NOMBRE resuelve el proyecto");
+    // args.project tiene prioridad sobre el flag.
+    j = env.ejecutarCon("datos-proyecto-args", {"--data-dir", bandera.string(),
+                                                "--project", "NoExiste"},
+                        solicitudJson("project.config.get", {{"project", "ConBandera"}}), rc);
+    CHECK(rc == 0 && resultado(j).value("name", "") == "ConBandera",
+          "--project se ignora si la solicitud trae args.project");
 }
 
 }  // namespace pruebas_cli

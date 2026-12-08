@@ -22,6 +22,7 @@
 #include <stb_image/stb_image.h>
 
 #include "Comandos/Escena/ComandosEscenaInterno.h"
+#include "Comandos/Escena/ComandosEscenaRender3D.h"
 #include "Escena/ContextoEscena.h"
 #include "Escena/SerializacionEscena.h"
 #include "Nucleo/Registro.h"
@@ -139,7 +140,8 @@ nlohmann::json viewportAJson(const ViewportEscena& vp) {
 }
 
 nlohmann::json medirBoundsEscena(SceneRegistry& registro, const ViewportEscena& vp,
-                                 int filtroId, bool incluirInactivos, bool soloAlertas) {
+                                 int filtroId, bool incluirInactivos, bool soloAlertas,
+                                 bool estricto) {
     nlohmann::json lista = nlohmann::json::array();
     int totalAlertas = 0;
     std::unordered_map<std::string, std::pair<int, int>> cacheTex;
@@ -205,12 +207,21 @@ nlohmann::json medirBoundsEscena(SceneRegistry& registro, const ViewportEscena& 
         if (sprite && !sprite->getRutaTextura().empty()) {
             rutaRel = EditorConfig::relativizarRuta(sprite->getRutaTextura());
             if (leerTamanoImagen(sprite->getRutaTextura(), texW, texH, cacheTex)) {
+                const float* uv = sprite->getUvRect();
+                const float uvW = std::fabs(uv[2] - uv[0]);
+                const float uvH = std::fabs(uv[3] - uv[1]);
+                const bool esSubRect = (uvW > 1e-4f && uvH > 1e-4f) &&
+                                       (uvW < 0.999f || uvH < 0.999f);
+                const float effTexW = (esSubRect && !estricto) ? static_cast<float>(texW) * uvW
+                                                               : static_cast<float>(texW);
+                const float effTexH = (esSubRect && !estricto) ? static_cast<float>(texH) * uvH
+                                                               : static_cast<float>(texH);
                 if (activoJerarquia && !filtroCercano &&
-                    (screenW > static_cast<float>(texW) * 2.0f || screenH > static_cast<float>(texH) * 2.0f)) {
+                    (screenW > effTexW * 2.0f || screenH > effTexH * 2.0f)) {
                     warnings.push_back("blurry_upscale");
                 }
-                if (activoJerarquia && effW > 1e-5f && effH > 1e-5f && texW > 0 && texH > 0) {
-                    const float aspectTex = static_cast<float>(texW) / static_cast<float>(texH);
+                if (activoJerarquia && effW > 1e-5f && effH > 1e-5f && effTexW > 1e-3f && effTexH > 1e-3f) {
+                    const float aspectTex = effTexW / effTexH;
                     const float aspectWorld = effW / effH;
                     const float ratio = std::max(aspectTex / aspectWorld, aspectWorld / aspectTex);
                     if (ratio > 2.2f) warnings.push_back("aspect_distortion");
@@ -284,13 +295,23 @@ ResultadoComando escenaBounds(const nlohmann::json& argumentosIn) {
     ResultadoComando resultado;
     if (!resolverProyectoDesdeArgs(argumentos, proyecto, resultado)) return resultado;
 
+    // En proyectos 3D, scene.bounds es un alias de scene.bounds3d: el bounds
+    // 2D (viewport, sprites) devolvería count 0 en una escena de modelos.
+    {
+        ContextoEscena contexto3d(proyecto);
+        if (escenaTieneContenido3D(contexto3d.registro())) {
+            return escenaBounds3D(argumentosIn);
+        }
+    }
+
     std::string error;
     if (!validarArgumentos(argumentos,
                            {{"id", false, nlohmann::json::value_t::number_unsigned},
                             {"width", false, nlohmann::json::value_t::number_unsigned},
                             {"height", false, nlohmann::json::value_t::number_unsigned},
                             {"onlyWarnings", false, nlohmann::json::value_t::boolean},
-                            {"includeInactive", false, nlohmann::json::value_t::boolean}},
+                            {"includeInactive", false, nlohmann::json::value_t::boolean},
+                            {"strict", false, nlohmann::json::value_t::boolean}},
                            error)) {
         registrarErrorUso("invalid_request", error);
         return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
@@ -301,6 +322,7 @@ ResultadoComando escenaBounds(const nlohmann::json& argumentosIn) {
     const int h = std::clamp(static_cast<int>(argumentos.value("height", 720u)), 64, 4096);
     const bool soloAlertas = argumentos.value("onlyWarnings", false);
     const bool incluirInactivos = argumentos.value("includeInactive", false);
+    const bool estricto = argumentos.value("strict", false);
 
     ContextoEscena contexto(proyecto);
     if (filtroId >= 0 && !findObjectById(&contexto.registro(), filtroId)) {
@@ -309,7 +331,7 @@ ResultadoComando escenaBounds(const nlohmann::json& argumentosIn) {
     }
 
     const ViewportEscena vp = calcularViewportEscena(contexto.registro(), proyecto, w, h);
-    nlohmann::json out = medirBoundsEscena(contexto.registro(), vp, filtroId, incluirInactivos, soloAlertas);
+    nlohmann::json out = medirBoundsEscena(contexto.registro(), vp, filtroId, incluirInactivos, soloAlertas, estricto);
     out["project"] = proyecto;
     out["viewport"] = viewportAJson(vp);
     return ResultadoComando::exito(std::move(out));

@@ -35,6 +35,12 @@ ResultadoComando assetValidar(const nlohmann::json& argumentos);
 // asset.extensions: lista todas las extensiones de archivo soportadas por tipo.
 ResultadoComando assetListarExtensiones(const nlohmann::json& argumentos);
 
+// asset.sprite.slice: corta una hoja de sprites en grilla o por celda (delega en FunshiEngineAssets).
+ResultadoComando assetSpriteSlice(const nlohmann::json& argumentos);
+
+// asset.tileset.validate: valida un tileset JSON estilo Tiled y su imagen (delega en FunshiEngineAssets).
+ResultadoComando assetTilesetValidar(const nlohmann::json& argumentos);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_COMANDOS_ASSETS_H

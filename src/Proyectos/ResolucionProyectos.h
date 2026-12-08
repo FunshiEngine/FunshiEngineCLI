@@ -36,6 +36,12 @@ bool resolverProyectoPorNombre(const std::string& nombre,
                                ProjectManager::Proyecto& proyecto,
                                std::string& error);
 
+// Acepta un nombre o una ruta al directorio del proyecto. Si resuelve, deja
+// `nombre` con el nombre canónico (el que usan ProjectPaths y los comandos).
+bool resolverProyectoPorNombreODirectorio(std::string& nombre,
+                                          ProjectManager::Proyecto& proyecto,
+                                          std::string& error);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_PROYECTOS_RESOLUCION_H

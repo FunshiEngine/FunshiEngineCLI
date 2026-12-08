@@ -56,7 +56,7 @@ else()
     include(FetchContent)
     FetchContent_Declare(funshi_assets
         GIT_REPOSITORY https://github.com/FunshiEngine/FunshiEngineAssets.git
-        GIT_TAG 31fc569dbc4cdeb88b7923a3bd5060e223f1292e
+        GIT_TAG 56a948521e325220dc0d84068d49073696b12a6f
     )
     FetchContent_MakeAvailable(funshi_assets)
 endif()
@@ -126,10 +126,16 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaInspeccion.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaRender.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaRender3D.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaTilemap.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaUI.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosPrefabs.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAssets.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosBorrado.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAssetsVista.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Mallas/ComandosMallas.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosBatch.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Mallas/MallaObj.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Mallas/ThumbnailMalla.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosExportar.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosPapelera.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosScripts.cpp
@@ -335,9 +341,11 @@ add_executable(cli-tests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliLotes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliInspeccion.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCli3D.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliMallas.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliCarpetaDatos.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliDatos.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliEscenaMotor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliTilemap.cpp
 )
 # TempPruebas.h puede vivir en tests/ o en .local/tests/ según el checkout del motor.
 set(FUNSHI_ENGINE_TESTS_DIR "${FUNSHI_ENGINE_ROOT}/tests")

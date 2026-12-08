@@ -25,6 +25,7 @@ namespace funshi {
 
 // De donde sale la carpeta de datos (FunshiEngine-DATA) de la CLI.
 enum class OrigenCarpetaDatos {
+    Bandera,     // --data-dir de la linea de comandos (maxima prioridad)
     Config,      // projectsDataDir de la configuracion de la CLI
     Entorno,     // FUNSHI_DATA_DIR puesto por el usuario antes de arrancar
     Motor,       // la que anoto el editor al arrancar (ubicacion-motor.json)
@@ -48,6 +49,11 @@ CarpetaDatos elegirCarpetaDatos(const std::string& config, const std::string& en
 bool esRutaDeOtroSistema(const std::string& ruta);
 
 const char* nombreOrigen(OrigenCarpetaDatos origen);
+
+// Fija la raiz pedida con --data-dir. Tiene prioridad sobre la configuracion,
+// FUNSHI_DATA_DIR y la carpeta del editor. Debe llamarse antes de
+// aplicarCarpetaDatos.
+void fijarCarpetaDatosForzada(const std::string& ruta);
 
 // Decide con la configuracion dada, el FUNSHI_DATA_DIR que tenia el proceso al
 // arrancar y la ubicacion anotada por el editor, y deja FUNSHI_DATA_DIR listo

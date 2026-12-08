@@ -22,6 +22,7 @@
 #include "Comandos/Archivos/ComandosArchivos.h"
 #include "Comandos/ComandosAssets.h"
 #include "Comandos/ComandosAssetsVista.h"
+#include "Comandos/ComandosBatch.h"
 #include "Comandos/ComandosComun.h"
 #include "Comandos/ComandosExportar.h"
 #include "Comandos/ComandosBorrado.h"
@@ -29,6 +30,7 @@
 #include "Comandos/ComandosConfig.h"
 #include "Comandos/ComandosDatos.h"
 #include "Comandos/ComandosMotor.h"
+#include "Comandos/Mallas/ComandosMallas.h"
 #include "Comandos/Escena/ComandosEscenaCamara.h"
 #include "Comandos/Escena/ComandosEscenaCatalogo.h"
 #include "Comandos/ComandosDiagnosticos.h"
@@ -38,6 +40,7 @@
 #include "Comandos/ComandosProyecto.h"
 #include "Comandos/ComandosScripts.h"
 #include "Nucleo/CatalogoComandos.h"
+#include "Nucleo/AyudaComandos.h"
 #include "Nucleo/Registro.h"
 #include "Proyectos/ResolucionProyectos.h"
 
@@ -71,6 +74,59 @@ ResultadoComando respuestaAyudaComandos() {
     });
 }
 
+// Esquema legible por máquina de los argumentos de cada comando. Reusa la
+// misma tabla que la ayuda de la TUI y el conocimiento del agente.
+nlohmann::json argumentoEsquemaAJson(const ArgumentoAyuda& argumento) {
+    return {
+        {"name", argumento.nombre},
+        {"type", argumento.tipo},
+        {"required", argumento.requerido},
+        {"description", argumento.descripcion},
+    };
+}
+
+nlohmann::json comandoEsquemaAJson(const AyudaComando& ayuda) {
+    nlohmann::json argumentos = nlohmann::json::array();
+    for (const ArgumentoAyuda& argumento : ayuda.argumentos) {
+        argumentos.push_back(argumentoEsquemaAJson(argumento));
+    }
+    return {
+        {"command", ayuda.comando},
+        {"description", ayuda.descripcion},
+        {"usesProject", ayuda.usaProyecto},
+        {"args", std::move(argumentos)},
+        {"example", ayuda.ejemplo},
+    };
+}
+
+ResultadoComando respuestaEsquemaComandos(const nlohmann::json& argumentos) {
+    if (argumentos.contains("command") && !argumentos["command"].is_string()) {
+        return ResultadoComando::fallo("invalid_request",
+                                       "command debe ser un texto con el comando a consultar",
+                                       codigosSalida::kErrorUso);
+    }
+    if (argumentos.contains("command")) {
+        const std::string comando = argumentos["command"].get<std::string>();
+        const AyudaComando* ayuda = buscarAyudaComando(comando);
+        if (!ayuda) {
+            return ResultadoComando::fallo("unknown_command",
+                                           "No existe el comando " + comando,
+                                           codigosSalida::kErrorUso);
+        }
+        nlohmann::json item = comandoEsquemaAJson(*ayuda);
+        item["commands"] = nlohmann::json::array({comando});
+        return ResultadoComando::exito(std::move(item));
+    }
+    nlohmann::json comandos = nlohmann::json::array();
+    for (const AyudaComando& ayuda : ayudaComandos()) {
+        comandos.push_back(comandoEsquemaAJson(ayuda));
+    }
+    return ResultadoComando::exito({
+        {"count", comandos.size()},
+        {"commands", std::move(comandos)},
+    });
+}
+
 // Comandos que modifican la escena en disco y deben respetar si el editor
 // tiene cambios locales sin guardar (Memory/.editor_dirty).
 bool esComandoMutadorEscena(ComandoCLI cmd) noexcept {
@@ -96,6 +152,12 @@ bool esComandoMutadorEscena(ComandoCLI cmd) noexcept {
         case ComandoCLI::EscenaObjetoSetActivo:
         case ComandoCLI::EscenaObjetoSetField:
         case ComandoCLI::EscenaMaterialAplicar:
+        case ComandoCLI::EscenaTilemapCapaAgregar:
+        case ComandoCLI::EscenaTilemapCapaQuitar:
+        case ComandoCLI::EscenaTilemapCapaEditar:
+        case ComandoCLI::EscenaTilemapPintar:
+        case ComandoCLI::EscenaUiWidgetSet:
+        case ComandoCLI::EscenaUiWidgetQuitar:
         case ComandoCLI::PrefabInstanciar:
             return true;
         default:
@@ -108,7 +170,13 @@ bool esComandoMutadorEscena(ComandoCLI cmd) noexcept {
 ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
     // Los errores de uso se devuelven solo como respuesta; los operacionales
     // también se registran en el historial compartido.
-    const nlohmann::json& argumentos = solicitud.argumentos;
+    // El proyecto elegido por --project (o por una UI) se inyecta como
+    // args.project cuando la solicitud no trae uno propio.
+    nlohmann::json argumentos = solicitud.argumentos;
+    if (argumentos.is_object() && !solicitud.rutaProyecto.empty() &&
+        !argumentos.contains("project")) {
+        argumentos["project"] = solicitud.rutaProyecto;
+    }
 
     try {
         const ComandoCLI cmd = comandoDesdeTexto(solicitud.comando);
@@ -221,6 +289,24 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return escenaSimular(argumentos);
             case ComandoCLI::EscenaMaterialAplicar:
                 return escenaMaterialAplicar(argumentos);
+            case ComandoCLI::EscenaTilemapInfo:
+                return escenaTilemapInfo(argumentos);
+            case ComandoCLI::EscenaTilemapCapaAgregar:
+                return escenaTilemapCapaAgregar(argumentos);
+            case ComandoCLI::EscenaTilemapCapaQuitar:
+                return escenaTilemapCapaQuitar(argumentos);
+            case ComandoCLI::EscenaTilemapCapaEditar:
+                return escenaTilemapCapaEditar(argumentos);
+            case ComandoCLI::EscenaTilemapPintar:
+                return escenaTilemapPintar(argumentos);
+            case ComandoCLI::EscenaTilemapLeerTile:
+                return escenaTilemapLeerTile(argumentos);
+            case ComandoCLI::EscenaUiListar:
+                return escenaUiListar(argumentos);
+            case ComandoCLI::EscenaUiWidgetSet:
+                return escenaUiWidgetSet(argumentos);
+            case ComandoCLI::EscenaUiWidgetQuitar:
+                return escenaUiWidgetQuitar(argumentos);
             case ComandoCLI::AssetImportar:
                 return assetImportar(argumentos);
             case ComandoCLI::AssetListar:
@@ -237,10 +323,22 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return assetSkyboxCrear(argumentos);
             case ComandoCLI::AssetMallaCrear:
                 return assetMallaCrear(argumentos);
+            case ComandoCLI::AssetMeshInfo:
+                return assetMeshInfo(argumentos);
+            case ComandoCLI::AssetMeshOptimize:
+                return assetMeshOptimize(argumentos);
+            case ComandoCLI::AssetMeshExport:
+                return assetMeshExport(argumentos);
+            case ComandoCLI::AssetThumbnail:
+                return assetThumbnail(argumentos);
+            case ComandoCLI::AssetOrphans:
+                return assetOrphans(argumentos);
             case ComandoCLI::AssetMusicaCrear:
                 return assetMusicaCrear(argumentos);
             case ComandoCLI::AssetsCrearLote:
                 return assetsCrearLote(argumentos);
+            case ComandoCLI::Batch:
+                return ejecutarBatch(argumentos);
             case ComandoCLI::PrefabCrear:
                 return prefabCrear(argumentos);
             case ComandoCLI::PrefabsCrear:
@@ -267,6 +365,10 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return assetValidar(argumentos);
             case ComandoCLI::AssetListarExtensiones:
                 return assetListarExtensiones(argumentos);
+            case ComandoCLI::AssetSpriteSlice:
+                return assetSpriteSlice(argumentos);
+            case ComandoCLI::AssetTilesetValidar:
+                return assetTilesetValidar(argumentos);
             case ComandoCLI::ScriptListar:
                 return scriptListar(argumentos);
             case ComandoCLI::ScriptCompilar:
@@ -295,6 +397,8 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return datosCopiar(argumentos);
             case ComandoCLI::ComponenteEsquema:
                 return componenteEsquema(argumentos);
+            case ComandoCLI::ComandoEsquema:
+                return respuestaEsquemaComandos(argumentos);
             case ComandoCLI::ProyectoConfigEscribir:
                 return proyectoConfigEscribir(argumentos);
             case ComandoCLI::EscenaCamaraActivar:
@@ -348,11 +452,13 @@ std::string textoAyuda() {
            "  FunshiCLI help | version\n" +
            "  FunshiCLI --tui\n" +
            "  FunshiCLI --chat\n" +
-           "  FunshiCLI [--project RUTA] --request\n" +
-           "  FunshiCLI [--project RUTA] --request-file ARCHIVO.json\n" +
+           "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] --request\n" +
+           "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] --request-file ARCHIVO.json\n" +
            "La solicitud JSON se envia por stdin o desde un archivo. --tui abre\n" +
            "la interfaz interactiva de terminal (6 pestañas). --chat abre\n" +
-           "directamente la pestaña Chat Silvy.\n" +
+           "directamente la pestaña Chat Silvy. --project elige el proyecto si\n" +
+           "args.project falta. --data-dir fuerza la carpeta de datos y tiene\n" +
+           "prioridad sobre la configuracion guardada y FUNSHI_DATA_DIR.\n" +
            "Comandos: " + comandos + "\n";
 }
 

@@ -74,6 +74,15 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"scene.render3d", ComandoCLI::EscenaRender3D},
         {"scene.simulate", ComandoCLI::EscenaSimular},
         {"scene.material.apply", ComandoCLI::EscenaMaterialAplicar},
+        {"scene.tilemap.info", ComandoCLI::EscenaTilemapInfo},
+        {"scene.tilemap.layer.add", ComandoCLI::EscenaTilemapCapaAgregar},
+        {"scene.tilemap.layer.remove", ComandoCLI::EscenaTilemapCapaQuitar},
+        {"scene.tilemap.layer.set", ComandoCLI::EscenaTilemapCapaEditar},
+        {"scene.tilemap.paint", ComandoCLI::EscenaTilemapPintar},
+        {"scene.tilemap.tile.get", ComandoCLI::EscenaTilemapLeerTile},
+        {"scene.ui.list", ComandoCLI::EscenaUiListar},
+        {"scene.ui.widget.set", ComandoCLI::EscenaUiWidgetSet},
+        {"scene.ui.widget.remove", ComandoCLI::EscenaUiWidgetQuitar},
         {"asset.import", ComandoCLI::AssetImportar},
         {"asset.list", ComandoCLI::AssetListar},
         {"asset.delete", ComandoCLI::AssetBorrar},
@@ -82,8 +91,14 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"asset.material.create", ComandoCLI::AssetMaterialCrear},
         {"asset.skybox.create", ComandoCLI::AssetSkyboxCrear},
         {"asset.mesh.create", ComandoCLI::AssetMallaCrear},
+        {"asset.mesh.info", ComandoCLI::AssetMeshInfo},
+        {"asset.mesh.optimize", ComandoCLI::AssetMeshOptimize},
+        {"asset.mesh.export", ComandoCLI::AssetMeshExport},
+        {"asset.thumbnail", ComandoCLI::AssetThumbnail},
+        {"asset.orphans", ComandoCLI::AssetOrphans},
         {"asset.music.create", ComandoCLI::AssetMusicaCrear},
         {"assets.create", ComandoCLI::AssetsCrearLote},
+        {"batch", ComandoCLI::Batch},
         {"prefab.create", ComandoCLI::PrefabCrear},
         {"prefabs.create", ComandoCLI::PrefabsCrear},
         {"prefab.instantiate", ComandoCLI::PrefabInstanciar},
@@ -97,6 +112,8 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"trash.empty", ComandoCLI::PapeleraVaciar},
         {"asset.validar", ComandoCLI::AssetValidar},
         {"asset.extensions", ComandoCLI::AssetListarExtensiones},
+        {"asset.sprite.slice", ComandoCLI::AssetSpriteSlice},
+        {"asset.tileset.validate", ComandoCLI::AssetTilesetValidar},
         {"script.list", ComandoCLI::ScriptListar},
         {"script.compile", ComandoCLI::ScriptCompilar},
         {"scene.script.compile", ComandoCLI::EscenaScriptCompilar},
@@ -111,6 +128,7 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"data.list", ComandoCLI::DatosListar},
         {"data.copy", ComandoCLI::DatosCopiar},
         {"component.schema", ComandoCLI::ComponenteEsquema},
+        {"command.schema", ComandoCLI::ComandoEsquema},
         {"project.config.set", ComandoCLI::ProyectoConfigEscribir},
         {"scene.camera.setActive", ComandoCLI::EscenaCamaraActivar},
         {"engine.launch", ComandoCLI::MotorLanzar},
@@ -178,6 +196,15 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::EscenaRender3D: return "scene.render3d";
         case ComandoCLI::EscenaSimular: return "scene.simulate";
         case ComandoCLI::EscenaMaterialAplicar: return "scene.material.apply";
+        case ComandoCLI::EscenaTilemapInfo: return "scene.tilemap.info";
+        case ComandoCLI::EscenaTilemapCapaAgregar: return "scene.tilemap.layer.add";
+        case ComandoCLI::EscenaTilemapCapaQuitar: return "scene.tilemap.layer.remove";
+        case ComandoCLI::EscenaTilemapCapaEditar: return "scene.tilemap.layer.set";
+        case ComandoCLI::EscenaTilemapPintar: return "scene.tilemap.paint";
+        case ComandoCLI::EscenaTilemapLeerTile: return "scene.tilemap.tile.get";
+        case ComandoCLI::EscenaUiListar: return "scene.ui.list";
+        case ComandoCLI::EscenaUiWidgetSet: return "scene.ui.widget.set";
+        case ComandoCLI::EscenaUiWidgetQuitar: return "scene.ui.widget.remove";
         case ComandoCLI::AssetImportar: return "asset.import";
         case ComandoCLI::AssetListar: return "asset.list";
         case ComandoCLI::AssetBorrar: return "asset.delete";
@@ -186,8 +213,14 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::AssetMaterialCrear: return "asset.material.create";
         case ComandoCLI::AssetSkyboxCrear: return "asset.skybox.create";
         case ComandoCLI::AssetMallaCrear: return "asset.mesh.create";
+        case ComandoCLI::AssetMeshInfo: return "asset.mesh.info";
+        case ComandoCLI::AssetMeshOptimize: return "asset.mesh.optimize";
+        case ComandoCLI::AssetMeshExport: return "asset.mesh.export";
+        case ComandoCLI::AssetThumbnail: return "asset.thumbnail";
+        case ComandoCLI::AssetOrphans: return "asset.orphans";
         case ComandoCLI::AssetMusicaCrear: return "asset.music.create";
         case ComandoCLI::AssetsCrearLote: return "assets.create";
+        case ComandoCLI::Batch: return "batch";
         case ComandoCLI::PrefabCrear: return "prefab.create";
         case ComandoCLI::PrefabsCrear: return "prefabs.create";
         case ComandoCLI::PrefabInstanciar: return "prefab.instantiate";
@@ -201,6 +234,8 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::PapeleraVaciar: return "trash.empty";
         case ComandoCLI::AssetValidar: return "asset.validar";
         case ComandoCLI::AssetListarExtensiones: return "asset.extensions";
+        case ComandoCLI::AssetSpriteSlice: return "asset.sprite.slice";
+        case ComandoCLI::AssetTilesetValidar: return "asset.tileset.validate";
         case ComandoCLI::ScriptListar: return "script.list";
         case ComandoCLI::ScriptCompilar: return "script.compile";
         case ComandoCLI::EscenaScriptCompilar: return "scene.script.compile";
@@ -215,6 +250,7 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::DatosListar: return "data.list";
         case ComandoCLI::DatosCopiar: return "data.copy";
         case ComandoCLI::ComponenteEsquema: return "component.schema";
+        case ComandoCLI::ComandoEsquema: return "command.schema";
         case ComandoCLI::ProyectoConfigEscribir: return "project.config.set";
         case ComandoCLI::EscenaCamaraActivar: return "scene.camera.setActive";
         case ComandoCLI::MotorLanzar: return "engine.launch";
@@ -275,6 +311,15 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::EscenaRender3D,
         ComandoCLI::EscenaSimular,
         ComandoCLI::EscenaMaterialAplicar,
+        ComandoCLI::EscenaTilemapInfo,
+        ComandoCLI::EscenaTilemapCapaAgregar,
+        ComandoCLI::EscenaTilemapCapaQuitar,
+        ComandoCLI::EscenaTilemapCapaEditar,
+        ComandoCLI::EscenaTilemapPintar,
+        ComandoCLI::EscenaTilemapLeerTile,
+        ComandoCLI::EscenaUiListar,
+        ComandoCLI::EscenaUiWidgetSet,
+        ComandoCLI::EscenaUiWidgetQuitar,
         ComandoCLI::AssetImportar,
         ComandoCLI::AssetListar,
         ComandoCLI::AssetBorrar,
@@ -283,8 +328,14 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::AssetMaterialCrear,
         ComandoCLI::AssetSkyboxCrear,
         ComandoCLI::AssetMallaCrear,
+        ComandoCLI::AssetMeshInfo,
+        ComandoCLI::AssetMeshOptimize,
+        ComandoCLI::AssetMeshExport,
+        ComandoCLI::AssetThumbnail,
+        ComandoCLI::AssetOrphans,
         ComandoCLI::AssetMusicaCrear,
         ComandoCLI::AssetsCrearLote,
+        ComandoCLI::Batch,
         ComandoCLI::PrefabCrear,
         ComandoCLI::PrefabsCrear,
         ComandoCLI::PrefabInstanciar,
@@ -298,6 +349,8 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::PapeleraVaciar,
         ComandoCLI::AssetValidar,
         ComandoCLI::AssetListarExtensiones,
+        ComandoCLI::AssetSpriteSlice,
+        ComandoCLI::AssetTilesetValidar,
         ComandoCLI::ScriptListar,
         ComandoCLI::ScriptCompilar,
         ComandoCLI::EscenaScriptCompilar,
@@ -312,6 +365,7 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::DatosListar,
         ComandoCLI::DatosCopiar,
         ComandoCLI::ComponenteEsquema,
+        ComandoCLI::ComandoEsquema,
         ComandoCLI::ProyectoConfigEscribir,
         ComandoCLI::EscenaCamaraActivar,
         ComandoCLI::MotorLanzar,

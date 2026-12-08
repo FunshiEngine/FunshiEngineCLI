@@ -58,13 +58,17 @@ ViewportEscena calcularViewportEscena(SceneRegistry& registro, const std::string
 nlohmann::json viewportAJson(const ViewportEscena& vp);
 
 // Calcula los límites efectivos y alertas de los sprites de la escena.
+// Con estricto=false, los sprites que usan un sub-rectangulo uvRect (hoja de
+// sprites) evaluan la distorsion contra la porcion visible en vez de toda la hoja.
 nlohmann::json medirBoundsEscena(SceneRegistry& registro, const ViewportEscena& vp,
-                                 int filtroId, bool incluirInactivos, bool soloAlertas);
+                                 int filtroId, bool incluirInactivos, bool soloAlertas,
+                                 bool estricto = false);
 
 // Renderiza los SpriteRenderer activos de la escena a un PNG RGBA por software.
 bool renderizarEscena2DPng(SceneRegistry& registro, const ViewportEscena& vp,
                            const std::filesystem::path& destino, const float fondoRgba[4],
-                           int& spritesDibujados, std::string& error);
+                           int& spritesDibujados, std::string& error,
+                           bool dibujarHud = false);
 
 // scene.viewport: límites visibles de la cámara activa en mundo y píxeles.
 ResultadoComando escenaViewport(const nlohmann::json& argumentos);

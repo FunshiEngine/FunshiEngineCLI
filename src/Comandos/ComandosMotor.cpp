@@ -46,9 +46,9 @@ ResultadoComando motorLanzar(const nlohmann::json& argumentosIn) {
         registrarErrorUso("invalid_request", error);
         return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
     }
-    const std::string nombre = argumentos["project"].get<std::string>();
+    std::string nombre = argumentos["project"].get<std::string>();
     ProjectManager::Proyecto proyecto;
-    if (!resolverProyectoPorNombre(nombre, proyecto, error)) {
+    if (!resolverProyectoPorNombreODirectorio(nombre, proyecto, error)) {
         registrarErrorOperacional("invalid_project", error);
         return ResultadoComando::fallo("invalid_project", error, codigosSalida::kProyectoInvalido);
     }

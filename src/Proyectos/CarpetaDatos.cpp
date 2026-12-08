@@ -32,6 +32,12 @@ CarpetaDatos& actual() {
     return carpeta;
 }
 
+// Raiz pedida con --data-dir (vacia si no se uso).
+std::string& forzada() {
+    static std::string ruta;
+    return ruta;
+}
+
 // FUNSHI_DATA_DIR tal como estaba al arrancar: aplicarCarpetaDatos lo
 // reescribe, asi que hay que leerlo una sola vez, antes de tocarlo.
 const std::string& entornoOriginal() {
@@ -96,6 +102,7 @@ CarpetaDatos elegirCarpetaDatos(const std::string& config, const std::string& en
 
 const char* nombreOrigen(OrigenCarpetaDatos origen) {
     switch (origen) {
+        case OrigenCarpetaDatos::Bandera: return "flag";
         case OrigenCarpetaDatos::Config: return "config";
         case OrigenCarpetaDatos::Entorno: return "env";
         case OrigenCarpetaDatos::Motor: return "engine";
@@ -110,7 +117,18 @@ std::string carpetaDatosDelMotor() {
     return datos.raizDatos;
 }
 
+void fijarCarpetaDatosForzada(const std::string& ruta) { forzada() = ruta; }
+
 CarpetaDatos aplicarCarpetaDatos(const std::string& config) {
+    // --data-dir manda sobre todo lo demas.
+    if (!forzada().empty()) {
+        CarpetaDatos eleccion;
+        eleccion.raiz = forzada();
+        eleccion.origen = OrigenCarpetaDatos::Bandera;
+        fijarEntorno(eleccion.raiz);
+        actual() = eleccion;
+        return eleccion;
+    }
     const std::string& entorno = entornoOriginal();
     // La del editor solo se busca si hace falta (lee un archivo).
     const bool hayExplicita = (!config.empty() && !esRutaDeOtroSistema(config)) || !entorno.empty();

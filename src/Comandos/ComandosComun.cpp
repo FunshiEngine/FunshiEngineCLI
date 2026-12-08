@@ -29,7 +29,9 @@ bool resolverProyectoDesdeArgs(const nlohmann::json& argumentosIn,
         return false;
     }
     ProjectManager::Proyecto proyecto;
-    if (!resolverProyectoPorNombre(nombreProyecto, proyecto, error)) {
+    // Acepta el nombre (lo habitual) o la ruta al directorio del proyecto
+    // (--project RUTA) y deja nombreProyecto con el nombre canónico.
+    if (!resolverProyectoPorNombreODirectorio(nombreProyecto, proyecto, error)) {
         registrarErrorOperacional("invalid_project", error);
         resultado = ResultadoComando::fallo("invalid_project", error,
                                             codigosSalida::kProyectoInvalido);

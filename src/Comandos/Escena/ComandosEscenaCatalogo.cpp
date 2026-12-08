@@ -22,6 +22,7 @@
 #include <Inspeccion/PropiedadesComponentes.h>
 #include <Inspeccion/TextoValor.h>
 #include <Objetos/GameObject.h>
+#include <Objetos/Componentes/Juego2D/Animador2D.h>
 
 #include <algorithm>
 #include <cctype>
@@ -206,6 +207,15 @@ ResultadoComando asignarComponenteDesdeCatalogo(ContextoEscena& contexto,
     MotorInspeccion::InspeccionEscena api(&contexto.registro(), &contexto.editor());
     if (!api.asignarVariable(objeto->getId(), canonico, propiedad->nombre, texto, error))
         return falloUso("invalid_request", canonico + "." + propiedad->nombre + ": " + error);
+
+    // Cambiar el primer fotograma de un animador pausado debe moverlo ya; en
+    // cualquier caso el sprite refleja el fotograma vigente sin esperar play.
+    if (canonico == "Animador2D") {
+        if (propiedad->nombre == "firstFrame") {
+            if (auto* animador = objeto->getComponent<Animador2D>()) animador->reiniciar();
+        }
+        sincronizarAnimador2D(objeto);
+    }
 
     guardarEscena(contexto, proyecto);
     return ResultadoComando::exito({{"project", proyecto},

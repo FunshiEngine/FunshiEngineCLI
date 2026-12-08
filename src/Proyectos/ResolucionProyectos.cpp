@@ -104,4 +104,23 @@ bool resolverProyectoPorNombre(const std::string& nombre,
     return true;
 }
 
+bool resolverProyectoPorNombreODirectorio(std::string& nombre,
+                                          ProjectManager::Proyecto& proyecto,
+                                          std::string& error) {
+    // Primero por nombre (lo habitual). Si no existe, se acepta una ruta al
+    // directorio del proyecto. En ambos casos se devuelve el nombre canónico.
+    std::string errorRuta;
+    if (resolverProyectoPorNombre(nombre, proyecto, error)) {
+        nombre = proyecto.nombre;
+        return true;
+    }
+    if (resolverProyecto(nombre, proyecto, errorRuta)) {
+        nombre = proyecto.nombre;
+        return true;
+    }
+    // La ruta da el motivo más concreto cuando el valor la parece.
+    if (!errorRuta.empty()) error = errorRuta;
+    return false;
+}
+
 }  // namespace funshi

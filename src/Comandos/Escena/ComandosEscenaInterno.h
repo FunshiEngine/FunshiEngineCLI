@@ -25,6 +25,13 @@ namespace funshi {
 // Nombre legible del tipo de un componente ("Transform", "Script", ...).
 std::string tipoComponenteNombre(Component* comp);
 
+// Escribe en el SpriteRenderer del objeto la region UV del fotograma vigente
+// del Animador2D. La usa addcomponent/setcomponent para que un animador
+// pausado muestre ya su fotograma (onUpdate no avanza si esta pausado) y
+// scene.simulate tras cada paso. Si el objeto no tiene sprite o animador no
+// hace nada.
+void sincronizarAnimador2D(GameObject* obj);
+
 // Historial de undo/redo en <proyecto>/Memory/undo_history.json.
 std::string rutaHistorialUndo(const std::string& nombreProyecto);
 bool cargarHistorial(const std::string& ruta, nlohmann::json& historial);
