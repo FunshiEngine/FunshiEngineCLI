@@ -21,6 +21,7 @@
 #include <unordered_set>
 
 #include "Comandos/ComandosAgente.h"
+#include "Comandos/ComandosAndroid.h"
 #include "Comandos/Archivos/ComandosArchivos.h"
 #include "Comandos/ComandosAssets.h"
 #include "Comandos/ComandosAssetsVista.h"
@@ -161,6 +162,7 @@ bool esComandoMutadorEscena(ComandoCLI cmd) noexcept {
         case ComandoCLI::EscenaTilemapPintar:
         case ComandoCLI::EscenaUiWidgetSet:
         case ComandoCLI::EscenaUiWidgetQuitar:
+        case ComandoCLI::EscenaUiGrupoSet:
         case ComandoCLI::PrefabInstanciar:
             return true;
         default:
@@ -251,10 +253,18 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return proyectoSrcEscribir(argumentos);
             case ComandoCLI::ProyectoSrcEscribirLote:
                 return proyectoSrcEscribirLote(argumentos);
+            case ComandoCLI::ProyectoSrcParchear:
+                return proyectoSrcParchear(argumentos);
             case ComandoCLI::ProyectoSrcBorrar:
                 return proyectoSrcBorrar(argumentos);
             case ComandoCLI::ProyectoSrcRenombrar:
                 return proyectoSrcRenombrar(argumentos);
+            case ComandoCLI::ProyectoSaveLeer:
+                return proyectoSaveLeer(argumentos);
+            case ComandoCLI::ProyectoSaveEscribir:
+                return proyectoSaveEscribir(argumentos);
+            case ComandoCLI::ProyectoSaveLimpiar:
+                return proyectoSaveLimpiar(argumentos);
             case ComandoCLI::ProyectoDirImportar:
                 return proyectoDirImportar(argumentos);
             case ComandoCLI::ProyectoFsCrear:
@@ -339,6 +349,10 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return escenaUiWidgetSet(argumentos);
             case ComandoCLI::EscenaUiWidgetQuitar:
                 return escenaUiWidgetQuitar(argumentos);
+            case ComandoCLI::EscenaUiGrupoSet:
+                return escenaUiGrupoSet(argumentos);
+            case ComandoCLI::EscenaUiLayout:
+                return escenaUiLayout(argumentos);
             case ComandoCLI::EscenaUiCapaAgregar:
                 return escenaUiCapaAgregar(argumentos);
             case ComandoCLI::EscenaUiCapaEditar:
@@ -353,6 +367,8 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return assetBorrar(argumentos);
             case ComandoCLI::AssetInfo:
                 return assetInfo(argumentos);
+            case ComandoCLI::AssetAudioInfo:
+                return assetAudioInfo(argumentos);
             case ComandoCLI::AssetCrear:
                 return assetCrear(argumentos);
             case ComandoCLI::AssetMaterialCrear:
@@ -469,6 +485,16 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return toolchainEstado(argumentos);
             case ComandoCLI::ToolchainInstalar:
                 return toolchainInstalar(argumentos);
+            case ComandoCLI::AndroidDispositivos:
+                return androidDispositivos(argumentos);
+            case ComandoCLI::AndroidDesplegar:
+                return androidDesplegar(argumentos);
+            case ComandoCLI::AndroidLogcat:
+                return androidLogcat(argumentos);
+            case ComandoCLI::AndroidCaptura:
+                return androidCaptura(argumentos);
+            case ComandoCLI::ExportarInspeccionar:
+                return exportarInspeccionar(argumentos);
             case ComandoCLI::Desconocido: {
                 const std::string mensaje = "Comando no encontrado: " + solicitud.comando;
                 registrarErrorUso("unknown_command", mensaje);
@@ -506,9 +532,11 @@ std::string textoAyuda() {
            "  FunshiCLI help | version\n" +
            "  FunshiCLI --tui\n" +
            "  FunshiCLI --chat\n" +
+           "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] <comando> [clave=valor ...]\n" +
            "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] --request\n" +
            "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] --request-file ARCHIVO.json\n" +
-           "La solicitud JSON se envia por stdin o desde un archivo. --tui abre\n" +
+           "Puedes invocar cualquier comando directamente (ej. FunshiCLI --project Pong scene.list)\n" +
+           "o enviar una solicitud JSON por stdin (--request) o archivo (--request-file). --tui abre\n" +
            "la interfaz interactiva de terminal (6 pestañas). --chat abre\n" +
            "directamente la pestaña Chat Silvy. --project elige el proyecto si\n" +
            "args.project falta. --data-dir fuerza la carpeta de datos y tiene\n" +

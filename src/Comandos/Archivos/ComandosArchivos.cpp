@@ -399,4 +399,159 @@ ResultadoComando archivoCrear(const nlohmann::json& argumentosIn) {
         {"created", true}
     });
 }
+
+ResultadoComando proyectoSrcParchear(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string nombreProyecto;
+    ResultadoComando resProy;
+    if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resProy)) return resProy;
+
+    std::string error;
+    const std::vector<RequisitoArg> requisitos = {
+        {"path", true, nlohmann::json::value_t::string},
+        {"target", false, nlohmann::json::value_t::string},
+        {"replacement", false, nlohmann::json::value_t::string},
+        {"edits", false, nlohmann::json::value_t::array},
+        {"all", false, nlohmann::json::value_t::boolean},
+        {"compile", false, nlohmann::json::value_t::boolean},
+    };
+    if (!validarArgumentos(argumentos, requisitos, error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    struct Parche {
+        std::string target;
+        std::string replacement;
+        bool todas = false;
+    };
+    const bool allDefecto = argumentos.value("all", false);
+    std::vector<Parche> parches;
+    if (argumentos.contains("edits")) {
+        for (const auto& ed : argumentos["edits"]) {
+            if (!ed.is_object() || !ed.contains("target") || !ed["target"].is_string() ||
+                !ed.contains("replacement") || !ed["replacement"].is_string()) {
+                error = "Cada elemento de 'edits' requiere 'target' (string) y 'replacement' (string)";
+                registrarErrorUso("invalid_request", error);
+                return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+            }
+            parches.push_back({
+                ed["target"].get<std::string>(),
+                ed["replacement"].get<std::string>(),
+                ed.value("all", allDefecto),
+            });
+        }
+    } else if (argumentos.contains("target") && argumentos.contains("replacement")) {
+        parches.push_back({
+            argumentos["target"].get<std::string>(),
+            argumentos["replacement"].get<std::string>(),
+            allDefecto,
+        });
+    }
+    if (parches.empty()) {
+        error = "Indica 'target' y 'replacement', o un arreglo 'edits' no vacio";
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+    for (const auto& p : parches) {
+        if (p.target.empty()) {
+            error = "'target' no puede estar vacio";
+            registrarErrorUso("invalid_request", error);
+            return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+        }
+    }
+
+    const std::string rutaRelativa = argumentos["path"].get<std::string>();
+    const std::string srcDir = ProjectPaths::directorioSrc(nombreProyecto);
+    const fs::path rutaCompleta = fs::path(srcDir) / rutaRelativa;
+    ResultadoComando errorRuta;
+    if (!rutaSegura(srcDir, rutaCompleta,
+                    "La ruta intenta escapar del directorio src del proyecto",
+                    errorRuta)) {
+        return errorRuta;
+    }
+
+    std::error_code ec;
+    if (!fs::is_regular_file(rutaCompleta, ec)) {
+        error = "Archivo no encontrado en src: " + rutaRelativa;
+        registrarErrorOperacional("not_found", error);
+        return ResultadoComando::fallo("not_found", error, codigosSalida::kRecursoNoEncontrado);
+    }
+
+    std::ifstream in(rutaCompleta, std::ios::binary);
+    if (!in) {
+        return ResultadoComando::fallo("read_failed", "No se pudo leer " + rutaRelativa,
+                                       codigosSalida::kFalloEscritura);
+    }
+    std::string contenido((std::istreambuf_iterator<char>(in)),
+                          std::istreambuf_iterator<char>());
+    in.close();
+
+    // Aplicacion atomica en memoria antes de tocar el archivo en disco.
+    std::string nuevo = contenido;
+    int reemplazosTotales = 0;
+    for (std::size_t idx = 0; idx < parches.size(); ++idx) {
+        const auto& p = parches[idx];
+        std::size_t pos = nuevo.find(p.target);
+        if (pos == std::string::npos) {
+            error = "No se encontro 'target' del parche #" + std::to_string(idx) +
+                    " en " + rutaRelativa;
+            registrarErrorOperacional("patch_mismatch", error);
+            return ResultadoComando::fallo("patch_mismatch", error, codigosSalida::kFalloGeneral);
+        }
+        if (!p.todas) {
+            const std::size_t segunda = nuevo.find(p.target, pos + p.target.size());
+            if (segunda != std::string::npos) {
+                error = "'target' del parche #" + std::to_string(idx) +
+                        " aparece multiples veces en " + rutaRelativa +
+                        " (incluye mas contexto o usa all=true)";
+                registrarErrorOperacional("patch_ambiguous", error);
+                return ResultadoComando::fallo("patch_ambiguous", error, codigosSalida::kErrorUso);
+            }
+            nuevo.replace(pos, p.target.size(), p.replacement);
+            ++reemplazosTotales;
+        } else {
+            while (pos != std::string::npos) {
+                nuevo.replace(pos, p.target.size(), p.replacement);
+                pos += p.replacement.size();
+                ++reemplazosTotales;
+                pos = nuevo.find(p.target, pos);
+            }
+        }
+    }
+
+    std::ofstream out(rutaCompleta, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        return ResultadoComando::fallo("write_failed", "No se pudo escribir " + rutaRelativa,
+                                       codigosSalida::kFalloEscritura);
+    }
+    out.write(nuevo.data(), static_cast<std::streamsize>(nuevo.size()));
+    out.close();
+
+    nlohmann::json resp = {
+        {"project", nombreProyecto},
+        {"path", rutaRelativa},
+        {"patched", true},
+        {"editsApplied", parches.size()},
+        {"replacements", reemplazosTotales},
+        {"bytesWritten", static_cast<long long>(nuevo.size())},
+    };
+
+    if (argumentos.value("compile", false)) {
+        ResultadoComando resComp = scriptCompilar({{"project", nombreProyecto}, {"path", rutaRelativa}});
+        resp["compiled"] = resComp.respuesta.correcta;
+        if (!resComp.respuesta.correcta) {
+            resp["compileError"] = resComp.respuesta.mensajeError;
+            ResultadoComando fallo = ResultadoComando::fallo(
+                "compile_failed",
+                "Parche aplicado, pero fallo la compilacion: " + resComp.respuesta.mensajeError,
+                resComp.codigoSalida);
+            fallo.respuesta.resultado = std::move(resp);
+            return fallo;
+        }
+    }
+
+    registrarEvento("Archivo parcheado en src: " + rutaRelativa, nombreProyecto);
+    return ResultadoComando::exito(std::move(resp));
+}
 }  // namespace funshi

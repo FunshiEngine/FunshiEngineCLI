@@ -43,6 +43,10 @@ ResultadoComando assetMusicaCrear(const nlohmann::json& argumentos);
 // skybox o música) en un solo request.
 ResultadoComando assetsCrearLote(const nlohmann::json& argumentos);
 
+// asset.audio.info: inspecciona un archivo WAV en src/ devolviendo formato,
+// canales, sampleRate, bitsPerSample, duracion, pico (lineal/dBFS), RMS y clipping.
+ResultadoComando assetAudioInfo(const nlohmann::json& argumentos);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_COMANDOS_ASSETS_VISTA_H

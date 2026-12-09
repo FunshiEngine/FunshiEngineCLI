@@ -24,6 +24,8 @@
 // pasar por este archivo.
 #include "Agente/LLM/Config/LlmConfig.h"
 #include "Agente/LLM/Cliente/HttpDescarga.h"
+#include "Nucleo/CatalogoComandos.h"
+#include "Nucleo/LineaComando.h"
 #include "Nucleo/NucleoCLI.h"
 #include "Nucleo/Registro.h"
 #include "Nucleo/Respuesta.h"
@@ -39,6 +41,7 @@
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -102,6 +105,8 @@ int main(int argc, char* argv[]) {
     // Parseo de argumentos de línea de comandos.
     std::string archivoSolicitud;
     std::string rutaProyecto;
+    std::string comandoDirecto;
+    std::vector<funshi::Token> tokensDirectos;
     bool stdinSolicitud = false;
     bool modoTui = false;
     bool modoChat = false;
@@ -119,6 +124,25 @@ int main(int argc, char* argv[]) {
             modoTui = true;
         } else if (argumento == "--chat") {
             modoChat = true;
+        } else if (comandoDirecto.empty() && !argumento.empty() && argumento[0] != '-' &&
+                   funshi::comandoDesdeTexto(argumento) != funshi::ComandoCLI::Desconocido) {
+            comandoDirecto = argumento;
+            tokensDirectos.push_back({argumento, false});
+        } else if (!comandoDirecto.empty()) {
+            // Si el valor viene envuelto explícitamente en comillas internas (ej. text='"123"'),
+            // quitamos las comillas del valor y marcamos el token como texto literal.
+            funshi::Token tok{argumento, false};
+            const std::size_t eq = argumento.find('=');
+            if (eq != std::string::npos && eq + 2 < argumento.size()) {
+                const char primero = argumento[eq + 1];
+                const char ultimo = argumento.back();
+                if ((primero == '"' && ultimo == '"') || (primero == '\'' && ultimo == '\'')) {
+                    tok.texto = argumento.substr(0, eq + 1) +
+                                argumento.substr(eq + 2, argumento.size() - eq - 3);
+                    tok.entrecomillado = true;
+                }
+            }
+            tokensDirectos.push_back(std::move(tok));
         } else {
             return errorUso("invalid_arguments",
                             "Argumento no reconocido o incompleto: " + argumento, 2);
@@ -126,9 +150,9 @@ int main(int argc, char* argv[]) {
     }
     // La TUI toma la terminal completa y no admite solicitud adjunta.
     if (modoTui) {
-        if (stdinSolicitud || !archivoSolicitud.empty()) {
+        if (stdinSolicitud || !archivoSolicitud.empty() || !comandoDirecto.empty()) {
             return errorUso("invalid_arguments",
-                            "--tui no puede combinarse con --request o --request-file", 2);
+                            "--tui no puede combinarse con --request, --request-file ni comandos directos", 2);
         }
         // Sin terminal interactiva la TUI no tendría ninguna entrada: se
         // informa en vez de abrir una pantalla que no se puede manejar.
@@ -141,15 +165,32 @@ int main(int argc, char* argv[]) {
     // El chat interactivo con Silvy toma la terminal completa y no admite
     // solicitud adjunta.
     if (modoChat) {
-        if (stdinSolicitud || !archivoSolicitud.empty()) {
+        if (stdinSolicitud || !archivoSolicitud.empty() || !comandoDirecto.empty()) {
             return errorUso("invalid_arguments",
-                            "--chat no puede combinarse con --request o --request-file", 2);
+                            "--chat no puede combinarse con --request, --request-file ni comandos directos", 2);
         }
         return funshi::ejecutarTui(4);  // Sección Chat Silvy en la TUI
     }
+    if (!comandoDirecto.empty()) {
+        if (stdinSolicitud || !archivoSolicitud.empty()) {
+            return errorUso("invalid_arguments",
+                            "No se puede combinar un comando directo con --request o --request-file", 2);
+        }
+        funshi::Solicitud solicitud;
+        solicitud.comando = comandoDirecto;
+        solicitud.argumentos = nlohmann::json::object();
+        solicitud.rutaProyecto = rutaProyecto;
+        std::string errorArgs;
+        if (!funshi::construirArgumentos(tokensDirectos, solicitud.argumentos, errorArgs)) {
+            return errorUso("invalid_arguments", errorArgs, 2);
+        }
+        funshi::ResultadoComando resultado = funshi::ejecutarSolicitud(solicitud);
+        imprimirJson(resultado.respuesta);
+        return resultado.codigoSalida;
+    }
     if (stdinSolicitud == !archivoSolicitud.empty()) {
         return errorUso("invalid_arguments",
-                        "Indica exactamente una fuente: --request o --request-file", 2);
+                        "Indica exactamente una fuente: --request, --request-file o un <comando> [clave=valor ...]", 2);
     }
 
     // Lectura de la solicitud.

@@ -28,6 +28,10 @@ ResultadoComando toolchainEstado(const nlohmann::json& argumentos);
 // <datos>/Toolchains/ (android | java | kotlin | rust | emulator | scrcpy).
 ResultadoComando toolchainInstalar(const nlohmann::json& argumentos);
 
+// export.inspect: audita un directorio de exportacion o un APK Android
+// (manifiesto de assets, JuegoExportado.json, InputActions y assets faltantes).
+ResultadoComando exportarInspeccionar(const nlohmann::json& argumentos);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_COMANDOS_EXPORTAR_H

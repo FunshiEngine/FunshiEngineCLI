@@ -44,7 +44,7 @@ El ejecutable queda en `build/FunshiCLI` (Linux) o `build/FunshiCLI.exe`
 > arranque sin imprimir nada —en shells MSYS2 se ve `error while loading
 > shared libraries: libassimp-6.dll: ...` y el exit code es `0xC0000135`.
 
-## Ayuda y versión
+## Ayuda, versión e invocación directa
 
 ```bash
 FunshiCLI help     # texto de ayuda en prosa
@@ -53,6 +53,17 @@ FunshiCLI version  # solo la versión, una por línea
 
 Ambos también existen como solicitud JSON (`{"command":"help"}` y
 `{"command":"version"}`), que devuelven la respuesta estructurada.
+
+Además de `--request` y `--request-file`, cualquier comando del catálogo puede
+invocarse **directamente** con argumentos `clave=valor` (misma sintaxis que la
+caja de comandos de la TUI):
+
+```bash
+FunshiCLI --project Pong scene.ui.layout name=MenuHUD width=1604 height=720
+FunshiCLI --project Pong asset.audio.info path=Sonidos/rebote_paleta.wav
+FunshiCLI android.devices
+FunshiCLI android.logcat tags='["FunshiEngine","FunshiAudio"]' lines=40
+```
 
 ## Interfaz TUI
 
@@ -1381,6 +1392,8 @@ Para inspeccionar y editar capas y celdas de un componente `Tilemap` sin abrir e
 - `scene.ui.list` (`id?`): inspecciona los widgets del `UIComponent` de un objeto (o de todos los objetos con HUD nativo si se omite `id`), incluyendo `textAlign` (`left`, `center`, `right`) y `wordWrap`.
 - `scene.ui.widget.set` (`id`, `widgetId`, `type?`, `anchor?`, `position?`, `size?`, `color?`, `textColor?`, `text?`, `textSize?`, `textAlign?`, `wordWrap?`, `texture?`, `visible?`): crea o actualiza un widget en el lienzo nativo.
 - `scene.ui.widget.remove` (`id`, `widgetId`): quita un widget por identificador.
+- `scene.ui.group.set` (`id`, `prefix?`, `widgetIds?`, `visible?`, `deltaPosition?`, `color?`, `textColor?`): modifica en lote un conjunto de widgets en una sola operación guardada.
+- `scene.ui.layout` (`id?`, `name?`, `width?`, `height?`, `onlyVisible?`): calcula los rectángulos exactos en píxeles de los widgets UI para una resolución dada y reporta alertas `out_of_bounds` y `button_overlap`.
 - `scene.ui.layer.add` (`id`, `layerId`, `layerType`: `nativa | web | kotlin`, `z?`, `html?`, `script?`, `className?`, `active?`): incorpora una capa al componente unificado `InterfazGrafica` del objeto (lo crea automáticamente si no existe), permitiendo combinar interfaces nativas, HTML/Web y Kotlin UI en un mismo objeto.
 - `scene.ui.layer.set` (`id`, `layerId`, `active?`, `z?`, `html?`, `script?`, `className?`, `state?`): actualiza propiedades de una capa o entradas del estado compartido (`EstadoInterfazCompartido`).
 - `scene.ui.layer.remove` (`id`, `layerId`): retira una capa de `InterfazGrafica`.
@@ -1388,7 +1401,15 @@ Para inspeccionar y editar capas y celdas de un componente `Tilemap` sin abrir e
 ## Scripting multi-lenguaje, exportación a Android y gestión de toolchains
 
 - `script.list` y `script.compile` reconocen scripts en **C++ (`.cpp`)**, **Java (`.java`)**, **Rust (`.rs`)** y **Kotlin (`.kt`)**.
-- `project.export` acepta `platform="android"` junto con `packageName`, `versionCode`, `versionName`, `orientation` (`landscape | portrait | sensor`), `abis` (`["arm64-v8a", "x86_64"]`), `aab` y `gradleOnly` para generar el proyecto Gradle/NDK y compilar el APK o AAB.
+- `project.src.patch` (`path`, `target`+`replacement` o `edits`, `all?`, `compile?`): aplica parches exactos e incrementales sobre archivos de `src/` de forma atómica sin reescribir el archivo entero.
+- `project.export` acepta `platform="android"` junto con `packageName`, `versionCode`, `versionName`, `orientation` (`landscape | portrait | sensor`), `abis` (`["arm64-v8a", "x86_64"]`), `aab`/`androidFormat`, `outputDir`, `gradleOnly`, `deploy` y `serial` para generar, compilar y opcionalmente desplegar el APK/AAB en un dispositivo conectado.
+- `export.inspect` (`path?`, `checkScripts?`): audita un `.apk` o carpeta exportada verificando `JuegoExportado.json`, `funshi_manifest.txt`, `funshi_build_id.txt`, `InputActions.json`, archivos ocultos (dotfiles) y assets citados en scripts que falten en el paquete.
+- `android.devices`: lista los dispositivos y emuladores Android detectados por `adb` con serial, estado, modelo y nivel de SDK.
+- `android.deploy` (`apk?`, `serial?`, `packageName?`, `launch?`, `clearLogs?`): instala el APK con `adb install -r` y opcionalmente lanza la app (`monkey`) en el dispositivo.
+- `android.logcat` (`serial?`, `tags?`, `lines?`, `sinceClear?`, `filter?`): obtiene las últimas líneas del logcat filtradas por etiquetas del motor (`FunshiEngine`, `FunshiAudio`, `FunshiAndroid`, `AndroidRuntime`).
+- `android.screenshot` (`output`, `serial?`): captura la pantalla actual del dispositivo Android a un PNG local (`adb exec-out screencap -p`).
+- `project.save.get` / `project.save.set` / `project.save.clear` (`file`, `content?`, `target?`: `local | android`, `serial?`, `packageName?`): inspecciona, escribe o limpia archivos de guardado tanto locales (`saveDir`) como remotos en Android (`adb shell run-as`).
+- `asset.audio.info` (`path`): analiza un WAV en `src/` reportando formato PCM/float, canales, frecuencia de muestreo, profundidad de bits, duración, picos/RMS en dBFS y detección de clipping.
 - `toolchain.status` (`target?`: `android | desktop | java | kotlin | rust | emulator | scrcpy`): inspecciona las dependencias de exportación, scripting y entorno de pruebas móvil (`adb`, Android Emulator y `Genymobile/scrcpy` Apache-2.0) junto a los dispositivos Android conectados.
 - `toolchain.install` (`target`, `update?`): descarga e instala o actualiza el toolchain portable dentro de `<datos>/Toolchains/`.
 

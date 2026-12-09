@@ -37,6 +37,10 @@ ResultadoComando proyectoSrcLeer(const nlohmann::json& argumentos);
 // project.src.write: escribe/sobrescribe un archivo de texto dentro de src/<proyecto>.
 ResultadoComando proyectoSrcEscribir(const nlohmann::json& argumentos);
 
+// project.src.patch: aplica uno o varios reemplazos exactos (target -> replacement)
+// de forma atomica sobre un archivo de texto en src/<proyecto>, con compilacion opcional.
+ResultadoComando proyectoSrcParchear(const nlohmann::json& argumentos);
+
 // project.src.write_batch / scripts.create: crea o sobrescribe múltiples archivos o
 // scripts en src/<proyecto> en una sola llamada, con compilación opcional.
 ResultadoComando proyectoSrcEscribirLote(const nlohmann::json& argumentos);
@@ -55,6 +59,12 @@ ResultadoComando proyectoFsCrear(const nlohmann::json& argumentos);
 
 // file.create: crea un archivo dentro del vfs <proyecto>/fs.
 ResultadoComando archivoCrear(const nlohmann::json& argumentos);
+
+// project.save.get / set / clear: lee, escribe o limpia datos de guardado del
+// proyecto (en disco local o en un dispositivo Android via adb run-as).
+ResultadoComando proyectoSaveLeer(const nlohmann::json& argumentos);
+ResultadoComando proyectoSaveEscribir(const nlohmann::json& argumentos);
+ResultadoComando proyectoSaveLimpiar(const nlohmann::json& argumentos);
 
 }  // namespace funshi
 

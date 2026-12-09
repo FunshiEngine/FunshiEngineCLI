@@ -137,6 +137,7 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Mallas/MallaObj.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Mallas/ThumbnailMalla.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosExportar.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAndroid.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosPapelera.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosScripts.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosInputActions.cpp
@@ -347,6 +348,7 @@ add_executable(cli-tests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliDatos.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliEscenaMotor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliTilemap.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliProductividad.cpp
 )
 # TempPruebas.h puede vivir en tests/ o en .local/tests/ según el checkout del motor.
 set(FUNSHI_ENGINE_TESTS_DIR "${FUNSHI_ENGINE_ROOT}/tests")
