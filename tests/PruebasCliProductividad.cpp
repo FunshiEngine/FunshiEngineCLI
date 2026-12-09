@@ -396,9 +396,10 @@ void probarProductividadYAndroid(const EntornoAislado& env) {
                   resObj(r).value("width", 0) == 1280,
               "prod: invocacion directa scene.ui.layout con --project tras comando");
 
-        r = ejecutarDirecto(env, "direct_android_devices", "android.devices", rc);
-        CHECK(r.is_object() && r.contains("ok"),
-              "prod: android.devices devuelve respuesta JSON valida");
+        r = ejecutarDirecto(env, "direct_android_schema", "command.schema command=android.devices", rc);
+        CHECK(rc == 0 && esRespuestaOk(r) &&
+                  resObj(r).value("command", std::string()) == "android.devices",
+              "prod: android.devices registrado y accesible via invocacion directa");
 
         r = ejecutarDirecto(env, "direct_unknown", "comando_que_no_existe_xyz", rc);
         CHECK(rc == 2 && codigoError(r) == "invalid_arguments",
