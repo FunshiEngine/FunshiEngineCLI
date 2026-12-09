@@ -13,6 +13,9 @@
 #         [-DOBJDUMP=<objdump>] [-DPLATAFORMA=windows+pe] -P CopiarDependenciasMinGW.cmake
 # DIRECTORIOS va separado por '|' (un ';' partiria el argumento del comando).
 cmake_minimum_required(VERSION 3.16)
+if(POLICY CMP0207)
+    cmake_policy(SET CMP0207 NEW)
+endif()
 
 foreach(variable EJECUTABLE DESTINO DIRECTORIOS)
     if(NOT DEFINED ${variable} OR "${${variable}}" STREQUAL "")
@@ -50,6 +53,7 @@ file(GET_RUNTIME_DEPENDENCIES
     EXECUTABLES "${EJECUTABLE}"
     RESOLVED_DEPENDENCIES_VAR resueltas
     UNRESOLVED_DEPENDENCIES_VAR sin_resolver
+    CONFLICTING_DEPENDENCIES_PREFIX conflicto
     DIRECTORIES ${directorios}
     # Conjuntos de API de Windows: no son archivos reales.
     PRE_EXCLUDE_REGEXES "^[Aa][Pp][Ii]-[Mm][Ss]-.*" "^[Ee][Xx][Tt]-[Mm][Ss]-.*"
@@ -68,6 +72,19 @@ foreach(dll IN LISTS resueltas)
     endif()
     file(COPY "${dll}" DESTINATION "${DESTINO}")
     math(EXPR copiadas "${copiadas} + 1")
+endforeach()
+# Cuando varios ejecutables comparten DESTINO (build/), un target posterior ve
+# la DLL tanto en DESTINO como en DIRECTORIOS y CMake la reporta como conflicto:
+# si ya existe en DESTINO no hace falta volver a copiarla.
+foreach(dll_nombre IN LISTS conflicto_FILENAMES)
+    if(EXISTS "${DESTINO}/${dll_nombre}")
+        continue()
+    endif()
+    list(GET conflicto_${dll_nombre} 0 dll_origen)
+    if(EXISTS "${dll_origen}")
+        file(COPY "${dll_origen}" DESTINATION "${DESTINO}")
+        math(EXPR copiadas "${copiadas} + 1")
+    endif()
 endforeach()
 
 # Lo que no se encontro y tampoco esta en DESTINO: el ejecutable no va a
