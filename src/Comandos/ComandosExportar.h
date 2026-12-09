@@ -19,6 +19,15 @@ namespace funshi {
 // ("linux" | "windows"), executable (nombre del binario), name (carpeta).
 ResultadoComando proyectoExportar(const nlohmann::json& argumentos);
 
+// toolchain.status: consulta el estado de toolchains de exportacion, scripting
+// y Pruebas y Entorno (Android SDK/NDK/Gradle, Escritorio, Java/Kotlin/Rust,
+// Android Emulator y scrcpy) junto a dispositivos adb detectados.
+ResultadoComando toolchainEstado(const nlohmann::json& argumentos);
+
+// toolchain.install: instala o actualiza un toolchain gestionado bajo
+// <datos>/Toolchains/ (android | java | kotlin | rust | emulator | scrcpy).
+ResultadoComando toolchainInstalar(const nlohmann::json& argumentos);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_COMANDOS_EXPORTAR_H

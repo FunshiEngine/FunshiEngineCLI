@@ -1385,10 +1385,12 @@ Para inspeccionar y editar capas y celdas de un componente `Tilemap` sin abrir e
 - `scene.ui.layer.set` (`id`, `layerId`, `active?`, `z?`, `html?`, `script?`, `className?`, `state?`): actualiza propiedades de una capa o entradas del estado compartido (`EstadoInterfazCompartido`).
 - `scene.ui.layer.remove` (`id`, `layerId`): retira una capa de `InterfazGrafica`.
 
-## Scripting multi-lenguaje y exportación a Android
+## Scripting multi-lenguaje, exportación a Android y gestión de toolchains
 
 - `script.list` y `script.compile` reconocen scripts en **C++ (`.cpp`)**, **Java (`.java`)**, **Rust (`.rs`)** y **Kotlin (`.kt`)**.
 - `project.export` acepta `platform="android"` junto con `packageName`, `versionCode`, `versionName`, `orientation` (`landscape | portrait | sensor`), `abis` (`["arm64-v8a", "x86_64"]`), `aab` y `gradleOnly` para generar el proyecto Gradle/NDK y compilar el APK o AAB.
+- `toolchain.status` (`target?`: `android | desktop | java | kotlin | rust | emulator | scrcpy`): inspecciona las dependencias de exportación, scripting y entorno de pruebas móvil (`adb`, Android Emulator y `Genymobile/scrcpy` Apache-2.0) junto a los dispositivos Android conectados.
+- `toolchain.install` (`target`, `update?`): descarga e instala o actualiza el toolchain portable dentro de `<datos>/Toolchains/`.
 
 ## Spritesheets y validación de tilesets
 

@@ -8,6 +8,7 @@
 #include <Configuracion/ProjectPaths.h>
 #include <Exportador/GameExporter.h>
 #include <Exportador/PrecondicionesExportacion.h>
+#include <Toolchains/GestorToolchains.h>
 
 #include "Comandos/ComandosComun.h"
 #include "Nucleo/Registro.h"
@@ -184,6 +185,118 @@ ResultadoComando proyectoExportar(const nlohmann::json& argumentosIn) {
     registrarEvento("Exportación terminada: " + cfg.directorioSalida, proyecto);
     out["exported"] = true;
     return ResultadoComando::exito(out);
+}
+
+ResultadoComando toolchainEstado(const nlohmann::json& argumentos) {
+    std::string error;
+    if (!validarArgumentos(argumentos, {{"target", false, nlohmann::json::value_t::string}}, error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    GestorToolchains gestor(ProjectPaths::directorioToolchains());
+    auto serializar = [](const EstadoSistemaToolchain& st) {
+        nlohmann::json subs = nlohmann::json::array();
+        for (const auto& s : st.subdependencias) {
+            subs.push_back({
+                {"name", s.nombre},
+                {"installed", s.instalada},
+                {"required", s.requerida},
+                {"path", s.ruta},
+                {"detail", s.detalle},
+            });
+        }
+        return nlohmann::json{
+            {"id", st.clave},
+            {"title", st.titulo},
+            {"license", st.licencia},
+            {"status", textoEstadoToolchain(st.estado)},
+            {"ready", st.estado == EstadoToolchain::Listo},
+            {"summary", st.resumen},
+            {"basePath", st.rutaBase},
+            {"installable", st.instalableEnMotor},
+            {"updatable", st.actualizableEnMotor},
+            {"dependencies", std::move(subs)},
+        };
+    };
+
+    nlohmann::json lista = nlohmann::json::array();
+    if (argumentos.contains("target")) {
+        IdToolchain id = IdToolchain::Total;
+        const std::string pedida = minusculas(argumentos["target"].get<std::string>());
+        if (!toolchainDesdeClave(pedida, id)) {
+            error = "Toolchain desconocido: " + pedida +
+                    " (usa android | desktop | java | kotlin | rust | emulator | scrcpy)";
+            registrarErrorUso("invalid_request", error);
+            return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+        }
+        lista.push_back(serializar(gestor.escanear(id)));
+    } else {
+        for (const auto& st : gestor.escanearTodo()) {
+            lista.push_back(serializar(st));
+        }
+    }
+
+    nlohmann::json dispositivos = nlohmann::json::array();
+    for (const auto& d : gestor.listarDispositivosAdb()) {
+        dispositivos.push_back({
+            {"serial", d.serial},
+            {"model", d.modelo},
+            {"state", d.estadoAdb},
+            {"emulator", d.esEmulador},
+        });
+    }
+
+    return ResultadoComando::exito({
+        {"toolchainsDir", gestor.raizToolchains()},
+        {"count", lista.size()},
+        {"toolchains", std::move(lista)},
+        {"devices", std::move(dispositivos)},
+    });
+}
+
+ResultadoComando toolchainInstalar(const nlohmann::json& argumentos) {
+    std::string error;
+    if (!validarArgumentos(argumentos,
+                           {{"target", true, nlohmann::json::value_t::string},
+                            {"update", false, nlohmann::json::value_t::boolean}},
+                           error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    IdToolchain id = IdToolchain::Total;
+    const std::string pedida = minusculas(argumentos["target"].get<std::string>());
+    if (!toolchainDesdeClave(pedida, id)) {
+        error = "Toolchain desconocido: " + pedida +
+                " (usa android | java | kotlin | rust | emulator | scrcpy)";
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+    const bool actualizar = argumentos.value("update", false);
+
+    GestorToolchains gestor(ProjectPaths::directorioToolchains());
+    std::string msg;
+    std::vector<std::string> logLineas;
+    const bool ok = gestor.instalarSincronico(id, actualizar, msg, &logLineas);
+
+    nlohmann::json logJson = nlohmann::json::array();
+    for (const auto& l : logLineas) logJson.push_back(l);
+    nlohmann::json out = {
+        {"target", claveDeToolchain(id)},
+        {"update", actualizar},
+        {"toolchainsDir", gestor.raizToolchains()},
+        {"installed", ok},
+        {"message", msg},
+        {"log", std::move(logJson)},
+    };
+    if (!ok) {
+        ResultadoComando fallo = ResultadoComando::fallo(
+            "toolchain_install_failed", msg, codigosSalida::kFalloGeneral);
+        fallo.respuesta.resultado = std::move(out);
+        return fallo;
+    }
+    return ResultadoComando::exito(std::move(out));
 }
 
 }  // namespace funshi

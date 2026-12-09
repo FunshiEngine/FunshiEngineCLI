@@ -434,6 +434,10 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return inputBindingEliminar(argumentos);
             case ComandoCLI::InputPresetAplicar:
                 return inputPresetAplicar(argumentos);
+            case ComandoCLI::ToolchainEstado:
+                return toolchainEstado(argumentos);
+            case ComandoCLI::ToolchainInstalar:
+                return toolchainInstalar(argumentos);
             case ComandoCLI::Desconocido: {
                 const std::string mensaje = "Comando no encontrado: " + solicitud.comando;
                 registrarErrorUso("unknown_command", mensaje);

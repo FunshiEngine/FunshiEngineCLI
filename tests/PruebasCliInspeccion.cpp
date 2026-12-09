@@ -505,6 +505,23 @@ extern "C" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAM
               fs::exists(fs::path(outDirAndroid) / "app" / "build.gradle.kts") &&
               fs::exists(fs::path(outDirAndroid) / "app" / "src" / "main" / "AndroidManifest.xml"),
           "project.export platform=android gradleOnly=true genera proyecto Gradle completo");
+
+    // --- Gestión de Toolchains y Pruebas y Entorno (toolchain.status) ---
+    auto jTc = env.ejecutar("toolchain_status_all",
+                            solicitudJson("toolchain.status", nlohmann::json::object()), rc);
+    CHECK(rc == 0 && esRespuestaOk(jTc) &&
+              jTc["result"].value("count", 0) == 7 &&
+              !jTc["result"].value("toolchainsDir", "").empty(),
+          "toolchain.status reporta los 7 sistemas de exportacion, scripting y entorno movil");
+
+    auto jTcScrcpy = env.ejecutar(
+        "toolchain_status_scrcpy",
+        solicitudJson("toolchain.status", {{"target", "scrcpy"}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jTcScrcpy) &&
+              jTcScrcpy["result"].value("count", 0) == 1 &&
+              jTcScrcpy["result"]["toolchains"][0].value("id", "") == "scrcpy",
+          "toolchain.status target=scrcpy filtra el entorno scrcpy Apache-2.0");
 }
 
 }  // namespace pruebas_cli
