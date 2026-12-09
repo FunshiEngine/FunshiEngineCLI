@@ -146,6 +146,8 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"input.binding.add", ComandoCLI::InputBindingAgregar},
         {"input.binding.remove", ComandoCLI::InputBindingEliminar},
         {"input.preset.apply", ComandoCLI::InputPresetAplicar},
+        {"toolchain.status", ComandoCLI::ToolchainEstado},
+        {"toolchain.install", ComandoCLI::ToolchainInstalar},
     };
     return mapa;
 }
@@ -277,6 +279,8 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::InputBindingAgregar: return "input.binding.add";
         case ComandoCLI::InputBindingEliminar: return "input.binding.remove";
         case ComandoCLI::InputPresetAplicar: return "input.preset.apply";
+        case ComandoCLI::ToolchainEstado: return "toolchain.status";
+        case ComandoCLI::ToolchainInstalar: return "toolchain.install";
         case ComandoCLI::Desconocido: return std::string();
     }
     return std::string();
@@ -401,6 +405,8 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::InputBindingAgregar,
         ComandoCLI::InputBindingEliminar,
         ComandoCLI::InputPresetAplicar,
+        ComandoCLI::ToolchainEstado,
+        ComandoCLI::ToolchainInstalar,
     };
     return lista;
 }

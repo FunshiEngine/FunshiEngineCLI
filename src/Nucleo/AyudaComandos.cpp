@@ -611,6 +611,13 @@ std::vector<AyudaComando> construirAyuda() {
          {{"id", "entero", true, "ID del objeto"},
           {"layerId", "texto", true, "Identificador de la capa"}},
          "scene.ui.layer.remove project=\"MiJuego\" id=2 layerId=\"inv_kt\""},
+        {"toolchain.status", "Inspecciona el estado de los toolchains de exportacion, scripting y entorno movil (Android SDK/NDK/Gradle, emulador, scrcpy, adb).", false,
+         {{"target", "android | desktop | java | kotlin | rust | emulator | scrcpy", false, "Filtra por un toolchain especifico"}},
+         "toolchain.status target=\"android\""},
+        {"toolchain.install", "Instala o actualiza un toolchain portable dentro de Toolchains/ (android, java, kotlin, rust, emulator, scrcpy).", false,
+         {{"target", "android | java | kotlin | rust | emulator | scrcpy", true, "Toolchain a instalar o actualizar"},
+          {"update", "booleano", false, "true para actualizar una instalacion existente"}},
+         "toolchain.install target=\"scrcpy\""},
     };
 
     // Comandos del catálogo sin documentación: se listan igual.

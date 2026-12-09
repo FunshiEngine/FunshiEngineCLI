@@ -31,6 +31,17 @@ namespace funshi {
 // responsabilidad del front-end.
 ResultadoComando ejecutarSolicitud(const Solicitud& solicitud);
 
+// Ambito RAII usado por `batch`: valida la bandera de cambios sin guardar del
+// editor una unica vez por proyecto al entrar al lote, evitando que una
+// recarga en vuelo del editor corte un batch a la mitad.
+class AmbitoBatchEscena {
+public:
+    AmbitoBatchEscena();
+    ~AmbitoBatchEscena();
+    AmbitoBatchEscena(const AmbitoBatchEscena&) = delete;
+    AmbitoBatchEscena& operator=(const AmbitoBatchEscena&) = delete;
+};
+
 // Texto de ayuda en prosa (help | --help | -h). Lo consume el front-end de
 // línea de comandos; una UI lo usaría para poblar su panel de ayuda.
 std::string textoAyuda();

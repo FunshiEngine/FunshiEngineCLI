@@ -52,6 +52,7 @@ ResultadoComando ejecutarBatch(const nlohmann::json& argumentos) {
     std::size_t fallos = 0;
     bool detenido = false;
 
+    AmbitoBatchEscena ambitoBatch;
     ++nivelBatch;
     for (std::size_t i = 0; i < solicitudes.size(); ++i) {
         const nlohmann::json& item = solicitudes[i];

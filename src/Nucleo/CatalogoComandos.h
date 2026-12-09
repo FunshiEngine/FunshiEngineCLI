@@ -145,6 +145,8 @@ enum class ComandoCLI {
     InputBindingAgregar,
     InputBindingEliminar,
     InputPresetAplicar,
+    ToolchainEstado,
+    ToolchainInstalar,
     Desconocido
 };
 
