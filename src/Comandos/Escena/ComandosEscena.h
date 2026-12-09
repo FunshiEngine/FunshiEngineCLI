@@ -133,6 +133,8 @@ ResultadoComando escenaTilemapLeerTile(const nlohmann::json& argumentos);
 ResultadoComando escenaUiListar(const nlohmann::json& argumentos);
 ResultadoComando escenaUiWidgetSet(const nlohmann::json& argumentos);
 ResultadoComando escenaUiWidgetQuitar(const nlohmann::json& argumentos);
+ResultadoComando escenaUiGrupoSet(const nlohmann::json& argumentos);
+ResultadoComando escenaUiLayout(const nlohmann::json& argumentos);
 ResultadoComando escenaUiCapaAgregar(const nlohmann::json& argumentos);
 ResultadoComando escenaUiCapaEditar(const nlohmann::json& argumentos);
 ResultadoComando escenaUiCapaQuitar(const nlohmann::json& argumentos);

@@ -39,8 +39,12 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"project.src.write", ComandoCLI::ProyectoSrcEscribir},
         {"project.src.write_batch", ComandoCLI::ProyectoSrcEscribirLote},
         {"scripts.create", ComandoCLI::ProyectoSrcEscribirLote},
+        {"project.src.patch", ComandoCLI::ProyectoSrcParchear},
         {"project.src.delete", ComandoCLI::ProyectoSrcBorrar},
         {"project.src.rename", ComandoCLI::ProyectoSrcRenombrar},
+        {"project.save.get", ComandoCLI::ProyectoSaveLeer},
+        {"project.save.set", ComandoCLI::ProyectoSaveEscribir},
+        {"project.save.clear", ComandoCLI::ProyectoSaveLimpiar},
         {"project.dir.import", ComandoCLI::ProyectoDirImportar},
         {"project.fs.create", ComandoCLI::ProyectoFsCrear},
         {"file.create", ComandoCLI::ArchivoCrear},
@@ -83,6 +87,8 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"scene.ui.list", ComandoCLI::EscenaUiListar},
         {"scene.ui.widget.set", ComandoCLI::EscenaUiWidgetSet},
         {"scene.ui.widget.remove", ComandoCLI::EscenaUiWidgetQuitar},
+        {"scene.ui.group.set", ComandoCLI::EscenaUiGrupoSet},
+        {"scene.ui.layout", ComandoCLI::EscenaUiLayout},
         {"scene.ui.layer.add", ComandoCLI::EscenaUiCapaAgregar},
         {"scene.ui.layer.set", ComandoCLI::EscenaUiCapaEditar},
         {"scene.ui.layer.remove", ComandoCLI::EscenaUiCapaQuitar},
@@ -90,6 +96,7 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"asset.list", ComandoCLI::AssetListar},
         {"asset.delete", ComandoCLI::AssetBorrar},
         {"asset.info", ComandoCLI::AssetInfo},
+        {"asset.audio.info", ComandoCLI::AssetAudioInfo},
         {"asset.create", ComandoCLI::AssetCrear},
         {"asset.material.create", ComandoCLI::AssetMaterialCrear},
         {"asset.skybox.create", ComandoCLI::AssetSkyboxCrear},
@@ -148,6 +155,11 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"input.preset.apply", ComandoCLI::InputPresetAplicar},
         {"toolchain.status", ComandoCLI::ToolchainEstado},
         {"toolchain.install", ComandoCLI::ToolchainInstalar},
+        {"android.devices", ComandoCLI::AndroidDispositivos},
+        {"android.deploy", ComandoCLI::AndroidDesplegar},
+        {"android.logcat", ComandoCLI::AndroidLogcat},
+        {"android.screenshot", ComandoCLI::AndroidCaptura},
+        {"export.inspect", ComandoCLI::ExportarInspeccionar},
     };
     return mapa;
 }
@@ -172,8 +184,12 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::ProyectoSrcLeer: return "project.src.read";
         case ComandoCLI::ProyectoSrcEscribir: return "project.src.write";
         case ComandoCLI::ProyectoSrcEscribirLote: return "project.src.write_batch";
+        case ComandoCLI::ProyectoSrcParchear: return "project.src.patch";
         case ComandoCLI::ProyectoSrcBorrar: return "project.src.delete";
         case ComandoCLI::ProyectoSrcRenombrar: return "project.src.rename";
+        case ComandoCLI::ProyectoSaveLeer: return "project.save.get";
+        case ComandoCLI::ProyectoSaveEscribir: return "project.save.set";
+        case ComandoCLI::ProyectoSaveLimpiar: return "project.save.clear";
         case ComandoCLI::ProyectoDirImportar: return "project.dir.import";
         case ComandoCLI::ProyectoFsCrear: return "project.fs.create";
         case ComandoCLI::ArchivoCrear: return "file.create";
@@ -216,6 +232,8 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::EscenaUiListar: return "scene.ui.list";
         case ComandoCLI::EscenaUiWidgetSet: return "scene.ui.widget.set";
         case ComandoCLI::EscenaUiWidgetQuitar: return "scene.ui.widget.remove";
+        case ComandoCLI::EscenaUiGrupoSet: return "scene.ui.group.set";
+        case ComandoCLI::EscenaUiLayout: return "scene.ui.layout";
         case ComandoCLI::EscenaUiCapaAgregar: return "scene.ui.layer.add";
         case ComandoCLI::EscenaUiCapaEditar: return "scene.ui.layer.set";
         case ComandoCLI::EscenaUiCapaQuitar: return "scene.ui.layer.remove";
@@ -223,6 +241,7 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::AssetListar: return "asset.list";
         case ComandoCLI::AssetBorrar: return "asset.delete";
         case ComandoCLI::AssetInfo: return "asset.info";
+        case ComandoCLI::AssetAudioInfo: return "asset.audio.info";
         case ComandoCLI::AssetCrear: return "asset.create";
         case ComandoCLI::AssetMaterialCrear: return "asset.material.create";
         case ComandoCLI::AssetSkyboxCrear: return "asset.skybox.create";
@@ -281,6 +300,11 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::InputPresetAplicar: return "input.preset.apply";
         case ComandoCLI::ToolchainEstado: return "toolchain.status";
         case ComandoCLI::ToolchainInstalar: return "toolchain.install";
+        case ComandoCLI::AndroidDispositivos: return "android.devices";
+        case ComandoCLI::AndroidDesplegar: return "android.deploy";
+        case ComandoCLI::AndroidLogcat: return "android.logcat";
+        case ComandoCLI::AndroidCaptura: return "android.screenshot";
+        case ComandoCLI::ExportarInspeccionar: return "export.inspect";
         case ComandoCLI::Desconocido: return std::string();
     }
     return std::string();
@@ -298,8 +322,12 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::ProyectoSrcLeer,
         ComandoCLI::ProyectoSrcEscribir,
         ComandoCLI::ProyectoSrcEscribirLote,
+        ComandoCLI::ProyectoSrcParchear,
         ComandoCLI::ProyectoSrcBorrar,
         ComandoCLI::ProyectoSrcRenombrar,
+        ComandoCLI::ProyectoSaveLeer,
+        ComandoCLI::ProyectoSaveEscribir,
+        ComandoCLI::ProyectoSaveLimpiar,
         ComandoCLI::ProyectoDirImportar,
         ComandoCLI::ProyectoFsCrear,
         ComandoCLI::ArchivoCrear,
@@ -342,6 +370,8 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::EscenaUiListar,
         ComandoCLI::EscenaUiWidgetSet,
         ComandoCLI::EscenaUiWidgetQuitar,
+        ComandoCLI::EscenaUiGrupoSet,
+        ComandoCLI::EscenaUiLayout,
         ComandoCLI::EscenaUiCapaAgregar,
         ComandoCLI::EscenaUiCapaEditar,
         ComandoCLI::EscenaUiCapaQuitar,
@@ -349,6 +379,7 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::AssetListar,
         ComandoCLI::AssetBorrar,
         ComandoCLI::AssetInfo,
+        ComandoCLI::AssetAudioInfo,
         ComandoCLI::AssetCrear,
         ComandoCLI::AssetMaterialCrear,
         ComandoCLI::AssetSkyboxCrear,
@@ -407,6 +438,11 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::InputPresetAplicar,
         ComandoCLI::ToolchainEstado,
         ComandoCLI::ToolchainInstalar,
+        ComandoCLI::AndroidDispositivos,
+        ComandoCLI::AndroidDesplegar,
+        ComandoCLI::AndroidLogcat,
+        ComandoCLI::AndroidCaptura,
+        ComandoCLI::ExportarInspeccionar,
     };
     return lista;
 }

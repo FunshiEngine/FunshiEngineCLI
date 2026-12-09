@@ -74,6 +74,7 @@ int main(int argc, char** argv) {
     probarTilemaps(env);
     probarHerramientas3D(env);
     probarMallas(env);
+    probarProductividadYAndroid(env);
     probarCarpetaDatos(bin, tmpDir.ruta());
     probarComandosDatos(bin, tmpDir.ruta());
 

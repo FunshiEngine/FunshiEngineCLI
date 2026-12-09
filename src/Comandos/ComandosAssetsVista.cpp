@@ -22,6 +22,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -601,6 +604,148 @@ ResultadoComando assetsCrearLote(const nlohmann::json& argumentosIn) {
         {"created", creados},
         {"failed", fallidos},
         {"results", std::move(resultados)},
+    });
+}
+
+ResultadoComando assetAudioInfo(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string proyecto, rel;
+    fs::path abs;
+    ResultadoComando resultado;
+    if (!rutaEnSrc(argumentos, proyecto, rel, abs, resultado)) return resultado;
+
+    std::error_code ec;
+    if (!fs::is_regular_file(abs, ec)) {
+        registrarErrorOperacional("not_found", "Archivo de audio no encontrado: " + rel);
+        return ResultadoComando::fallo("not_found", "No existe el archivo de audio: " + rel,
+                                       codigosSalida::kRecursoNoEncontrado);
+    }
+
+    std::ifstream in(abs, std::ios::binary);
+    if (!in) {
+        return ResultadoComando::fallo("read_failed", "No se pudo abrir " + rel,
+                                       codigosSalida::kFalloEscritura);
+    }
+    const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),
+                                          std::istreambuf_iterator<char>());
+    auto u16 = [&](std::size_t off) -> std::uint16_t {
+        return static_cast<std::uint16_t>(bytes[off]) |
+               static_cast<std::uint16_t>(static_cast<std::uint16_t>(bytes[off + 1]) << 8);
+    };
+    auto u32 = [&](std::size_t off) -> std::uint32_t {
+        return static_cast<std::uint32_t>(bytes[off]) |
+               (static_cast<std::uint32_t>(bytes[off + 1]) << 8) |
+               (static_cast<std::uint32_t>(bytes[off + 2]) << 16) |
+               (static_cast<std::uint32_t>(bytes[off + 3]) << 24);
+    };
+
+    if (bytes.size() < 44 || std::memcmp(bytes.data(), "RIFF", 4) != 0 ||
+        std::memcmp(bytes.data() + 8, "WAVE", 4) != 0) {
+        return ResultadoComando::fallo("unsupported_audio",
+                                       "Solo se soporta inspeccion detallada de archivos WAV RIFF: " + rel,
+                                       codigosSalida::kErrorUso);
+    }
+
+    bool tieneFmt = false;
+    bool tieneData = false;
+    std::uint16_t audioFormat = 0;
+    std::uint16_t channels = 0;
+    std::uint32_t sampleRate = 0;
+    std::uint16_t bitsPerSample = 0;
+    std::size_t dataOffset = 0;
+    std::size_t dataSize = 0;
+
+    std::size_t pos = 12;
+    while (pos + 8 <= bytes.size()) {
+        const std::uint32_t chunkSize = u32(pos + 4);
+        const std::size_t body = pos + 8;
+        if (std::memcmp(bytes.data() + pos, "fmt ", 4) == 0 && body + 16 <= bytes.size()) {
+            audioFormat = u16(body);
+            channels = u16(body + 2);
+            sampleRate = u32(body + 4);
+            bitsPerSample = u16(body + 14);
+            tieneFmt = true;
+        } else if (std::memcmp(bytes.data() + pos, "data", 4) == 0) {
+            dataOffset = body;
+            dataSize = std::min<std::size_t>(chunkSize, bytes.size() - body);
+            tieneData = true;
+        }
+        pos = body + chunkSize + (chunkSize & 1u);
+    }
+
+    if (!tieneFmt || !tieneData || channels == 0 || sampleRate == 0 || bitsPerSample == 0) {
+        return ResultadoComando::fallo("invalid_wav",
+                                       "Cabecera WAV incompleta o invalida en " + rel,
+                                       codigosSalida::kFalloGeneral);
+    }
+
+    const std::size_t bytesPorMuestra = bitsPerSample / 8;
+    const std::size_t bytesPorFrame = bytesPorMuestra * channels;
+    const std::size_t frames = (bytesPorFrame > 0) ? (dataSize / bytesPorFrame) : 0;
+    const double duracion = (sampleRate > 0)
+                                ? (static_cast<double>(frames) / static_cast<double>(sampleRate))
+                                : 0.0;
+
+    double pico = 0.0;
+    double sumaCuadrados = 0.0;
+    std::size_t muestrasAnalizadas = 0;
+    bool clipping = false;
+
+    if ((audioFormat == 1 && (bitsPerSample == 8 || bitsPerSample == 16 || bitsPerSample == 24 || bitsPerSample == 32)) ||
+        (audioFormat == 3 && bitsPerSample == 32)) {
+        const std::size_t totalMuestras = (bytesPorMuestra > 0) ? (dataSize / bytesPorMuestra) : 0;
+        for (std::size_t i = 0; i < totalMuestras; ++i) {
+            const std::size_t off = dataOffset + i * bytesPorMuestra;
+            if (off + bytesPorMuestra > bytes.size()) break;
+            double v = 0.0;
+            if (audioFormat == 3 && bitsPerSample == 32) {
+                float f = 0.0f;
+                std::memcpy(&f, bytes.data() + off, 4);
+                v = static_cast<double>(f);
+            } else if (bitsPerSample == 8) {
+                v = (static_cast<int>(bytes[off]) - 128) / 128.0;
+            } else if (bitsPerSample == 16) {
+                const auto s = static_cast<std::int16_t>(u16(off));
+                v = static_cast<double>(s) / 32768.0;
+            } else if (bitsPerSample == 24) {
+                std::int32_t s = static_cast<std::int32_t>(bytes[off]) |
+                                 (static_cast<std::int32_t>(bytes[off + 1]) << 8) |
+                                 (static_cast<std::int32_t>(bytes[off + 2]) << 16);
+                if (s & 0x800000) s |= ~0xFFFFFF;
+                v = static_cast<double>(s) / 8388608.0;
+            } else if (bitsPerSample == 32) {
+                const auto s = static_cast<std::int32_t>(u32(off));
+                v = static_cast<double>(s) / 2147483648.0;
+            }
+            const double av = std::fabs(v);
+            if (av > pico) pico = av;
+            if (av >= 0.999) clipping = true;
+            sumaCuadrados += v * v;
+            ++muestrasAnalizadas;
+        }
+    }
+
+    const double rms = (muestrasAnalizadas > 0)
+                           ? std::sqrt(sumaCuadrados / static_cast<double>(muestrasAnalizadas))
+                           : 0.0;
+    const double peakDbfs = (pico > 1e-9) ? (20.0 * std::log10(pico)) : -120.0;
+    const double rmsDbfs = (rms > 1e-9) ? (20.0 * std::log10(rms)) : -120.0;
+    const std::string formato = (audioFormat == 3) ? "IEEE_FLOAT" : (audioFormat == 1 ? "PCM" : "OTHER");
+
+    return ResultadoComando::exito({
+        {"project", proyecto},
+        {"path", rel},
+        {"format", formato},
+        {"channels", channels},
+        {"sampleRate", sampleRate},
+        {"bitsPerSample", bitsPerSample},
+        {"frames", frames},
+        {"durationSeconds", duracion},
+        {"peakLinear", pico},
+        {"peakDbfs", peakDbfs},
+        {"rmsDbfs", rmsDbfs},
+        {"clipping", clipping},
+        {"bytes", bytes.size()},
     });
 }
 

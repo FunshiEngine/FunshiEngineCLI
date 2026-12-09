@@ -9,6 +9,7 @@
 #include <Exportador/GameExporter.h>
 #include <Exportador/PrecondicionesExportacion.h>
 #include <Toolchains/GestorToolchains.h>
+#include <miniz/miniz.h>
 
 #include "Comandos/ComandosComun.h"
 #include "Nucleo/Registro.h"
@@ -18,11 +19,16 @@
 #include <cctype>
 #include <chrono>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <mutex>
+#include <regex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace funshi {
 
@@ -52,13 +58,17 @@ ResultadoComando proyectoExportar(const nlohmann::json& argumentosIn) {
     if (!validarArgumentos(argumentos, {{"platform", false, nlohmann::json::value_t::string},
                                         {"executable", false, nlohmann::json::value_t::string},
                                         {"name", false, nlohmann::json::value_t::string},
+                                        {"outputDir", false, nlohmann::json::value_t::string},
+                                        {"androidFormat", false, nlohmann::json::value_t::string},
                                         {"packageName", false, nlohmann::json::value_t::string},
                                         {"versionCode", false, nlohmann::json::value_t::number_integer},
                                         {"versionName", false, nlohmann::json::value_t::string},
                                         {"orientation", false, nlohmann::json::value_t::string},
                                         {"abis", false, nlohmann::json::value_t::array},
                                         {"aab", false, nlohmann::json::value_t::boolean},
-                                        {"gradleOnly", false, nlohmann::json::value_t::boolean}},
+                                        {"gradleOnly", false, nlohmann::json::value_t::boolean},
+                                        {"deploy", false, nlohmann::json::value_t::boolean},
+                                        {"serial", false, nlohmann::json::value_t::string}},
                            error)) {
         registrarErrorUso("invalid_request", error);
         return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
@@ -114,7 +124,10 @@ ResultadoComando proyectoExportar(const nlohmann::json& argumentosIn) {
     cfg.nombreEjecutable = ejecutable;
     cfg.nombreProyectoExportado = nombre;
     cfg.plataforma = plataforma;
-    cfg.directorioSalida = ProjectPaths::directorioExportaciones() + "/" + nombre;
+    cfg.directorioSalida =
+        (argumentos.contains("outputDir") && !argumentos["outputDir"].get<std::string>().empty())
+            ? argumentos["outputDir"].get<std::string>()
+            : (ProjectPaths::directorioExportaciones() + "/" + nombre);
     if (plataforma == GameExporter::Plataforma::Android) {
         if (argumentos.contains("packageName"))
             cfg.android.packageName = argumentos["packageName"].get<std::string>();
@@ -132,10 +145,19 @@ ResultadoComando proyectoExportar(const nlohmann::json& argumentosIn) {
             }
             if (cfg.android.abis.empty()) cfg.android.abis.push_back("arm64-v8a");
         }
+        if (argumentos.contains("androidFormat")) {
+            const std::string fmt = minusculas(argumentos["androidFormat"].get<std::string>());
+            if (fmt == "aab") cfg.android.generarAab = true;
+            else if (fmt == "apk") cfg.android.generarAab = false;
+        }
         if (argumentos.contains("aab"))
             cfg.android.generarAab = argumentos["aab"].get<bool>();
         if (argumentos.contains("gradleOnly"))
             cfg.android.soloGenerarProyectoGradle = argumentos["gradleOnly"].get<bool>();
+        if (argumentos.contains("deploy"))
+            cfg.android.desplegarEnDispositivo = argumentos["deploy"].get<bool>();
+        if (argumentos.contains("serial"))
+            cfg.android.serialDispositivo = argumentos["serial"].get<std::string>();
     }
     cfg.onLog = [&](const std::string& linea) {
         std::lock_guard<std::mutex> lock(mutex);
@@ -299,6 +321,217 @@ ResultadoComando toolchainInstalar(const nlohmann::json& argumentos) {
             "toolchain_install_failed", msg, codigosSalida::kFalloGeneral);
         fallo.respuesta.resultado = std::move(out);
         return fallo;
+    }
+    return ResultadoComando::exito(std::move(out));
+}
+
+ResultadoComando exportarInspeccionar(const nlohmann::json& argumentosIn) {
+    namespace fs = std::filesystem;
+    nlohmann::json argumentos = argumentosIn;
+    std::string error;
+    if (!validarArgumentos(argumentos,
+                           {{"project", false, nlohmann::json::value_t::string},
+                            {"name", false, nlohmann::json::value_t::string},
+                            {"path", false, nlohmann::json::value_t::string},
+                            {"outputDir", false, nlohmann::json::value_t::string},
+                            {"apk", false, nlohmann::json::value_t::string},
+                            {"checkScripts", false, nlohmann::json::value_t::boolean}},
+                           error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    std::string proyecto;
+    if (argumentos.contains("project")) {
+        ResultadoComando resProy;
+        if (!resolverProyectoDesdeArgs(argumentos, proyecto, resProy)) return resProy;
+    }
+
+    const std::string nombre = argumentos.value("name", proyecto);
+    const bool verificarScripts = argumentos.value("checkScripts", true);
+    fs::path dirExport;
+    fs::path rutaApk;
+    std::error_code ec;
+    if (argumentos.contains("path") && !argumentos["path"].get<std::string>().empty()) {
+        const fs::path p = argumentos["path"].get<std::string>();
+        if (fs::is_regular_file(p, ec)) {
+            rutaApk = p;
+        } else if (fs::is_directory(p, ec)) {
+            dirExport = p;
+        } else {
+            error = "La ruta indicada en 'path' no existe: " + p.string();
+            registrarErrorOperacional("export_not_found", error);
+            return ResultadoComando::fallo("export_not_found", error, codigosSalida::kRecursoNoEncontrado);
+        }
+    }
+    if (argumentos.contains("apk") && !argumentos["apk"].get<std::string>().empty()) {
+        rutaApk = argumentos["apk"].get<std::string>();
+    }
+    if (argumentos.contains("outputDir") && !argumentos["outputDir"].get<std::string>().empty()) {
+        dirExport = argumentos["outputDir"].get<std::string>();
+    } else if (dirExport.empty() && rutaApk.empty() && !nombre.empty()) {
+        dirExport = fs::path(ProjectPaths::directorioExportaciones()) / nombre;
+    }
+    if (rutaApk.empty() && !dirExport.empty()) {
+        const fs::path dbg = dirExport / "app" / "build" / "outputs" / "apk" / "debug" / "app-debug.apk";
+        const fs::path rel = dirExport / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk";
+        if (fs::is_regular_file(dbg, ec)) rutaApk = dbg;
+        else if (fs::is_regular_file(rel, ec)) rutaApk = rel;
+    }
+
+    const bool hayApk = !rutaApk.empty() && fs::is_regular_file(rutaApk, ec);
+    const bool hayDir = !dirExport.empty() && fs::is_directory(dirExport, ec);
+    if (!hayApk && !hayDir) {
+        error = "No se encontro exportacion ni APK para inspeccionar (indica project, outputDir o apk)";
+        registrarErrorOperacional("export_not_found", error);
+        return ResultadoComando::fallo("export_not_found", error, codigosSalida::kRecursoNoEncontrado);
+    }
+
+    std::set<std::string> archivosEmpaquetados;
+    std::set<std::string> entradasManifiesto;
+    nlohmann::json warnings = nlohmann::json::array();
+    nlohmann::json dotfiles = nlohmann::json::array();
+    bool tieneJuegoExportado = false;
+    bool tieneManifiesto = false;
+    bool tieneBuildId = false;
+    bool tieneInputActions = false;
+    std::string fuente = "directory";
+    unsigned long long apkBytes = 0;
+
+    auto parsearManifiestoTexto = [&](const std::string& contenido) {
+        std::istringstream iss(contenido);
+        std::string linea;
+        while (std::getline(iss, linea)) {
+            while (!linea.empty() && (linea.back() == '\r' || linea.back() == '\n')) linea.pop_back();
+            if (!linea.empty()) entradasManifiesto.insert(linea);
+        }
+    };
+
+    if (hayApk) {
+        fuente = "apk";
+        apkBytes = static_cast<unsigned long long>(fs::file_size(rutaApk, ec));
+        mz_zip_archive zip{};
+        if (!mz_zip_reader_init_file(&zip, rutaApk.string().c_str(), 0)) {
+            return ResultadoComando::fallo("export_inspect_failed",
+                                           "No se pudo abrir el APK como archivo ZIP: " + rutaApk.string(),
+                                           codigosSalida::kFalloGeneral);
+        }
+        const mz_uint total = mz_zip_reader_get_num_files(&zip);
+        const std::string prefijo = "assets/Data/";
+        for (mz_uint i = 0; i < total; ++i) {
+            mz_zip_archive_file_stat st{};
+            if (!mz_zip_reader_file_stat(&zip, i, &st)) continue;
+            const std::string nom(st.m_filename);
+            if (nom.rfind(prefijo, 0) != 0 || st.m_is_directory) continue;
+            const std::string rel = nom.substr(prefijo.size());
+            archivosEmpaquetados.insert(rel);
+            if (rel == "JuegoExportado.json") tieneJuegoExportado = true;
+            else if (rel == "funshi_manifest.txt") {
+                tieneManifiesto = true;
+                std::size_t tam = 0;
+                if (void* ptr = mz_zip_reader_extract_to_heap(&zip, i, &tam, 0)) {
+                    parsearManifiestoTexto(std::string(static_cast<const char*>(ptr), tam));
+                    mz_free(ptr);
+                }
+            } else if (rel == "funshi_build_id.txt") {
+                tieneBuildId = true;
+            } else if (rel == "Data/InputActions.json") {
+                tieneInputActions = true;
+            }
+        }
+        mz_zip_reader_end(&zip);
+    } else {
+        fs::path dataDir = dirExport / "app" / "src" / "main" / "assets" / "Data";
+        if (!fs::is_directory(dataDir, ec)) dataDir = dirExport / "Data";
+        if (!fs::is_directory(dataDir, ec)) dataDir = dirExport;
+        for (const auto& entry : fs::recursive_directory_iterator(dataDir, ec)) {
+            if (ec || !entry.is_regular_file(ec)) continue;
+            const fs::path relPath = fs::relative(entry.path(), dataDir, ec);
+            if (ec || relPath.empty()) continue;
+            const std::string rel = relPath.generic_string();
+            archivosEmpaquetados.insert(rel);
+            if (rel == "JuegoExportado.json") tieneJuegoExportado = true;
+            else if (rel == "funshi_manifest.txt") {
+                tieneManifiesto = true;
+                std::ifstream mf(entry.path(), std::ios::binary);
+                std::ostringstream ss;
+                ss << mf.rdbuf();
+                parsearManifiestoTexto(ss.str());
+            } else if (rel == "funshi_build_id.txt") {
+                tieneBuildId = true;
+            } else if (rel == "Data/InputActions.json") {
+                tieneInputActions = true;
+            }
+            if (!rel.empty() && rel.front() == '.') {
+                dotfiles.push_back(rel);
+                warnings.push_back("Archivo oculto en assets/Data (AAPT2 suele ignorarlo en APK): " + rel);
+            }
+        }
+    }
+
+    if (!tieneJuegoExportado) warnings.push_back("Falta JuegoExportado.json en assets/Data");
+    if (fuente == "apk" && !tieneManifiesto) {
+        warnings.push_back("Falta funshi_manifest.txt en el APK (los assets en subcarpetas no se extraeran en Android)");
+    }
+    if (fuente == "apk" && !tieneBuildId) {
+        warnings.push_back("Falta funshi_build_id.txt en el APK (actualizaciones incrementales podrian omitir resincronizacion)");
+    }
+
+    // Validar que todas las entradas del manifiesto realmente existan en el paquete
+    nlohmann::json missingAssets = nlohmann::json::array();
+    for (const auto& m : entradasManifiesto) {
+        if (archivosEmpaquetados.find(m) == archivosEmpaquetados.end()) {
+            missingAssets.push_back(m);
+            warnings.push_back("Entrada en funshi_manifest.txt ausente en el paquete: " + m);
+        }
+    }
+
+    // Si se indico proyecto, cruzar rutas literales de assets en Scripts/*.cpp
+    if (verificarScripts && !proyecto.empty()) {
+        const fs::path scriptsDir = ProjectPaths::directorioScripts(proyecto);
+        if (fs::is_directory(scriptsDir, ec)) {
+            const std::regex reAsset(
+                R"delim("([A-Za-z0-9_./-]+\.(?:wav|ogg|mp3|flac|png|jpg|jpeg|obj|glb|gltf|html))")delim",
+                std::regex::icase);
+            std::set<std::string> refsScripts;
+            for (const auto& entry : fs::recursive_directory_iterator(scriptsDir, ec)) {
+                if (ec || !entry.is_regular_file(ec)) continue;
+                std::ifstream sf(entry.path(), std::ios::binary);
+                std::ostringstream ss;
+                ss << sf.rdbuf();
+                const std::string contenido = ss.str();
+                for (std::sregex_iterator it(contenido.begin(), contenido.end(), reAsset), end;
+                     it != end; ++it) {
+                    refsScripts.insert((*it)[1].str());
+                }
+            }
+            for (const auto& ref : refsScripts) {
+                if (archivosEmpaquetados.find(ref) == archivosEmpaquetados.end()) {
+                    missingAssets.push_back(ref);
+                    warnings.push_back("Asset referenciado en script no encontrado en exportacion: " + ref);
+                }
+            }
+        }
+    }
+
+    nlohmann::json out = {
+        {"source", fuente},
+        {"valid", warnings.empty() && missingAssets.empty()},
+        {"hasJuegoExportado", tieneJuegoExportado},
+        {"hasAssetManifest", tieneManifiesto},
+        {"hasBuildId", tieneBuildId},
+        {"hasInputActions", tieneInputActions},
+        {"packagedCount", archivosEmpaquetados.size()},
+        {"manifestCount", entradasManifiesto.size()},
+        {"dotfiles", std::move(dotfiles)},
+        {"missingAssets", std::move(missingAssets)},
+        {"warnings", std::move(warnings)},
+    };
+    if (!proyecto.empty()) out["project"] = proyecto;
+    if (hayDir) out["outputDir"] = dirExport.string();
+    if (hayApk) {
+        out["apkPath"] = rutaApk.string();
+        out["apkBytes"] = apkBytes;
     }
     return ResultadoComando::exito(std::move(out));
 }

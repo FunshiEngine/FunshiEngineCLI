@@ -100,5 +100,7 @@ void probarEscenaMotor(const EntornoAislado& env);
 void probarTilemaps(const EntornoAislado& env);
 // PruebasCliDatos.cpp
 void probarComandosDatos(const fs::path& bin, const fs::path& tmp);
+// PruebasCliProductividad.cpp
+void probarProductividadYAndroid(const EntornoAislado& env);
 
 }  // namespace pruebas_cli

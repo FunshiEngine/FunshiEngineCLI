@@ -17,6 +17,8 @@
 #include <algorithm>
 #include <cctype>
 #include <string>
+#include <unordered_set>
+#include <vector>
 
 #include "Comandos/Escena/ComandosEscenaInterno.h"
 #include "Escena/ContextoEscena.h"
@@ -604,6 +606,274 @@ ResultadoComando escenaUiCapaQuitar(const nlohmann::json& argumentosIn) {
         {"layerId", layerId},
         {"removed", true},
         {"remainingLayers", ig->capas().size()},
+    });
+}
+
+ResultadoComando escenaUiGrupoSet(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string proyecto;
+    ResultadoComando resultado;
+    if (!resolverProyectoDesdeArgs(argumentos, proyecto, resultado)) return resultado;
+
+    std::string error;
+    if (!validarArgumentos(argumentos,
+                           {{"id", true, nlohmann::json::value_t::number_unsigned},
+                            {"prefix", false, nlohmann::json::value_t::string},
+                            {"widgetIds", false, nlohmann::json::value_t::array},
+                            {"visible", false, nlohmann::json::value_t::boolean},
+                            {"deltaPosition", false, nlohmann::json::value_t::array},
+                            {"color", false, nlohmann::json::value_t::array},
+                            {"textColor", false, nlohmann::json::value_t::array}},
+                           error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    const std::string prefijo = argumentos.value("prefix", std::string());
+    std::unordered_set<std::string> conjuntoIds;
+    if (argumentos.contains("widgetIds")) {
+        for (const auto& item : argumentos["widgetIds"]) {
+            if (!item.is_string() || item.get<std::string>().empty()) {
+                return ResultadoComando::fallo("invalid_request",
+                                               "widgetIds debe ser un array de textos no vacios",
+                                               codigosSalida::kErrorUso);
+            }
+            conjuntoIds.insert(item.get<std::string>());
+        }
+    }
+    if (prefijo.empty() && conjuntoIds.empty()) {
+        return ResultadoComando::fallo("invalid_request",
+                                       "Indica prefix y/o widgetIds para seleccionar widgets",
+                                       codigosSalida::kErrorUso);
+    }
+
+    const bool tieneVisible = argumentos.contains("visible");
+    const bool tieneDelta = argumentos.contains("deltaPosition");
+    const bool tieneColor = argumentos.contains("color");
+    const bool tieneTextColor = argumentos.contains("textColor");
+    if (!tieneVisible && !tieneDelta && !tieneColor && !tieneTextColor) {
+        return ResultadoComando::fallo(
+            "invalid_request",
+            "Indica al menos una propiedad a modificar (visible, deltaPosition, color o textColor)",
+            codigosSalida::kErrorUso);
+    }
+
+    Vec2UI deltaPos{};
+    if (tieneDelta && !leerVec2(argumentos["deltaPosition"], deltaPos)) {
+        return ResultadoComando::fallo("invalid_request", "deltaPosition debe ser [dx, dy]",
+                                       codigosSalida::kErrorUso);
+    }
+    ColorUI nuevoColor{};
+    if (tieneColor && !leerColor4(argumentos["color"], nuevoColor)) {
+        return ResultadoComando::fallo("invalid_request", "color debe ser [r, g, b, a]",
+                                       codigosSalida::kErrorUso);
+    }
+    ColorUI nuevoColorTexto{};
+    if (tieneTextColor && !leerColor4(argumentos["textColor"], nuevoColorTexto)) {
+        return ResultadoComando::fallo("invalid_request", "textColor debe ser [r, g, b, a]",
+                                       codigosSalida::kErrorUso);
+    }
+    const bool nuevaVisible = tieneVisible ? argumentos["visible"].get<bool>() : true;
+
+    const int id = static_cast<int>(argumentos["id"].get<unsigned>());
+    ContextoEscena contexto(proyecto);
+    GameObject* obj = findObjectById(&contexto.registro(), id);
+    if (!obj) {
+        return ResultadoComando::fallo("not_found", "Objeto no encontrado: " + std::to_string(id),
+                                       codigosSalida::kRecursoNoEncontrado);
+    }
+    UIComponent* ui = obj->getComponent<UIComponent>();
+    if (!ui) {
+        return ResultadoComando::fallo("component_not_found",
+                                       "El objeto " + std::to_string(id) + " no tiene UIComponent",
+                                       codigosSalida::kRecursoNoEncontrado);
+    }
+
+    nlohmann::json modificados = nlohmann::json::array();
+    const std::size_t total = ui->lienzo().widgets().size();
+    for (std::size_t i = 0; i < total; ++i) {
+        WidgetUI w = ui->lienzo().widgets()[i];
+        const bool coincidePrefijo = !prefijo.empty() && w.id.rfind(prefijo, 0) == 0;
+        const bool coincideLista = !conjuntoIds.empty() && conjuntoIds.count(w.id) > 0;
+        if (!coincidePrefijo && !coincideLista) continue;
+
+        if (tieneVisible) w.visible = nuevaVisible;
+        if (tieneDelta) {
+            w.desplazamiento.x += deltaPos.x;
+            w.desplazamiento.y += deltaPos.y;
+        }
+        if (tieneColor) w.color = nuevoColor;
+        if (tieneTextColor) w.colorTexto = nuevoColorTexto;
+        ui->lienzo().actualizar(i, w);
+        modificados.push_back(w.id);
+    }
+
+    if (!modificados.empty()) {
+        obj->setDirty(true);
+        guardarEscena(contexto, proyecto);
+    }
+
+    return ResultadoComando::exito({
+        {"project", proyecto},
+        {"id", obj->getId()},
+        {"count", modificados.size()},
+        {"modified", std::move(modificados)},
+    });
+}
+
+ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string proyecto;
+    ResultadoComando resultado;
+    if (!resolverProyectoDesdeArgs(argumentos, proyecto, resultado)) return resultado;
+
+    std::string error;
+    if (!validarArgumentos(argumentos,
+                           {{"id", false, nlohmann::json::value_t::number_unsigned},
+                            {"name", false, nlohmann::json::value_t::string},
+                            {"width", false, nlohmann::json::value_t::number_unsigned},
+                            {"height", false, nlohmann::json::value_t::number_unsigned},
+                            {"onlyVisible", false, nlohmann::json::value_t::boolean}},
+                           error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    const unsigned ancho = std::max(1u, argumentos.value("width", 1920u));
+    const unsigned alto = std::max(1u, argumentos.value("height", 1080u));
+    const bool soloVisibles = argumentos.value("onlyVisible", true);
+
+    ContextoEscena contexto(proyecto);
+    std::vector<std::pair<GameObject*, UIComponent*>> objetivos;
+    if (argumentos.contains("id")) {
+        const int id = static_cast<int>(argumentos["id"].get<unsigned>());
+        GameObject* obj = findObjectById(&contexto.registro(), id);
+        if (!obj) {
+            return ResultadoComando::fallo("not_found", "Objeto no encontrado: " + std::to_string(id),
+                                           codigosSalida::kRecursoNoEncontrado);
+        }
+        UIComponent* ui = obj->getComponent<UIComponent>();
+        if (!ui) {
+            return ResultadoComando::fallo("component_not_found",
+                                           "El objeto " + std::to_string(id) + " no tiene UIComponent",
+                                           codigosSalida::kRecursoNoEncontrado);
+        }
+        objetivos.push_back({obj, ui});
+    } else if (argumentos.contains("name")) {
+        const std::string nombreBuscado = argumentos["name"].get<std::string>();
+        auto* objs = contexto.registro().getGameObjects();
+        if (objs && !objs->isEmpty()) {
+            for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
+                GameObject* obj = p->getElement();
+                if (!obj) continue;
+                if (std::string(obj->inputName) != nombreBuscado) continue;
+                if (auto* ui = obj->getComponent<UIComponent>()) {
+                    objetivos.push_back({obj, ui});
+                }
+            }
+        }
+        if (objetivos.empty()) {
+            return ResultadoComando::fallo(
+                "not_found",
+                "No se encontro ningun objeto con UIComponent llamado '" + nombreBuscado + "'",
+                codigosSalida::kRecursoNoEncontrado);
+        }
+    } else {
+        auto* objs = contexto.registro().getGameObjects();
+        if (objs && !objs->isEmpty()) {
+            for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
+                GameObject* obj = p->getElement();
+                if (!obj || !obj->estaActivoEnJerarquia()) continue;
+                if (auto* ui = obj->getComponent<UIComponent>()) {
+                    if (ui->estaActivo()) objetivos.push_back({obj, ui});
+                }
+            }
+        }
+    }
+
+    nlohmann::json widgetsJson = nlohmann::json::array();
+    nlohmann::json warnings = nlohmann::json::array();
+
+    struct BotonLayout {
+        int objectId = 0;
+        std::string widgetId;
+        RectUI rect;
+    };
+    std::vector<BotonLayout> botones;
+
+    const float fW = static_cast<float>(ancho);
+    const float fH = static_cast<float>(alto);
+
+    for (const auto& [obj, ui] : objetivos) {
+        const auto& lista = ui->lienzo().widgets();
+        const auto& rects = ui->lienzo().layout(fW, fH);
+        const std::size_t n = std::min(lista.size(), rects.size());
+        for (std::size_t i = 0; i < n; ++i) {
+            const WidgetUI& w = lista[i];
+            if (soloVisibles && !w.visible) continue;
+            const RectUI& r = rects[i];
+            const float right = r.x + r.ancho;
+            const float bottom = r.y + r.alto;
+
+            widgetsJson.push_back({
+                {"objectId", obj->getId()},
+                {"objectName", std::string(obj->inputName)},
+                {"widgetId", w.id},
+                {"type", tipoWidgetATexto(w.tipo)},
+                {"anchor", anclaATexto(w.ancla)},
+                {"visible", w.visible},
+                {"x", r.x},
+                {"y", r.y},
+                {"width", r.ancho},
+                {"height", r.alto},
+                {"right", right},
+                {"bottom", bottom},
+            });
+
+            if (r.x < -0.5f || r.y < -0.5f || right > fW + 0.5f || bottom > fH + 0.5f) {
+                warnings.push_back({
+                    {"type", "out_of_bounds"},
+                    {"objectId", obj->getId()},
+                    {"widgetId", w.id},
+                    {"rect", {r.x, r.y, r.ancho, r.alto}},
+                });
+            }
+
+            if (w.visible && w.tipo == TipoWidgetUI::Boton) {
+                botones.push_back({obj->getId(), w.id, r});
+            }
+        }
+    }
+
+    for (std::size_t i = 0; i < botones.size(); ++i) {
+        for (std::size_t j = i + 1; j < botones.size(); ++j) {
+            const RectUI& a = botones[i].rect;
+            const RectUI& b = botones[j].rect;
+            const float ox = std::min(a.x + a.ancho, b.x + b.ancho) - std::max(a.x, b.x);
+            const float oy = std::min(a.y + a.alto, b.y + b.alto) - std::max(a.y, b.y);
+            if (ox > 0.5f && oy > 0.5f) {
+                warnings.push_back({
+                    {"type", "button_overlap"},
+                    {"objectIdA", botones[i].objectId},
+                    {"a", botones[i].widgetId},
+                    {"objectIdB", botones[j].objectId},
+                    {"b", botones[j].widgetId},
+                    {"overlapWidth", ox},
+                    {"overlapHeight", oy},
+                });
+            }
+        }
+    }
+
+    return ResultadoComando::exito({
+        {"project", proyecto},
+        {"width", ancho},
+        {"height", alto},
+        {"onlyVisible", soloVisibles},
+        {"count", widgetsJson.size()},
+        {"widgets", std::move(widgetsJson)},
+        {"warningCount", warnings.size()},
+        {"warnings", std::move(warnings)},
     });
 }
 

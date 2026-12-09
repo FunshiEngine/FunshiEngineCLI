@@ -25,13 +25,18 @@
 
 #include <Configuracion/ProjectManager.h>
 #include <Configuracion/ProjectPaths.h>
+#include <FileManager/Procesos/Proceso.h>
+#include <Toolchains/GestorToolchains.h>
 
 #include "Nucleo/Registro.h"
 #include "Proyectos/ResolucionProyectos.h"
 #include "Validacion/ValidacionArgs.h"
 
+#include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
 #include "Comandos/ComandosComun.h"
 namespace funshi {
@@ -418,6 +423,385 @@ ResultadoComando proyectoSrcRenombrar(const nlohmann::json& argumentosIn) {
         {"newPath", nuevaRutaRelativa},
         {"type", esDirectorio ? "directory" : "file"},
         {"renamed", true}
+    });
+}
+
+namespace {
+
+fs::path resolverDirectorioSaveLocal(const std::string& nombreProyecto,
+                                     const std::string& saveDirExplicito) {
+    if (!saveDirExplicito.empty()) return fs::path(saveDirExplicito);
+    if (const char* envSave = std::getenv("FUNSHI_SAVE_DIR");
+        envSave && envSave[0] != '\0') {
+        return fs::path(envSave);
+    }
+    return fs::path(ProjectPaths::directorioMemory(nombreProyecto)) / "Saves";
+}
+
+bool validarNombreArchivoSave(const std::string& nombre, std::string& errorOut) {
+    if (nombre.empty()) {
+        errorOut = "'file' no puede estar vacio";
+        return false;
+    }
+    if (nombre.front() == '/' || nombre.front() == '\\' ||
+        nombre.find("..") != std::string::npos ||
+        nombre.find('\0') != std::string::npos) {
+        errorOut = "Nombre de archivo de guardado invalido: " + nombre;
+        return false;
+    }
+    return true;
+}
+
+bool resolverAdbParaSave(const std::string& serialPedido, std::string& adbOut,
+                         std::string& serialOut, ResultadoComando& errOut) {
+    GestorToolchains gestor(ProjectPaths::directorioToolchains());
+    adbOut = gestor.rutaAdb();
+    if (adbOut.empty()) {
+        errOut = ResultadoComando::fallo("adb_unavailable",
+                                         "No se encontro adb para acceder a datos en Android",
+                                         codigosSalida::kFalloGeneral);
+        return false;
+    }
+    if (!serialPedido.empty()) {
+        serialOut = serialPedido;
+        return true;
+    }
+    for (const auto& d : gestor.listarDispositivosAdb()) {
+        if (d.estadoAdb == "device") {
+            serialOut = d.serial;
+            return true;
+        }
+    }
+    errOut = ResultadoComando::fallo("android_no_device",
+                                     "No hay dispositivo Android conectado",
+                                     codigosSalida::kRecursoNoEncontrado);
+    return false;
+}
+
+fs::path logTempSave(const std::string& tag) {
+    std::error_code ec;
+    const auto ts = std::chrono::steady_clock::now().time_since_epoch().count();
+    return fs::temp_directory_path(ec) / (tag + "_" + std::to_string(ts) + ".tmp");
+}
+
+}  // namespace
+
+ResultadoComando proyectoSaveLeer(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string nombreProyecto;
+    ResultadoComando resProy;
+    if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resProy)) return resProy;
+
+    std::string error;
+    if (!validarArgumentos(argumentos,
+                           {{"file", false, nlohmann::json::value_t::string},
+                            {"saveDir", false, nlohmann::json::value_t::string},
+                            {"target", false, nlohmann::json::value_t::string},
+                            {"android", false, nlohmann::json::value_t::boolean},
+                            {"packageName", false, nlohmann::json::value_t::string},
+                            {"serial", false, nlohmann::json::value_t::string}},
+                           error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    const bool enAndroid = argumentos.value("android", false) ||
+                           argumentos.value("target", std::string()) == "android";
+    const std::string archivo = argumentos.value("file", std::string());
+    if (!archivo.empty() && !validarNombreArchivoSave(archivo, error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    std::error_code ec;
+    if (enAndroid) {
+        const std::string pkg = argumentos.value("packageName", std::string());
+        if (pkg.empty()) {
+            return ResultadoComando::fallo("invalid_request",
+                                           "packageName es requerido cuando android=true",
+                                           codigosSalida::kErrorUso);
+        }
+        std::string adb, serial;
+        ResultadoComando errAdb;
+        if (!resolverAdbParaSave(argumentos.value("serial", std::string()), adb, serial, errAdb)) {
+            return errAdb;
+        }
+        const fs::path tmp = logTempSave("funshi_save_get");
+        if (archivo.empty()) {
+            const int rc = Proceso::ejecutar(
+                {adb, "-s", serial, "shell", "run-as", pkg, "ls", "-1", "files"}, tmp.string());
+            std::ifstream in(tmp);
+            std::vector<std::string> lista;
+            std::string l;
+            while (std::getline(in, l)) {
+                while (!l.empty() && (l.back() == '\r' || l.back() == '\n')) l.pop_back();
+                if (!l.empty() && l != "Data") lista.push_back(l);
+            }
+            fs::remove(tmp, ec);
+            if (rc != 0) {
+                return ResultadoComando::fallo("save_read_failed",
+                                               "No se pudo listar files/ en Android para " + pkg,
+                                               codigosSalida::kFalloGeneral);
+            }
+            return ResultadoComando::exito({
+                {"project", nombreProyecto},
+                {"android", true},
+                {"packageName", pkg},
+                {"serial", serial},
+                {"count", lista.size()},
+                {"files", lista},
+            });
+        }
+        const int rc = Proceso::ejecutar(
+            {adb, "-s", serial, "shell", "run-as", pkg, "cat", "files/" + archivo}, tmp.string());
+        std::ifstream in(tmp, std::ios::binary);
+        std::ostringstream ss;
+        ss << in.rdbuf();
+        const std::string contenido = ss.str();
+        fs::remove(tmp, ec);
+        if (rc != 0) {
+            return ResultadoComando::fallo("not_found",
+                                           "No se pudo leer files/" + archivo + " en Android (" + pkg + ")",
+                                           codigosSalida::kRecursoNoEncontrado);
+        }
+        return ResultadoComando::exito({
+            {"project", nombreProyecto},
+            {"android", true},
+            {"packageName", pkg},
+            {"serial", serial},
+            {"file", archivo},
+            {"exists", true},
+            {"content", contenido},
+        });
+    }
+
+    const fs::path dirSave = resolverDirectorioSaveLocal(
+        nombreProyecto, argumentos.value("saveDir", std::string()));
+    if (archivo.empty()) {
+        nlohmann::json lista = nlohmann::json::array();
+        if (fs::is_directory(dirSave, ec)) {
+            for (const auto& entry : fs::recursive_directory_iterator(dirSave, ec)) {
+                if (ec || !entry.is_regular_file(ec)) continue;
+                const auto rel = fs::relative(entry.path(), dirSave, ec);
+                if (!ec) lista.push_back(rel.generic_string());
+            }
+        }
+        return ResultadoComando::exito({
+            {"project", nombreProyecto},
+            {"android", false},
+            {"saveDir", dirSave.string()},
+            {"count", lista.size()},
+            {"files", std::move(lista)},
+        });
+    }
+
+    const fs::path ruta = dirSave / archivo;
+    ResultadoComando errRuta;
+    if (!rutaSegura(dirSave, ruta, "La ruta intenta escapar de saveDir", errRuta)) return errRuta;
+    if (!fs::is_regular_file(ruta, ec)) {
+        return ResultadoComando::exito({
+            {"project", nombreProyecto},
+            {"android", false},
+            {"saveDir", dirSave.string()},
+            {"file", archivo},
+            {"exists", false},
+            {"content", ""},
+        });
+    }
+    std::ifstream in(ruta, std::ios::binary);
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ResultadoComando::exito({
+        {"project", nombreProyecto},
+        {"android", false},
+        {"saveDir", dirSave.string()},
+        {"file", archivo},
+        {"exists", true},
+        {"content", ss.str()},
+    });
+}
+
+ResultadoComando proyectoSaveEscribir(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string nombreProyecto;
+    ResultadoComando resProy;
+    if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resProy)) return resProy;
+
+    std::string error;
+    if (!validarArgumentos(argumentos,
+                           {{"file", true, nlohmann::json::value_t::string},
+                            {"content", true, nlohmann::json::value_t::string},
+                            {"saveDir", false, nlohmann::json::value_t::string},
+                            {"target", false, nlohmann::json::value_t::string},
+                            {"android", false, nlohmann::json::value_t::boolean},
+                            {"packageName", false, nlohmann::json::value_t::string},
+                            {"serial", false, nlohmann::json::value_t::string}},
+                           error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    const std::string archivo = argumentos["file"].get<std::string>();
+    const std::string contenido = argumentos["content"].get<std::string>();
+    if (!validarNombreArchivoSave(archivo, error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    std::error_code ec;
+    const bool enAndroid = argumentos.value("android", false) ||
+                           argumentos.value("target", std::string()) == "android";
+    if (enAndroid) {
+        const std::string pkg = argumentos.value("packageName", std::string());
+        if (pkg.empty()) {
+            return ResultadoComando::fallo("invalid_request",
+                                           "packageName es requerido cuando android=true",
+                                           codigosSalida::kErrorUso);
+        }
+        std::string adb, serial;
+        ResultadoComando errAdb;
+        if (!resolverAdbParaSave(argumentos.value("serial", std::string()), adb, serial, errAdb)) {
+            return errAdb;
+        }
+        const fs::path tmpLocal = logTempSave("funshi_save_push");
+        const fs::path tmpLog = logTempSave("funshi_save_push_log");
+        {
+            std::ofstream out(tmpLocal, std::ios::binary | std::ios::trunc);
+            out.write(contenido.data(), static_cast<std::streamsize>(contenido.size()));
+        }
+        const std::string remotoTmp = "/data/local/tmp/funshi_save_tmp";
+        const int rcPush = Proceso::ejecutar({adb, "-s", serial, "push", tmpLocal.string(), remotoTmp},
+                                             tmpLog.string());
+        int rcCp = -1;
+        if (rcPush == 0) {
+            rcCp = Proceso::ejecutar(
+                {adb, "-s", serial, "shell", "run-as", pkg, "cp", remotoTmp, "files/" + archivo},
+                tmpLog.string());
+            Proceso::ejecutar({adb, "-s", serial, "shell", "rm", "-f", remotoTmp}, tmpLog.string());
+        }
+        fs::remove(tmpLocal, ec);
+        fs::remove(tmpLog, ec);
+        if (rcPush != 0 || rcCp != 0) {
+            return ResultadoComando::fallo("save_write_failed",
+                                           "No se pudo escribir files/" + archivo + " en Android (" + pkg + ")",
+                                           codigosSalida::kFalloEscritura);
+        }
+        return ResultadoComando::exito({
+            {"project", nombreProyecto},
+            {"android", true},
+            {"packageName", pkg},
+            {"serial", serial},
+            {"file", archivo},
+            {"written", true},
+            {"bytesWritten", static_cast<long long>(contenido.size())},
+        });
+    }
+
+    const fs::path dirSave = resolverDirectorioSaveLocal(
+        nombreProyecto, argumentos.value("saveDir", std::string()));
+    const fs::path ruta = dirSave / archivo;
+    ResultadoComando errRuta;
+    if (!rutaSegura(dirSave, ruta, "La ruta intenta escapar de saveDir", errRuta)) return errRuta;
+    fs::create_directories(ruta.parent_path(), ec);
+    std::ofstream out(ruta, std::ios::binary | std::ios::trunc);
+    if (!out) {
+        return ResultadoComando::fallo("save_write_failed",
+                                       "No se pudo escribir " + ruta.string(),
+                                       codigosSalida::kFalloEscritura);
+    }
+    out.write(contenido.data(), static_cast<std::streamsize>(contenido.size()));
+    return ResultadoComando::exito({
+        {"project", nombreProyecto},
+        {"android", false},
+        {"saveDir", dirSave.string()},
+        {"file", archivo},
+        {"path", ruta.string()},
+        {"written", true},
+        {"bytesWritten", static_cast<long long>(contenido.size())},
+    });
+}
+
+ResultadoComando proyectoSaveLimpiar(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string nombreProyecto;
+    ResultadoComando resProy;
+    if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resProy)) return resProy;
+
+    std::string error;
+    if (!validarArgumentos(argumentos,
+                           {{"file", false, nlohmann::json::value_t::string},
+                            {"saveDir", false, nlohmann::json::value_t::string},
+                            {"target", false, nlohmann::json::value_t::string},
+                            {"android", false, nlohmann::json::value_t::boolean},
+                            {"packageName", false, nlohmann::json::value_t::string},
+                            {"serial", false, nlohmann::json::value_t::string}},
+                           error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    const std::string archivo = argumentos.value("file", std::string());
+    if (!archivo.empty() && !validarNombreArchivoSave(archivo, error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    std::error_code ec;
+    const bool enAndroid = argumentos.value("android", false) ||
+                           argumentos.value("target", std::string()) == "android";
+    if (enAndroid) {
+        const std::string pkg = argumentos.value("packageName", std::string());
+        if (pkg.empty() || archivo.empty()) {
+            return ResultadoComando::fallo("invalid_request",
+                                           "packageName y file son requeridos cuando android=true",
+                                           codigosSalida::kErrorUso);
+        }
+        std::string adb, serial;
+        ResultadoComando errAdb;
+        if (!resolverAdbParaSave(argumentos.value("serial", std::string()), adb, serial, errAdb)) {
+            return errAdb;
+        }
+        const fs::path tmpLog = logTempSave("funshi_save_rm");
+        const int rc = Proceso::ejecutar(
+            {adb, "-s", serial, "shell", "run-as", pkg, "rm", "-f", "files/" + archivo},
+            tmpLog.string());
+        fs::remove(tmpLog, ec);
+        if (rc != 0) {
+            return ResultadoComando::fallo("save_clear_failed",
+                                           "No se pudo borrar files/" + archivo + " en Android (" + pkg + ")",
+                                           codigosSalida::kFalloGeneral);
+        }
+        return ResultadoComando::exito({
+            {"project", nombreProyecto},
+            {"android", true},
+            {"packageName", pkg},
+            {"serial", serial},
+            {"file", archivo},
+            {"cleared", true},
+        });
+    }
+
+    const fs::path dirSave = resolverDirectorioSaveLocal(
+        nombreProyecto, argumentos.value("saveDir", std::string()));
+    int borrados = 0;
+    if (!archivo.empty()) {
+        const fs::path ruta = dirSave / archivo;
+        ResultadoComando errRuta;
+        if (!rutaSegura(dirSave, ruta, "La ruta intenta escapar de saveDir", errRuta)) return errRuta;
+        if (fs::remove(ruta, ec)) borrados = 1;
+    } else if (fs::is_directory(dirSave, ec)) {
+        for (const auto& entry : fs::directory_iterator(dirSave, ec)) {
+            if (ec) continue;
+            borrados += static_cast<int>(fs::remove_all(entry.path(), ec));
+        }
+    }
+    return ResultadoComando::exito({
+        {"project", nombreProyecto},
+        {"android", false},
+        {"saveDir", dirSave.string()},
+        {"file", archivo},
+        {"removed", borrados},
+        {"cleared", true},
     });
 }
 
