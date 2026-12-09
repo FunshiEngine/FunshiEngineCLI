@@ -18,6 +18,8 @@
 */
 #include "Nucleo/NucleoCLI.h"
 
+#include <unordered_set>
+
 #include "Comandos/ComandosAgente.h"
 #include "Comandos/Archivos/ComandosArchivos.h"
 #include "Comandos/ComandosAssets.h"
@@ -168,6 +170,27 @@ bool esComandoMutadorEscena(ComandoCLI cmd) noexcept {
 
 }  // namespace
 
+namespace {
+
+thread_local int g_profundidadBatch = 0;
+thread_local std::unordered_set<std::string> g_proyectosValidadosBatch;
+
+}  // namespace
+
+AmbitoBatchEscena::AmbitoBatchEscena() {
+    if (g_profundidadBatch == 0) {
+        g_proyectosValidadosBatch.clear();
+    }
+    ++g_profundidadBatch;
+}
+
+AmbitoBatchEscena::~AmbitoBatchEscena() {
+    if (g_profundidadBatch > 0) --g_profundidadBatch;
+    if (g_profundidadBatch == 0) {
+        g_proyectosValidadosBatch.clear();
+    }
+}
+
 ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
     // Los errores de uso se devuelven solo como respuesta; los operacionales
     // también se registran en el historial compartido.
@@ -186,16 +209,24 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
             std::string proyecto;
             ResultadoComando resTmp;
             if (resolverProyectoDesdeArgs(copiaArgs, proyecto, resTmp)) {
-                int pidEditor = 0;
-                const std::string dirMem = ProjectPaths::directorioMemory(proyecto);
-                if (VigilanteEscenaExterna::hayCambiosSinGuardarEnDisco(dirMem, &pidEditor)) {
-                    const std::string msg =
-                        "El editor (PID " + std::to_string(pidEditor) +
-                        ") tiene cambios sin guardar en la escena de '" + proyecto +
-                        "'. Guardá primero en el editor (Ctrl+S) y volvé a intentar.";
-                    registrarErrorOperacional("editor_unsaved_changes", msg);
-                    return ResultadoComando::fallo("editor_unsaved_changes", msg,
-                                                   codigosSalida::kErrorUso);
+                const bool yaValidadoEnBatch =
+                    (g_profundidadBatch > 0) &&
+                    (g_proyectosValidadosBatch.count(proyecto) > 0);
+                if (!yaValidadoEnBatch) {
+                    int pidEditor = 0;
+                    const std::string dirMem = ProjectPaths::directorioMemory(proyecto);
+                    if (VigilanteEscenaExterna::hayCambiosSinGuardarEnDisco(dirMem, &pidEditor)) {
+                        const std::string msg =
+                            "El editor (PID " + std::to_string(pidEditor) +
+                            ") tiene cambios sin guardar en la escena de '" + proyecto +
+                            "'. Guardá primero en el editor (Ctrl+S) y volvé a intentar.";
+                        registrarErrorOperacional("editor_unsaved_changes", msg);
+                        return ResultadoComando::fallo("editor_unsaved_changes", msg,
+                                                       codigosSalida::kErrorUso);
+                    }
+                    if (g_profundidadBatch > 0) {
+                        g_proyectosValidadosBatch.insert(proyecto);
+                    }
                 }
             }
         }
