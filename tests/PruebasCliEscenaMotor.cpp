@@ -68,7 +68,7 @@ void probarDiagnosticosTail(const EntornoAislado& env, const std::string& P) {
     std::ofstream(anotacion) << nlohmann::json{{"version", 1}, {"raizDatos", raiz.string()}, {"ejecutable", ""}}.dump();
     std::ofstream(raiz / "logs" / "FunshiEngineGL_20260101_000000.log") << "viejo\n";
     {
-        std::ofstream fh(raiz / "logs" / "FunshiEngineGL_20260102_000000.log");
+        std::ofstream fh(raiz / "logs" / "FunshiEngineGL_20260102_000000.log", std::ios::binary);
         for (int i = 1; i <= 120; ++i) fh << "linea " << i << "\r\n";
     }
     fs::last_write_time(raiz / "logs" / "FunshiEngineGL_20260101_000000.log",

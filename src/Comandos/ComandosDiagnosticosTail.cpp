@@ -72,7 +72,7 @@ std::deque<std::string> ultimasLineas(const fs::path& archivo, int cantidad, boo
         for (std::size_t i = bloque.size(); i-- > 0;) {
             if (bloque[i] != '\n') continue;
             std::string linea = bloque.substr(i + 1, finLinea - i - 1);
-            if (!linea.empty() && linea.back() == '\r') linea.pop_back();
+            while (!linea.empty() && linea.back() == '\r') linea.pop_back();
             lineas.push_front(std::move(linea));
             finLinea = i;
         }
@@ -80,7 +80,7 @@ std::deque<std::string> ultimasLineas(const fs::path& archivo, int cantidad, boo
         fin = inicio;
     }
     if (fin == 0 && !resto.empty()) {
-        if (resto.back() == '\r') resto.pop_back();
+        while (!resto.empty() && resto.back() == '\r') resto.pop_back();
         lineas.push_front(resto);
     }
     while (static_cast<int>(lineas.size()) > cantidad) {
