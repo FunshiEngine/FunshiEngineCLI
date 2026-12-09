@@ -51,6 +51,9 @@ int main(int argc, char** argv) {
     fijarVariable("XDG_DATA_HOME", usuario.string());
     fijarVariable("APPDATA", usuario.string());
     fijarVariable("FUNSHI_DATA_DIR", "");
+    // Evita que toolchain.status / android.devices levanten el daemon persistente
+    // de adb en entornos CI/Windows dentro del Job Object de CTest.
+    fijarVariable("FUNSHI_NO_ADB_PROBE", "1");
 
     probarComandosBasicos(bin, tmpDir.ruta());
     probarRecorridoProyecto(bin, tmpDir.ruta());
