@@ -215,6 +215,7 @@ ResultadoComando toolchainEstado(const nlohmann::json& argumentos) {
             {"summary", st.resumen},
             {"basePath", st.rutaBase},
             {"logFile", st.rutaLog},
+            {"requiredDiskMB", st.espacioRequeridoMB},
             {"installable", st.instalableEnMotor},
             {"updatable", st.actualizableEnMotor},
             {"dependencies", std::move(subs)},
@@ -250,6 +251,7 @@ ResultadoComando toolchainEstado(const nlohmann::json& argumentos) {
 
     return ResultadoComando::exito({
         {"toolchainsDir", gestor.raizToolchains()},
+        {"freeDiskMB", gestor.espacioLibreMB()},
         {"count", lista.size()},
         {"toolchains", std::move(lista)},
         {"devices", std::move(dispositivos)},
@@ -287,6 +289,7 @@ ResultadoComando toolchainInstalar(const nlohmann::json& argumentos) {
         {"target", claveDeToolchain(id)},
         {"update", actualizar},
         {"toolchainsDir", gestor.raizToolchains()},
+        {"logFile", gestor.rutaLogDe(id)},
         {"installed", ok},
         {"message", msg},
         {"log", std::move(logJson)},
