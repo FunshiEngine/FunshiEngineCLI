@@ -363,6 +363,7 @@ target_include_directories(cli-tests PRIVATE
     ${FUNSHI_ENGINE_TESTS_DIR}
 )
 add_test(NAME cli-tests COMMAND cli-tests)
+set_tests_properties(cli-tests PROPERTIES TIMEOUT 180)
 funshi_copiar_dll_mingw(cli-tests)
 
 # Pruebas del agente sin modelo real: RAG, herramientas, subagentes y
@@ -383,4 +384,5 @@ add_executable(agente-tests
 )
 target_link_libraries(agente-tests PRIVATE funshi_cli_core)
 add_test(NAME agente-tests COMMAND agente-tests)
+set_tests_properties(agente-tests PROPERTIES TIMEOUT 180)
 funshi_copiar_dll_mingw(agente-tests)
