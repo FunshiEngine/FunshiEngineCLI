@@ -214,6 +214,7 @@ ResultadoComando toolchainEstado(const nlohmann::json& argumentos) {
             {"ready", st.estado == EstadoToolchain::Listo},
             {"summary", st.resumen},
             {"basePath", st.rutaBase},
+            {"logFile", st.rutaLog},
             {"installable", st.instalableEnMotor},
             {"updatable", st.actualizableEnMotor},
             {"dependencies", std::move(subs)},
