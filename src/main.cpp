@@ -43,6 +43,10 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 namespace {
 
 // Escribe la respuesta a stdout en una sola línea.
@@ -62,6 +66,17 @@ int errorUso(const std::string& codigo, const std::string& mensaje,
 }  // namespace
 
 int main(int argc, char* argv[]) {
+#ifdef _WIN32
+    // Evita que subprocesos lanzados con herencia de handles (como el daemon
+    // persistente de adb) hereden las tuberías stdout/stderr del llamador
+    // (CTest, editor o scripts) y bloqueen su cierre al terminar FunshiCLI.
+    for (DWORD stdId : {STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE}) {
+        HANDLE h = GetStdHandle(stdId);
+        if (h != nullptr && h != INVALID_HANDLE_VALUE) {
+            SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+        }
+    }
+#endif
     funshi::util::instalarManejadorCrash();
     // --data-dir debe aplicarse antes que cualquier resolución de proyectos y
     // tiene prioridad sobre la configuración guardada y FUNSHI_DATA_DIR.
