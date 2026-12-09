@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
 #include <chrono>
 #include <deque>
 #include <filesystem>
@@ -262,13 +263,17 @@ ResultadoComando toolchainEstado(const nlohmann::json& argumentos) {
     }
 
     nlohmann::json dispositivos = nlohmann::json::array();
-    for (const auto& d : gestor.listarDispositivosAdb()) {
-        dispositivos.push_back({
-            {"serial", d.serial},
-            {"model", d.modelo},
-            {"state", d.estadoAdb},
-            {"emulator", d.esEmulador},
-        });
+    const char* omitirAdbEnv = std::getenv("FUNSHI_NO_ADB_PROBE");
+    const bool omitirAdb = (omitirAdbEnv != nullptr && std::string(omitirAdbEnv) == "1");
+    if (!omitirAdb) {
+        for (const auto& d : gestor.listarDispositivosAdb()) {
+            dispositivos.push_back({
+                {"serial", d.serial},
+                {"model", d.modelo},
+                {"state", d.estadoAdb},
+                {"emulator", d.esEmulador},
+            });
+        }
     }
 
     return ResultadoComando::exito({

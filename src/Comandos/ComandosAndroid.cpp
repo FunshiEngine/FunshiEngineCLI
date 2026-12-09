@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -116,7 +117,9 @@ ResultadoComando androidDispositivos(const nlohmann::json& argumentos) {
     GestorToolchains gestor(ProjectPaths::directorioToolchains());
     const std::string adb = gestor.rutaAdb();
     nlohmann::json lista = nlohmann::json::array();
-    if (!adb.empty()) {
+    const char* omitirAdbEnv = std::getenv("FUNSHI_NO_ADB_PROBE");
+    const bool omitirAdb = (omitirAdbEnv != nullptr && std::string(omitirAdbEnv) == "1");
+    if (!adb.empty() && !omitirAdb) {
         for (const auto& d : gestor.listarDispositivosAdb()) {
             lista.push_back({
                 {"serial", d.serial},
