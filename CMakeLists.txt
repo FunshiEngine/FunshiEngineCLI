@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.18)
 
-project(FunshiEngineCLI VERSION 0.6.1 LANGUAGES C CXX)
+project(FunshiEngineCLI VERSION 0.6.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -259,7 +259,7 @@ if(WIN32)
 endif()
 
 target_compile_definitions(funshi_cli_core PUBLIC
-    FUNSHI_VERSION="0.6.1"
+    FUNSHI_VERSION="0.6.2"
 )
 
 target_link_libraries(funshi_cli_core PUBLIC
