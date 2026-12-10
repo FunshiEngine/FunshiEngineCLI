@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.18)
 
-project(FunshiEngineCLI VERSION 0.6.1 LANGUAGES C CXX)
+project(FunshiEngineCLI VERSION 0.6.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,15 +39,12 @@ else()
 endif()
 
 # Generadores e inspectores de assets (imagenes, texturas PBR, skybox, mallas,
-# sonidos, musica y terrenos): viven en el repositorio FunshiEngineAssets para
-# no duplicar codigo ni acoplar dependencias pesadas a la CLI.
-# El motor ya trae su propia copia (External/FunshiEngineAssets, la version que
-# su codigo necesita): si la agrego, no se agrega otra (el target se repetiria y
-# la configuracion falla).
+# sonidos, musica y terrenos): llegan a traves del submodulo del motor
+# (extern/FunshiEngine/FunshiEngineGL/External/FunshiEngineAssets) para que
+# motor y CLI compartan exactamente el mismo commit. Se mantiene un respaldo
+# defensivo si el motor no definio el target funshi_assets.
 if(TARGET funshi_assets)
     message(STATUS "FunshiEngineAssets: se usa la copia que trae el motor")
-elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/FunshiEngineAssets/CMakeLists.txt")
-    add_subdirectory(extern/FunshiEngineAssets EXCLUDE_FROM_ALL)
 elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../FunshiEngineAssets/CMakeLists.txt")
     add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../FunshiEngineAssets"
                      "${CMAKE_CURRENT_BINARY_DIR}/_deps/funshi_assets-build"
@@ -262,7 +259,7 @@ if(WIN32)
 endif()
 
 target_compile_definitions(funshi_cli_core PUBLIC
-    FUNSHI_VERSION="0.6.1"
+    FUNSHI_VERSION="0.6.2"
 )
 
 target_link_libraries(funshi_cli_core PUBLIC

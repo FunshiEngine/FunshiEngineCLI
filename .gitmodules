@@ -1,7 +1,4 @@
 [submodule "extern/FunshiEngine"]
 	path = extern/FunshiEngine
 	url = https://github.com/FunshiEngine/FunshiEngineOpenGL.git
-[submodule "extern/FunshiEngineAssets"]
-	path = extern/FunshiEngineAssets
-	url = https://github.com/FunshiEngine/FunshiEngineAssets.git
-	branch = main
+	branch = develop

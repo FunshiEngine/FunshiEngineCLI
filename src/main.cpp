@@ -101,6 +101,9 @@ int main(int argc, char* argv[]) {
         }
         cfg.aplicarRutasEntorno();
     }
+    // Publica la ubicacion de FunshiCLI en <FUNSHI_HOME>/registry/cli.json
+    // para autodescubrimiento desde FunshiEngineMCP y FunshiEngineAI.
+    funshi::registrarCliEnEcosistema();
     // cURL debe inicializarse una vez antes de que existan hilos de red.
     funshi::agente::llm::http::inicializarCurl();
 
@@ -123,6 +126,7 @@ int main(int argc, char* argv[]) {
     std::string comandoDirecto;
     std::vector<funshi::Token> tokensDirectos;
     bool stdinSolicitud = false;
+    bool modoServeJsonl = false;
     bool modoTui = false;
     bool modoChat = false;
     for (int i = 1; i < argc; ++i) {
@@ -133,6 +137,8 @@ int main(int argc, char* argv[]) {
             ++i;  // ya aplicado al arranque
         } else if (argumento == "--request") {
             stdinSolicitud = true;
+        } else if (argumento == "--serve-jsonl") {
+            modoServeJsonl = true;
         } else if (argumento == "--request-file" && i + 1 < argc) {
             archivoSolicitud = argv[++i];
         } else if (argumento == "--tui") {
@@ -162,6 +168,55 @@ int main(int argc, char* argv[]) {
             return errorUso("invalid_arguments",
                             "Argumento no reconocido o incompleto: " + argumento, 2);
         }
+    }
+    if (modoServeJsonl) {
+        if (modoTui || modoChat || stdinSolicitud || !archivoSolicitud.empty() || !comandoDirecto.empty()) {
+            return errorUso("invalid_arguments",
+                            "--serve-jsonl no puede combinarse con --tui, --chat, --request, --request-file ni comandos directos", 2);
+        }
+        std::string linea;
+        while (std::getline(std::cin, linea)) {
+            if (!linea.empty() && linea.back() == '\r') linea.pop_back();
+            const std::size_t primero = linea.find_first_not_of(" \t");
+            if (primero == std::string::npos) continue;
+            nlohmann::json jsonLinea;
+            try {
+                jsonLinea = nlohmann::json::parse(linea);
+            } catch (const nlohmann::json::exception& ex) {
+                imprimirJson(funshi::Respuesta::fallo("invalid_json", ex.what()));
+                std::cout.flush();
+                continue;
+            }
+            if (!jsonLinea.is_object() || !jsonLinea.contains("command") ||
+                !jsonLinea["command"].is_string()) {
+                funshi::Respuesta resp = funshi::Respuesta::fallo(
+                    "invalid_request", "La solicitud requiere un campo command de tipo string");
+                if (jsonLinea.is_object() && jsonLinea.contains("id")) resp.id = jsonLinea["id"];
+                imprimirJson(resp);
+                std::cout.flush();
+                continue;
+            }
+            funshi::Solicitud sol;
+            sol.comando = jsonLinea["command"].get<std::string>();
+            sol.argumentos = jsonLinea.value("args", nlohmann::json::object());
+            if (!sol.argumentos.is_object()) {
+                funshi::Respuesta resp = funshi::Respuesta::fallo(
+                    "invalid_request", "args debe ser un objeto JSON");
+                if (jsonLinea.contains("id")) resp.id = jsonLinea["id"];
+                imprimirJson(resp);
+                std::cout.flush();
+                continue;
+            }
+            sol.rutaProyecto = rutaProyecto;
+            if (jsonLinea.contains("id")) sol.id = jsonLinea["id"];
+            funshi::ResultadoComando res = funshi::ejecutarSolicitud(sol);
+            if (res.respuesta.id == std::nullopt && sol.id.has_value()) {
+                res.respuesta.id = sol.id;
+            }
+            imprimirJson(res.respuesta);
+            std::cout.flush();
+        }
+        return 0;
     }
     // La TUI toma la terminal completa y no admite solicitud adjunta.
     if (modoTui) {

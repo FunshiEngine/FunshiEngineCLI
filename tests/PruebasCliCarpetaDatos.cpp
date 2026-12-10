@@ -54,10 +54,26 @@ void probarCarpetaDatos(const fs::path& bin, const fs::path& tmp) {
     fijarVariable("FUNSHI_CONFIG_DIR", (trabajo / ".agentes").string());
     int rc = 0;
 
-    // Sin nada: junto al ejecutable, como siempre.
-    nlohmann::json j = env.ejecutar("datos-ejecutable", solicitudJson("project.list"), rc);
-    CHECK(rc == 0 && resultado(j).value("dataRootOrigin", "") == "executable",
-          "carpeta de datos: sin config ni editor queda junto al ejecutable");
+    // Sin nada: usa la raiz compartida del ecosistema (<FUNSHI_HOME>/FunshiEngine-DATA)
+    // y publica registry/cli.json para autodescubrimiento de MCP/AI.
+    nlohmann::json j = env.ejecutar("datos-ecosistema", solicitudJson("project.list"), rc);
+    const fs::path esperadoEcosistema = usuario / "FunshiEngine" / "FunshiEngine-DATA";
+    CHECK(rc == 0 && resultado(j).value("dataRootOrigin", "") == "ecosystem" &&
+              mismaRuta(resultado(j).value("dataRoot", ""), esperadoEcosistema),
+          "carpeta de datos: sin config ni editor usa FUNSHI_HOME/FunshiEngine-DATA");
+    const nlohmann::json regCli = leerJson(usuario / "FunshiEngine" / "registry" / "cli.json");
+    CHECK(regCli.is_object() && regCli.value("tool", "") == "cli" &&
+              regCli.value("schemaVersion", 0) == 1,
+          "carpeta de datos: registra registry/cli.json en FUNSHI_HOME");
+
+    // FUNSHI_HOME explicito redirige la raiz compartida.
+    const fs::path funshiHomeCustom = base / "funshi-home-custom";
+    fijarVariable("FUNSHI_HOME", funshiHomeCustom.string());
+    j = env.ejecutar("datos-funshi-home", solicitudJson("project.list"), rc);
+    CHECK(rc == 0 && resultado(j).value("dataRootOrigin", "") == "ecosystem" &&
+              mismaRuta(resultado(j).value("dataRoot", ""), funshiHomeCustom / "FunshiEngine-DATA"),
+          "carpeta de datos: FUNSHI_HOME redirige la raiz compartida");
+    fijarVariable("FUNSHI_HOME", "");
 
     // El editor anoto la suya: la CLI crea el proyecto ahi.
     anotarMotor(usuario, motor);
@@ -140,6 +156,35 @@ void probarCarpetaDatos(const fs::path& bin, const fs::path& tmp) {
                         solicitudJson("project.config.get", {{"project", "ConBandera"}}), rc);
     CHECK(rc == 0 && resultado(j).value("name", "") == "ConBandera",
           "--project se ignora si la solicitud trae args.project");
+
+    // Modo --serve-jsonl: multiples solicitudes JSONL en una sola sesion (MCP bridge).
+    const fs::path entradaJsonl = tmp / "serve_jsonl.in";
+    const fs::path salidaJsonl = tmp / "serve_jsonl.out";
+    {
+        std::ofstream in(entradaJsonl, std::ios::binary | std::ios::trunc);
+        in << "{\"id\":1,\"command\":\"version\"}\n"
+           << "\n"
+           << "{\"id\":2,\"command\":\"project.list\"}\n"
+           << "{json roto\n";
+    }
+    const std::string cmdJsonl = "\"" + bin.string() + "\" --data-dir \"" + bandera.string() +
+                                 "\" --serve-jsonl < \"" + entradaJsonl.string() + "\" > \"" +
+                                 salidaJsonl.string() + "\" 2>&1";
+    const int rcJsonl = codigoSalidaSistema(std::system(cmdJsonl.c_str()));
+    std::vector<nlohmann::json> lineasResp;
+    {
+        std::ifstream out(salidaJsonl, std::ios::binary);
+        std::string linea;
+        while (std::getline(out, linea)) {
+            if (!linea.empty() && linea.back() == '\r') linea.pop_back();
+            if (!linea.empty()) lineasResp.push_back(nlohmann::json::parse(linea, nullptr, false));
+        }
+    }
+    CHECK(rcJsonl == 0 && lineasResp.size() == 3 &&
+              esRespuestaOk(lineasResp[0]) && lineasResp[0].value("id", 0) == 1 &&
+              esRespuestaOk(lineasResp[1]) && lineasResp[1].value("id", 0) == 2 &&
+              !esRespuestaOk(lineasResp[2]) && codigoError(lineasResp[2]) == "invalid_json",
+          "--serve-jsonl procesa varias solicitudes por linea sin abortar ante errores");
 }
 
 }  // namespace pruebas_cli

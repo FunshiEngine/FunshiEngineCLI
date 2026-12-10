@@ -28,8 +28,9 @@ enum class OrigenCarpetaDatos {
     Bandera,     // --data-dir de la linea de comandos (maxima prioridad)
     Config,      // projectsDataDir de la configuracion de la CLI
     Entorno,     // FUNSHI_DATA_DIR puesto por el usuario antes de arrancar
-    Motor,       // la que anoto el editor al arrancar (ubicacion-motor.json)
-    Ejecutable,  // junto al ejecutable de la CLI (el valor del motor si no hay nada)
+    Motor,       // la que anoto el editor al arrancar (registry/engine.json o ubicacion-motor.json)
+    Ecosistema,  // <FUNSHI_HOME>/FunshiEngine-DATA (raiz compartida del ecosistema)
+    Ejecutable,  // junto al ejecutable de la CLI (solo con .funshi-portable o sin FUNSHI_HOME)
 };
 
 struct CarpetaDatos {
@@ -38,12 +39,27 @@ struct CarpetaDatos {
     std::string aviso;  // por que se descarto una opcion (ruta de otro sistema)
 };
 
-// Orden: configuracion > entorno > editor > junto al ejecutable. Una ruta de
-// la configuracion que es de otro sistema operativo (/home/... en Windows o
-// C:\... en Linux) se descarta con aviso: si no, se crearia una carpeta
-// equivocada (C:\home\...). Pura: no toca el entorno.
+// Raiz compartida del ecosistema (FUNSHI_HOME):
+//   1. Variable de entorno FUNSHI_HOME
+//   2. Windows: %LOCALAPPDATA%\FunshiEngine (respaldo %APPDATA%\FunshiEngine)
+//   3. Linux/macOS: $XDG_DATA_HOME/FunshiEngine (respaldo ~/.local/share/FunshiEngine)
+std::string directorioFunshiHome();
+
+// Registra el binario y la raiz de datos de la CLI en <FUNSHI_HOME>/registry/cli.json
+// de forma atomica (best-effort: nunca falla el arranque si el disco es de solo lectura).
+void registrarCliEnEcosistema();
+
+// Lee el registro del editor desde <FUNSHI_HOME>/registry/engine.json con
+// respaldo al archivo legacy ubicacion-motor.json.
+bool leerRegistroMotor(std::string& raizDatos, std::string& ejecutable, std::string& archivoRegistro);
+
+// Orden: configuracion > entorno > editor > ecosistema (FUNSHI_HOME) > ejecutable.
+// Una ruta de la configuracion que es de otro sistema operativo (/home/... en
+// Windows o C:\... en Linux) se descarta con aviso: si no, se crearia una
+// carpeta equivocada (C:\home\...). Pura: no toca el entorno.
 CarpetaDatos elegirCarpetaDatos(const std::string& config, const std::string& entorno,
-                                const std::string& motor);
+                                const std::string& motor,
+                                const std::string& ecosistema = std::string());
 
 // true si la ruta es absoluta en otro sistema operativo.
 bool esRutaDeOtroSistema(const std::string& ruta);

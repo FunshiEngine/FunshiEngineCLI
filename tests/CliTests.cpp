@@ -50,6 +50,8 @@ int main(int argc, char** argv) {
     fs::create_directories(usuario);
     fijarVariable("XDG_DATA_HOME", usuario.string());
     fijarVariable("APPDATA", usuario.string());
+    fijarVariable("LOCALAPPDATA", usuario.string());
+    fijarVariable("FUNSHI_HOME", "");
     fijarVariable("FUNSHI_DATA_DIR", "");
     // Evita que toolchain.status / android.devices levanten el daemon persistente
     // de adb en entornos CI/Windows dentro del Job Object de CTest.
