@@ -159,6 +159,14 @@ enum class ComandoCLI {
     AndroidLogcat,
     AndroidCaptura,
     ExportarInspeccionar,
+    AssetPixelRender,
+    AssetPixelQuantize,
+    AssetPixelPalette,
+    AssetPixelTileset,
+    AssetPixelGenerate,
+    AssetTerrainGenerate,
+    AssetTerrainInfo,
+    AssetTerrainResize,
     Desconocido
 };
 

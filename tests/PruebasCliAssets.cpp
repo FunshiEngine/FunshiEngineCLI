@@ -133,6 +133,86 @@ void probarAssets(const EntornoAislado& env)
     obj = env.ejecutar("av-get-script", solicitudJson("scene.object.get", {{"project", P}, {"id", 1}}), rc);
     CHECK(rc == 0 && componente(obj, "Script").value("scriptPath", "") == "Scripts/Mover.cpp",
           "scene.object.addcomponent: la ruta del script queda relativa a src/ aunque llegue con src<Proyecto>/");
+
+    // Pixel art: render, palette, quantize, tileset 16 + validacion Tiled.
+    const auto pxRender = env.ejecutar(
+        "px-render",
+        solicitudJson("asset.pixel.render",
+                      {{"project", P},
+                       {"path", "Sprites/tile_base.png"},
+                       {"width", 16},
+                       {"height", 16},
+                       {"palettePreset", "terreno16"},
+                       {"ops",
+                        {{{"op", "fill_rect"}, {"x1", 0}, {"y1", 0}, {"x2", 15}, {"y2", 15}, {"color", 3}},
+                         {{"op", "noise_rect"}, {"x1", 0}, {"y1", 0}, {"x2", 15}, {"y2", 15}, {"colors", {2, 3, 4}}, {"seed", 5}}}}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(pxRender) && pxRender["result"].value("opsApplied", 0) == 2 &&
+              pxRender["result"]["grid"].size() == 16,
+          "asset.pixel.render crea PNG de pixel art y grilla ASCII");
+
+    const auto pxPal = env.ejecutar(
+        "px-palette",
+        solicitudJson("asset.pixel.palette", {{"project", P}, {"path", "Sprites/tile_base.png"}, {"maxColors", 8}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(pxPal) && pxPal["result"].value("count", 0) >= 2,
+          "asset.pixel.palette extrae paleta dominante de imagen en src/");
+
+    const auto pxQuant = env.ejecutar(
+        "px-quantize",
+        solicitudJson("asset.pixel.quantize",
+                      {{"project", P},
+                       {"input", "Sprites/tile_base.png"},
+                       {"path", "Sprites/tile_8x8.png"},
+                       {"scaleFactor", 2},
+                       {"method", "cell_mode"},
+                       {"maxColors", 4}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(pxQuant) && pxQuant["result"].value("width", 0) == 8 &&
+              pxQuant["result"].value("height", 0) == 8,
+          "asset.pixel.quantize reduce y cuantiza en src/");
+
+    const auto pxTiles = env.ejecutar(
+        "px-tileset",
+        solicitudJson("asset.pixel.tileset",
+                      {{"project", P},
+                       {"input", "Sprites/tile_base.png"},
+                       {"spritesheet", "Tiles/tierra_sheet.png"},
+                       {"tilesetJson", "Tiles/tierra_sheet.json"},
+                       {"name", "tierra"}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(pxTiles) && pxTiles["result"].value("variantCount", 0) == 16,
+          "asset.pixel.tileset genera 16 variantes autotile + Tiled JSON");
+
+    const auto pxVal = env.ejecutar(
+        "px-tileset-val",
+        solicitudJson("asset.tileset.validate", {{"project", P}, {"path", "Tiles/tierra_sheet.json"}}), rc);
+    CHECK(rc == 0 && esRespuestaOk(pxVal) && pxVal["result"].value("valid", false) &&
+              pxVal["result"].value("expectedTileCount", 0) == 16,
+          "asset.tileset.validate aprueba el tileset generado por asset.pixel.tileset");
+
+    // Terrenos procedurales (.ftern): generate, info y resize.
+    const auto terGen = env.ejecutar(
+        "ter-gen",
+        solicitudJson("asset.terrain.generate",
+                      {{"project", P}, {"path", "Terrenos/isla.ftern"}, {"preset", "islas"}, {"resolution", 33}, {"seed", 9}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(terGen) && terGen["result"].value("resolution", 0) == 33,
+          "asset.terrain.generate crea terreno .ftern en src/");
+
+    const auto terInfo = env.ejecutar(
+        "ter-info",
+        solicitudJson("asset.terrain.info", {{"project", P}, {"path", "Terrenos/isla.ftern"}}), rc);
+    CHECK(rc == 0 && esRespuestaOk(terInfo) && terInfo["result"]["terrain"].value("resolution", 0) == 33,
+          "asset.terrain.info inspecciona .ftern");
+
+    const auto terRes = env.ejecutar(
+        "ter-resize",
+        solicitudJson("asset.terrain.resize",
+                      {{"project", P}, {"input", "Terrenos/isla.ftern"}, {"path", "Terrenos/isla_65.ftern"}, {"resolution", 65}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(terRes) && terRes["result"].value("resolution", 0) == 65,
+          "asset.terrain.resize redimensiona .ftern de 33 a 65");
 }
 
 }  // namespace pruebas_cli

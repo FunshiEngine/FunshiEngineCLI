@@ -11,6 +11,7 @@
 
 #include "Comandos/ComandosBorrado.h"
 #include "Comandos/ComandosComun.h"
+#include "Comandos/ComandosPixelArt.h"
 #include "Escena/ContextoEscena.h"
 #include "Nucleo/Registro.h"
 #include <funshi_assets/GeneradorMallas.h>
@@ -35,8 +36,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr int kLadoMaximo = 1024;
-constexpr double kDuracionMaxima = 10.0;
+constexpr int kLadoMaximo = 2048;
+constexpr double kDuracionMaxima = 30.0;
 
 ResultadoComando falloUso(const std::string& codigo, const std::string& mensaje) {
     registrarErrorUso(codigo, mensaje);
@@ -569,6 +570,12 @@ ResultadoComando assetsCrearLote(const nlohmann::json& argumentosIn) {
             r = assetSkyboxCrear(subArgs);
         } else if (kind == "music" || kind == "musica") {
             r = assetMusicaCrear(subArgs);
+        } else if (kind == "pixel_canvas" || kind == "pixel" || kind == "pixel_art") {
+            r = assetPixelRender(subArgs);
+        } else if (kind == "pixel_tileset" || kind == "autotile") {
+            r = assetPixelTileset(subArgs);
+        } else if (kind == "terrain" || kind == "terreno") {
+            r = assetTerrainGenerate(subArgs);
         }
 
         if (r.respuesta.correcta) {

@@ -160,6 +160,14 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"android.logcat", ComandoCLI::AndroidLogcat},
         {"android.screenshot", ComandoCLI::AndroidCaptura},
         {"export.inspect", ComandoCLI::ExportarInspeccionar},
+        {"asset.pixel.render", ComandoCLI::AssetPixelRender},
+        {"asset.pixel.quantize", ComandoCLI::AssetPixelQuantize},
+        {"asset.pixel.palette", ComandoCLI::AssetPixelPalette},
+        {"asset.pixel.tileset", ComandoCLI::AssetPixelTileset},
+        {"asset.pixel.generate", ComandoCLI::AssetPixelGenerate},
+        {"asset.terrain.generate", ComandoCLI::AssetTerrainGenerate},
+        {"asset.terrain.info", ComandoCLI::AssetTerrainInfo},
+        {"asset.terrain.resize", ComandoCLI::AssetTerrainResize},
     };
     return mapa;
 }
@@ -305,6 +313,14 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::AndroidLogcat: return "android.logcat";
         case ComandoCLI::AndroidCaptura: return "android.screenshot";
         case ComandoCLI::ExportarInspeccionar: return "export.inspect";
+        case ComandoCLI::AssetPixelRender: return "asset.pixel.render";
+        case ComandoCLI::AssetPixelQuantize: return "asset.pixel.quantize";
+        case ComandoCLI::AssetPixelPalette: return "asset.pixel.palette";
+        case ComandoCLI::AssetPixelTileset: return "asset.pixel.tileset";
+        case ComandoCLI::AssetPixelGenerate: return "asset.pixel.generate";
+        case ComandoCLI::AssetTerrainGenerate: return "asset.terrain.generate";
+        case ComandoCLI::AssetTerrainInfo: return "asset.terrain.info";
+        case ComandoCLI::AssetTerrainResize: return "asset.terrain.resize";
         case ComandoCLI::Desconocido: return std::string();
     }
     return std::string();
@@ -443,6 +459,14 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::AndroidLogcat,
         ComandoCLI::AndroidCaptura,
         ComandoCLI::ExportarInspeccionar,
+        ComandoCLI::AssetPixelRender,
+        ComandoCLI::AssetPixelQuantize,
+        ComandoCLI::AssetPixelPalette,
+        ComandoCLI::AssetPixelTileset,
+        ComandoCLI::AssetPixelGenerate,
+        ComandoCLI::AssetTerrainGenerate,
+        ComandoCLI::AssetTerrainInfo,
+        ComandoCLI::AssetTerrainResize,
     };
     return lista;
 }

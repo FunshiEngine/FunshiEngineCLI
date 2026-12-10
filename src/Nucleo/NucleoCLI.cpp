@@ -25,6 +25,7 @@
 #include "Comandos/Archivos/ComandosArchivos.h"
 #include "Comandos/ComandosAssets.h"
 #include "Comandos/ComandosAssetsVista.h"
+#include "Comandos/ComandosPixelArt.h"
 #include "Comandos/ComandosBatch.h"
 #include "Comandos/ComandosComun.h"
 #include "Comandos/ComandosExportar.h"
@@ -423,6 +424,22 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return assetSpriteSlice(argumentos);
             case ComandoCLI::AssetTilesetValidar:
                 return assetTilesetValidar(argumentos);
+            case ComandoCLI::AssetPixelRender:
+                return assetPixelRender(argumentos);
+            case ComandoCLI::AssetPixelQuantize:
+                return assetPixelQuantize(argumentos);
+            case ComandoCLI::AssetPixelPalette:
+                return assetPixelPalette(argumentos);
+            case ComandoCLI::AssetPixelTileset:
+                return assetPixelTileset(argumentos);
+            case ComandoCLI::AssetPixelGenerate:
+                return assetPixelGenerate(argumentos);
+            case ComandoCLI::AssetTerrainGenerate:
+                return assetTerrainGenerate(argumentos);
+            case ComandoCLI::AssetTerrainInfo:
+                return assetTerrainInfo(argumentos);
+            case ComandoCLI::AssetTerrainResize:
+                return assetTerrainResize(argumentos);
             case ComandoCLI::ScriptListar:
                 return scriptListar(argumentos);
             case ComandoCLI::ScriptCompilar:

@@ -21,6 +21,30 @@ set(BUILD_RUNTIME ON CACHE BOOL "" FORCE)
 # MSYS2 esos runtimes no linkean, así que aquí se desactivan.
 set(ENABLE_ASAN OFF CACHE BOOL "" FORCE)
 
+# FunshiEngineAssets v0.2.0 (pixel art + puente IA + terrenos):
+# se carga antes del motor (que ya tiene `if(NOT TARGET funshi_assets)`) usando
+# el repo hermano en desarrollo o FetchContent al commit publicado en CI.
+option(FUNSHI_CLI_PREFER_SIBLING_ASSETS "Priorizar ../FunshiEngineAssets en desarrollo multi-repo" ON)
+set(FUNSHI_ASSETS_BUNDLE_MINIZ OFF CACHE BOOL "" FORCE)
+set(FUNSHI_ASSETS_BUNDLE_STB_IMPL OFF CACHE BOOL "" FORCE)
+set(FUNSHI_ASSETS_BUILD_CLI OFF CACHE BOOL "" FORCE)
+set(FUNSHI_ASSETS_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(FUNSHI_ASSETS_ENABLE_AI ON CACHE BOOL "" FORCE)
+if(FUNSHI_CLI_PREFER_SIBLING_ASSETS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../FunshiEngineAssets/CMakeLists.txt")
+    add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../FunshiEngineAssets"
+                     "${CMAKE_CURRENT_BINARY_DIR}/_deps/funshi_assets-sibling"
+                     EXCLUDE_FROM_ALL)
+    message(STATUS "FunshiEngineAssets: se prioriza el repositorio hermano ../FunshiEngineAssets")
+else()
+    include(FetchContent)
+    FetchContent_Declare(funshi_assets
+        GIT_REPOSITORY https://github.com/FunshiEngine/FunshiEngineAssets.git
+        GIT_TAG dd7acdee12e45f9a2a7409c515f1c23df66bd0a0
+    )
+    FetchContent_MakeAvailable(funshi_assets)
+    message(STATUS "FunshiEngineAssets: cargado via FetchContent (dd7acde)")
+endif()
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/FunshiEngine/FunshiEngineGL/CMakeLists.txt")
     add_subdirectory(extern/FunshiEngine/FunshiEngineGL EXCLUDE_FROM_ALL)
 else()
@@ -36,6 +60,16 @@ else()
         SOURCE_SUBDIR FunshiEngineGL
     )
     FetchContent_MakeAvailable(funshi_engine)
+endif()
+
+# Enlazamos funshi_miniz y funshi_stb que aporta FunshiEngineGL para evitar simbolos duplicados.
+if(TARGET funshi_assets)
+    if(TARGET funshi_miniz)
+        target_link_libraries(funshi_assets PUBLIC funshi_miniz)
+    endif()
+    if(TARGET funshi_stb)
+        target_link_libraries(funshi_assets PUBLIC funshi_stb)
+    endif()
 endif()
 
 # Generadores e inspectores de assets (imagenes, texturas PBR, skybox, mallas,
@@ -129,6 +163,7 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAssets.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosBorrado.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAssetsVista.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosPixelArt.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Mallas/ComandosMallas.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosBatch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Mallas/MallaObj.cpp
