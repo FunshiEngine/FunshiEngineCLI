@@ -222,16 +222,17 @@ bool copiarArbol(const fs::path& desde, const fs::path& hacia, bool pisar, Copia
 
 ResultadoComando datosRutas(const nlohmann::json&) {
     const std::string cli = ProjectPaths::directorioBase();
-    UbicacionMotor::Datos motor;
-    const bool hayMotor = UbicacionMotor::leer(UbicacionMotor::archivoPorDefecto(), motor);
+    std::string motorRaiz, motorExe, archivoRegistro;
+    const bool hayMotor = leerRegistroMotor(motorRaiz, motorExe, archivoRegistro);
     nlohmann::json resultado = {
         {"cli", {{"root", cli}, {"origin", nombreOrigen(carpetaDatosActual().origen)}}},
         {"engine",
          {{"found", hayMotor},
-          {"root", hayMotor ? motor.raizDatos : std::string()},
-          {"executable", hayMotor ? motor.ejecutable : std::string()},
-          {"recordFile", UbicacionMotor::archivoPorDefecto()}}},
-        {"same", hayMotor && mismaCarpeta(cli, motor.raizDatos)},
+          {"root", hayMotor ? motorRaiz : std::string()},
+          {"executable", hayMotor ? motorExe : std::string()},
+          {"recordFile", archivoRegistro}}},
+        {"same", hayMotor && mismaCarpeta(cli, motorRaiz)},
+        {"funshiHome", directorioFunshiHome()},
     };
     if (!carpetaDatosActual().aviso.empty()) resultado["warning"] = carpetaDatosActual().aviso;
     return ResultadoComando::exito(std::move(resultado));

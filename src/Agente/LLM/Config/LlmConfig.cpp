@@ -35,11 +35,19 @@ namespace {
 constexpr const char* kArchivoConfig = "llm-config.json";
 
 // Carpeta de configuración por usuario cuando no hay una `.agentes/` en el
-// directorio actual ni en sus padres.
+// directorio actual ni en sus padres. Usa FUNSHI_HOME/config cuando existe
+// raiz del ecosistema para compartir configuracion con FunshiEngineAI.
 std::filesystem::path directorioConfigGlobal() {
+    const std::string funshiHome = funshi::directorioFunshiHome();
+    if (!funshiHome.empty()) {
+        return std::filesystem::path(funshiHome) / "config";
+    }
 #ifdef _WIN32
+    if (const char* appData = std::getenv("LOCALAPPDATA"); appData && *appData) {
+        return std::filesystem::path(appData) / "FunshiEngine" / "config";
+    }
     if (const char* appData = std::getenv("APPDATA"); appData && *appData) {
-        return std::filesystem::path(appData) / "FunshiEngine";
+        return std::filesystem::path(appData) / "FunshiEngine" / "config";
     }
     if (const char* perfil = std::getenv("USERPROFILE"); perfil && *perfil) {
         return std::filesystem::path(perfil) / ".agentes";
@@ -265,7 +273,18 @@ std::filesystem::path LlmConfig::modelsDirEfectivo() const {
     if (!modelsDir.empty() && modelsDir != "models/texto") {
         return resolverRutaConfig(modelsDir, {});
     }
-    return localInferenceDirEfectivo() / "models";
+    // Si ya existe la carpeta legacy con modelos descargados, se respeta.
+    const auto legacy = localInferenceDirEfectivo() / "models";
+    std::error_code ec;
+    if (std::filesystem::is_directory(legacy, ec) && !std::filesystem::is_empty(legacy, ec)) {
+        return legacy;
+    }
+    // Compartida con FunshiEngineAI: <FUNSHI_HOME>/models/texto.
+    const std::string funshiHome = funshi::directorioFunshiHome();
+    if (!funshiHome.empty()) {
+        return std::filesystem::path(funshiHome) / "models" / "texto";
+    }
+    return legacy;
 }
 
 std::filesystem::path LlmConfig::hfCacheDirEfectivo() const {
@@ -350,13 +369,55 @@ std::string LlmConfig::providerEfectivo() const {
     return "";
 }
 
+namespace {
+
+std::string leerClaveDeCredentialsCompartido(const std::string& prov, const std::string& baseUrl) {
+    const std::string funshiHome = funshi::directorioFunshiHome();
+    if (funshiHome.empty()) return {};
+    const std::filesystem::path archivo = std::filesystem::path(funshiHome) / "config" / "credentials.json";
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(archivo, ec)) return {};
+    std::ifstream in(archivo, std::ios::binary);
+    if (!in) return {};
+    const nlohmann::json j = nlohmann::json::parse(in, nullptr, false);
+    if (j.is_discarded() || !j.is_object() || !j.contains("keys") || !j["keys"].is_object()) return {};
+    const auto& keys = j["keys"];
+
+    auto resolver = [](const std::string& raw) -> std::string {
+        return LlmConfig::resolverValorConfig(raw);
+    };
+    if (!prov.empty() && keys.contains(prov) && keys[prov].is_string()) {
+        const std::string v = resolver(keys[prov].get<std::string>());
+        if (!v.empty()) return v;
+    }
+    // Respaldo para servidores propios guardados por host:puerto ("custom:<host>").
+    if (!baseUrl.empty()) {
+        const std::size_t esquema = baseUrl.find("://");
+        if (esquema != std::string::npos) {
+            const std::size_t inicio = esquema + 3;
+            const std::size_t fin = baseUrl.find('/', inicio);
+            const std::string host = baseUrl.substr(inicio, fin == std::string::npos ? std::string::npos : fin - inicio);
+            const std::string customId = "custom:" + host;
+            if (keys.contains(customId) && keys[customId].is_string()) {
+                const std::string v = resolver(keys[customId].get<std::string>());
+                if (!v.empty()) return v;
+            }
+        }
+    }
+    return {};
+}
+
+}  // namespace
+
 std::string LlmConfig::apiKeyEfectiva() const {
     const std::string prov = providerEfectivo();
     auto res = [](const std::string& v){ return LlmConfig::resolverValorConfig(v); };
     if (prov == "google" && !googleApiKey.empty()) return res(googleApiKey);
     if (prov == "nvidia" && !nvidiaApiKey.empty()) return res(nvidiaApiKey);
     if (prov == "local" && apiKey.empty()) return "local";
-    return res(apiKey);
+    const std::string localKey = res(apiKey);
+    if (!localKey.empty()) return localKey;
+    return leerClaveDeCredentialsCompartido(prov, remoteBaseUrlEfectiva());
 }
 
 std::string LlmConfig::remoteBaseUrlEfectiva() const {

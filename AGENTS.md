@@ -5,10 +5,9 @@ Guía rápida para agentes (y humanos) que trabajen en este repositorio.
 FunshiEngineCLI es la interfaz de línea de comandos del motor FunshiEngineGL.
 El motor (y toda su API interna) vive en un repositorio aparte
 (`FunshiEngine/FunshiEngineOpenGL`) y se consume aquí como **submódulo** en
-`extern/FunshiEngine`; los generadores e inspectores de assets viven en
-`FunshiEngine/FunshiEngineAssets` y se consumen como **submódulo** en
-`extern/FunshiEngineAssets`. Este repo contiene solo el front-end CLI y su
-núcleo de lógica reutilizable.
+`extern/FunshiEngine`, el cual a su vez trae `FunshiEngine/FunshiEngineAssets`
+como submódulo anidado (`FunshiEngineGL/External/FunshiEngineAssets`). Este repo
+contiene solo el front-end CLI y su núcleo de lógica reutilizable.
 
 ## Comandos esenciales
 
@@ -30,12 +29,10 @@ cd build && ctest --output-on-failure
   `add_subdirectory` para evitar colisión de targets con los que el motor
   define dentro del submódulo (`FunshiCLI`/`cli-tests` siguen existiendo ahí,
   pero no se generan en este build).
-- **Submódulo `extern/FunshiEngineAssets`**: aporta la librería estática
-  `FunshiEngine::Assets` (`funshi_assets`) para generación e inspección de
-  imágenes PNG, texturas PBR, skybox, mallas `.obj`, sonidos WAV, música y
-  terrenos `.ftern`. Al incluirse con `add_subdirectory`, reutiliza
-  `funshi_miniz` y desactiva su copia de `stb_image_impl` al detectar
-  `funshi_engine`.
+- **Submódulo anidado `FunshiEngineAssets`**: llega a través de
+  `extern/FunshiEngine/FunshiEngineGL/External/FunshiEngineAssets` (al correr
+  `git submodule update --init --recursive`) y aporta la librería estática
+  `FunshiEngine::Assets` (`funshi_assets`) en el mismo commit que usa el motor.
 - **Librería `funshi_engine`**: la construye este mismo build a partir del
   submódulo (`add_subdirectory` de `extern/FunshiEngine/FunshiEngineGL`) y se
   enlaza como target `funshi_engine`. Si cambia la API del motor, basta con

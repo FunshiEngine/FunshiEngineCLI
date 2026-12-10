@@ -535,12 +535,14 @@ std::string textoAyuda() {
            "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] <comando> [clave=valor ...]\n" +
            "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] --request\n" +
            "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] --request-file ARCHIVO.json\n" +
+           "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] --serve-jsonl\n" +
            "Puedes invocar cualquier comando directamente (ej. FunshiCLI --project Pong scene.list)\n" +
-           "o enviar una solicitud JSON por stdin (--request) o archivo (--request-file). --tui abre\n" +
+           "o enviar una solicitud JSON por stdin (--request), archivo (--request-file) o sesion\n" +
+           "persistente linea a linea (--serve-jsonl, usada por FunshiEngineMCP). --tui abre\n" +
            "la interfaz interactiva de terminal (6 pestañas). --chat abre\n" +
            "directamente la pestaña Chat Silvy. --project elige el proyecto si\n" +
            "args.project falta. --data-dir fuerza la carpeta de datos y tiene\n" +
-           "prioridad sobre la configuracion guardada y FUNSHI_DATA_DIR.\n" +
+           "prioridad sobre la configuracion guardada, FUNSHI_DATA_DIR y FUNSHI_HOME.\n" +
            "Comandos: " + comandos + "\n";
 }
 

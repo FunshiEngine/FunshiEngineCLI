@@ -13,8 +13,8 @@ de la arquitectura.
 
 ## Compilar
 
-La CLI se clona con sus submódulos (`extern/FunshiEngine` y
-`extern/FunshiEngineAssets`) y se compila con CMake:
+La CLI se clona con su submódulo del motor (que incluye `FunshiEngineAssets` de
+forma recursiva) y se compila con CMake:
 
 ```bash
 git submodule update --init --recursive
@@ -26,12 +26,14 @@ El ejecutable queda en `build/FunshiCLI` (Linux) o `build/FunshiCLI.exe`
 (Windows).
 
 > Nota: tanto el motor (`extern/FunshiEngine`) como la librería de generación e
-> inspección de assets (`extern/FunshiEngineAssets`) se compilan desde sus
-> submódulos mediante `add_subdirectory` y se enlazan estáticamente en
+> inspección de assets (`FunshiEngineAssets`, submódulo anidado del motor) se
+> compilan mediante `add_subdirectory` y se enlazan estáticamente en
 > `FunshiCLI`. Cabeceras y bibliotecas salen siempre de los commits fijados en
 > los submódulos, así que no hace falta mantener builds aparte. Si actualizás
 > los submódulos (`git submodule update --init --recursive`), reconstruí la CLI
-> entera.
+> entera. Por defecto, los datos se comparten bajo `FUNSHI_HOME`
+> (`~/.local/share/FunshiEngine` en Linux, `%LOCALAPPDATA%\FunshiEngine` en
+> Windows).
 
 > Nota (Windows): el build copia junto al ejecutable las DLLs de runtime que
 > necesita al arrancar, tomadas del directorio del compilador (en MSYS2,

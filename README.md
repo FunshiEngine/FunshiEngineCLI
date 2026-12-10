@@ -33,12 +33,19 @@ cmake --build build -j$(nproc)
 El ejecutable queda en `build/FunshiCLI` (Linux) o `build/FunshiCLI.exe`
 (Windows).
 
-El motor (`extern/FunshiEngine`) y la librería de generación e inspección de
-assets (`extern/FunshiEngineAssets`) se compilan desde sus submódulos mediante
+El motor (`extern/FunshiEngine`) y su submódulo anidado de generación e
+inspección de assets (`FunshiEngineAssets`) se compilan mediante
 `add_subdirectory`, así que las cabeceras con las que compila la CLI y las
-bibliotecas estáticas que enlaza salen siempre de los commits fijados en el
-repositorio: no hace falta un build aparte ni distribuir librerías adicionales
-de assets junto al ejecutable.
+bibliotecas estáticas que enlaza salen siempre del mismo árbol de commits: no
+hace falta un build aparte ni distribuir librerías adicionales de assets junto
+al ejecutable.
+
+Todos los binarios del ecosistema comparten la raíz **`FUNSHI_HOME`**
+(`~/.local/share/FunshiEngine` en Linux, `%LOCALAPPDATA%\FunshiEngine` en
+Windows, sobreescribible con la variable `FUNSHI_HOME`), que alberga
+`FunshiEngine-DATA/`, `registry/` (descubrimiento de `engine`, `cli`, `ai`,
+`mcp`), `models/` y `config/credentials.json`. Para integración con servidores
+MCP existe además el modo persistente `FunshiCLI --serve-jsonl`.
 
 En Windows con MinGW (MSYS2), después de cada compilación
 `cmake/CopiarDependenciasMinGW.cmake` copia junto a `FunshiCLI.exe` (y a los
