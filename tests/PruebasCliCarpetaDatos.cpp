@@ -167,9 +167,16 @@ void probarCarpetaDatos(const fs::path& bin, const fs::path& tmp) {
            << "{\"id\":2,\"command\":\"project.list\"}\n"
            << "{json roto\n";
     }
-    const std::string cmdJsonl = "\"" + bin.string() + "\" --data-dir \"" + bandera.string() +
-                                 "\" --serve-jsonl < \"" + entradaJsonl.string() + "\" > \"" +
-                                 salidaJsonl.string() + "\" 2>&1";
+    std::string cmdJsonl = "\"" + bin.string() + "\" --data-dir \"" + bandera.string() +
+                           "\" --serve-jsonl < \"" + entradaJsonl.string() + "\" > \"" +
+                           salidaJsonl.string() + "\" 2>&1";
+#ifdef _WIN32
+    // cmd.exe /c quita la primera y la ultima comilla cuando la orden empieza
+    // con comillas y tiene mas de dos: la ruta del binario quedaba rota ("The
+    // filename, directory name, or volume label syntax is incorrect"). Un par
+    // de comillas extra alrededor de toda la orden lo evita.
+    cmdJsonl = "\"" + cmdJsonl + "\"";
+#endif
     const int rcJsonl = codigoSalidaSistema(std::system(cmdJsonl.c_str()));
     std::vector<nlohmann::json> lineasResp;
     {
