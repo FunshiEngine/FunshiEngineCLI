@@ -741,6 +741,9 @@ FunshiCLI --request-file crear-proyecto.json       # por archivo
   no viene: se inyecta como `args.project` antes de ejecutar. Acepta el nombre
   del proyecto o la ruta a su carpeta; en ambos casos se normaliza al nombre
   canónico. Ver «Selección del proyecto».
+- `--scene ESCENA` elige la escena del proyecto cuando `args.scene` no viene:
+  se inyecta como `args.scene`. Acepta el id o el nombre de la escena. Ver
+  «Varias escenas por proyecto».
 - `--data-dir RUTA` fuerza la carpeta de datos (`FunshiEngine-DATA`) para esta
   ejecución: manda sobre `projectsDataDir` de la configuración, sobre
   `FUNSHI_DATA_DIR` y sobre la carpeta que anotó el editor. Acepta rutas
@@ -793,6 +796,28 @@ La ruta de `--project` es una comodidad para scripts: se admite la ruta a la
 carpeta del proyecto además del nombre, y la CLI la convierte al nombre canónico
 antes de que cualquier comando la use.
 
+### Varias escenas por proyecto
+
+Un proyecto puede tener varias escenas. El índice vive en `Memory/Escenas.json`,
+dentro de la carpeta del proyecto, y guarda para cada escena un `id` fijo, su nombre y cuál
+es la **inicial** (la que abre el editor y arranca el juego exportado). Un
+proyecto sin índice tiene una sola escena, `principal`.
+
+Todos los comandos `scene.*` aceptan `args.scene` (o `--scene`) con el id o el
+nombre de la escena; el nombre no distingue mayúsculas. Sin ese argumento
+trabajan sobre la escena inicial. Una escena que no existe responde con
+`scene_not_found` (código `4`) y el mensaje lista los nombres disponibles.
+
+```bash
+FunshiCLI --project Pong scene.create name="Nivel 2"
+FunshiCLI --project Pong --scene "Nivel 2" scene.object.create name=Enemigo
+FunshiCLI --project Pong scene.setinitial scene="Nivel 2"
+```
+
+El editor abierto vuelve a leer `Escenas.json` cuando cambia, así que las
+escenas que se crean, renombran o borran desde la CLI aparecen en su panel
+Escenas sin reiniciarlo.
+
 ### Forma de la respuesta
 
 Las respuestas siempre son un objeto JSON con `ok`, `result`, `error` y
@@ -839,7 +864,11 @@ agregar funcionalidad; los campos nuevos se agregan al final.
 | `project.dir.import` | `args.project` (string), `args.source` (string, ruta absoluta origen), `args.path` (string, ruta relativa destino en `src/`), `args.overwrite` (bool, opcional) | Importa una carpeta completa recursivamente dentro de `src<proyecto>/`. |
 | `project.fs.create` | `args.project` (string, requerido), `args.name` (string, nombre del directorio) | Crea un directorio dentro del vfs `<proyecto>/fs/`. |
 | `file.create` | `args.project` (string, requerido), `args.name` (string, nombre del archivo), `args.path` (string, ruta relativa dentro de `fs/`, opcional), `args.content` (string, opcional) | Crea un archivo dentro del vfs `<proyecto>/fs/`. |
-| `scene.list` | `args.project` (string, requerido) | Lista las escenas (archivos `.db`/`.txt`) del proyecto. |
+| `scene.list` | `args.project` (string, requerido) | Lista las escenas del proyecto: `initial` (id de la inicial) y `scenes` con `id`, `name`, `initial`, `exists` y `objects` de cada una. |
+| `scene.create` | `args.project` (string, requerido), `args.name` (string, requerido) | Crea una escena vacía y la guarda en disco; el editor le agrega la grilla y la cámara la primera vez que la abre. Rechaza un nombre repetido. Devuelve la escena en `scene`. |
+| `scene.rename` | `args.project` (string, requerido), `args.scene` (id o nombre), `args.name` (string) | Cambia el nombre de la escena; el id no cambia. |
+| `scene.setinitial` | `args.project` (string, requerido), `args.scene` (id o nombre) | Marca la escena como inicial. |
+| `scene.delete` | `args.project` (string, requerido), `args.scene` (id o nombre) | Borra la escena y sus archivos de forma definitiva. No borra la última escena; si era la inicial, la primera que queda pasa a serlo. Devuelve `deleted` e `initial`. |
 | `scene.objects` | `args.project` (string, requerido) | Devuelve la jerarquía completa de objetos de la escena con sus componentes. |
 | `scene.object.get` | `args.project` (string, requerido), `args.id` (int) **o** `args.tag` (string) | Obtiene un objeto específico por id o tag (búsqueda recursiva). Cada componente que el motor cataloga trae `properties` con todos sus valores, en el formato que acepta `scene.object.setcomponent`. |
 | `scene.hierarchy` | `args.project` (string, requerido) | Devuelve la jerarquía completa de objetos (mismo contenido que `scene.objects`). |

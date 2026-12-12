@@ -24,6 +24,7 @@
 #include <Assets/AssetPath.h>
 
 #include "Escena/ContextoEscena.h"
+#include "Escena/SeleccionEscena.h"
 #include "Escena/SerializacionEscena.h"
 #include "Nucleo/Registro.h"
 #include "Proyectos/ResolucionProyectos.h"
@@ -220,7 +221,7 @@ ResultadoComando escenaAutoSave(const nlohmann::json& argumentosIn) {
     ContextoEscena contexto(nombreProyecto);
     SceneRegistry* registro = &contexto.registro();
 
-    std::string dirScene = ProjectPaths::rutaSceneDir(nombreProyecto);
+    std::string dirScene = escenaActual(nombreProyecto).carpeta;
     std::error_code ec;
     std::filesystem::create_directories(dirScene, ec);
 

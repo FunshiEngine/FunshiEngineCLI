@@ -77,6 +77,7 @@ int main(int argc, char** argv) {
     probarInspeccionYRender(env);
     probarEscenaMotor(env);
     probarTilemaps(env);
+    probarVariasEscenas(env);
     probarHerramientas3D(env);
     probarMallas(env);
     probarProductividadYAndroid(env);

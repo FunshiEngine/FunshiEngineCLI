@@ -39,6 +39,8 @@
 #include "Comandos/Escena/ComandosEscenaCatalogo.h"
 #include "Comandos/ComandosDiagnosticos.h"
 #include "Comandos/Escena/ComandosEscena.h"
+#include "Comandos/Escena/ComandosEscenas.h"
+#include "Escena/SeleccionEscena.h"
 #include "Comandos/Escena/ComandosPrefabs.h"
 #include "Comandos/Escena/ComandosEscenaInspeccion.h"
 #include "Comandos/ComandosProyecto.h"
@@ -138,6 +140,7 @@ bool esComandoMutadorEscena(ComandoCLI cmd) noexcept {
     switch (cmd) {
         case ComandoCLI::EscenaGuardar:
         case ComandoCLI::EscenaAutoSave:
+        case ComandoCLI::EscenaBorrar:
         case ComandoCLI::EscenaUndo:
         case ComandoCLI::EscenaRedo:
         case ComandoCLI::EscenaObjetoCrear:
@@ -204,9 +207,37 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
         !argumentos.contains("project")) {
         argumentos["project"] = solicitud.rutaProyecto;
     }
+    if (argumentos.is_object() && !solicitud.escena.empty() && !argumentos.contains("scene")) {
+        argumentos["scene"] = solicitud.escena;
+    }
 
     try {
         const ComandoCLI cmd = comandoDesdeTexto(solicitud.comando);
+        // args.scene elige con qué escena del proyecto trabajan los comandos
+        // de escena durante esta solicitud (sin ella, la inicial).
+        std::string escenaPedida;
+        if (argumentos.is_object() && argumentos.contains("scene") && cmd != ComandoCLI::EscenaCrear) {
+            if (!argumentos["scene"].is_string() || argumentos["scene"].get<std::string>().empty()) {
+                const std::string msg = "args.scene debe ser el id o el nombre de una escena";
+                registrarErrorUso("invalid_request", msg);
+                return ResultadoComando::fallo("invalid_request", msg, codigosSalida::kErrorUso);
+            }
+            escenaPedida = argumentos["scene"].get<std::string>();
+            nlohmann::json copiaArgs = argumentos;
+            std::string proyecto;
+            ResultadoComando resTmp;
+            if (resolverProyectoDesdeArgs(copiaArgs, proyecto, resTmp)) {
+                EscenaProyecto escena;
+                std::string error;
+                if (!resolverEscena(proyecto, escenaPedida, escena, error)) {
+                    registrarErrorUso("scene_not_found", error);
+                    return ResultadoComando::fallo("scene_not_found", error,
+                                                   codigosSalida::kRecursoNoEncontrado);
+                }
+                escenaPedida = escena.entrada.id;
+            }
+        }
+        const AmbitoEscena ambitoEscena(escenaPedida);
         if (esComandoMutadorEscena(cmd) && !argumentos.value("force", false)) {
             nlohmann::json copiaArgs = argumentos;
             std::string proyecto;
@@ -274,6 +305,14 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return archivoCrear(argumentos);
             case ComandoCLI::EscenaListar:
                 return escenaListar(argumentos);
+            case ComandoCLI::EscenaCrear:
+                return escenaCrear(argumentos);
+            case ComandoCLI::EscenaRenombrar:
+                return escenaRenombrar(argumentos);
+            case ComandoCLI::EscenaBorrar:
+                return escenaBorrar(argumentos);
+            case ComandoCLI::EscenaMarcarInicial:
+                return escenaMarcarInicial(argumentos);
             case ComandoCLI::EscenaObjetos:
                 return escenaObjetos(argumentos);
             case ComandoCLI::EscenaObjetoObtener:
@@ -549,17 +588,19 @@ std::string textoAyuda() {
            "  FunshiCLI help | version\n" +
            "  FunshiCLI --tui\n" +
            "  FunshiCLI --chat\n" +
-           "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] <comando> [clave=valor ...]\n" +
-           "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] --request\n" +
-           "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] --request-file ARCHIVO.json\n" +
-           "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] --serve-jsonl\n" +
+           "  FunshiCLI [--project NOMBRE|RUTA] [--scene ESCENA] [--data-dir RUTA] <comando> [clave=valor ...]\n" +
+           "  FunshiCLI [--project NOMBRE|RUTA] [--scene ESCENA] [--data-dir RUTA] --request\n" +
+           "  FunshiCLI [--project NOMBRE|RUTA] [--scene ESCENA] [--data-dir RUTA] --request-file ARCHIVO.json\n" +
+           "  FunshiCLI [--project NOMBRE|RUTA] [--scene ESCENA] [--data-dir RUTA] --serve-jsonl\n" +
            "Puedes invocar cualquier comando directamente (ej. FunshiCLI --project Pong scene.list)\n" +
            "o enviar una solicitud JSON por stdin (--request), archivo (--request-file) o sesion\n" +
            "persistente linea a linea (--serve-jsonl, usada por FunshiEngineMCP). --tui abre\n" +
            "la interfaz interactiva de terminal (6 pestañas). --chat abre\n" +
            "directamente la pestaña Chat Silvy. --project elige el proyecto si\n" +
-           "args.project falta. --data-dir fuerza la carpeta de datos y tiene\n" +
-           "prioridad sobre la configuracion guardada, FUNSHI_DATA_DIR y FUNSHI_HOME.\n" +
+           "args.project falta; --scene elige la escena (id o nombre) si args.scene\n" +
+           "falta, y sin ninguna se usa la escena inicial. --data-dir fuerza la\n" +
+           "carpeta de datos y tiene prioridad sobre la configuracion guardada,\n" +
+           "FUNSHI_DATA_DIR y FUNSHI_HOME.\n" +
            "Comandos: " + comandos + "\n";
 }
 

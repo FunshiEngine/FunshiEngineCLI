@@ -49,6 +49,10 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"project.fs.create", ComandoCLI::ProyectoFsCrear},
         {"file.create", ComandoCLI::ArchivoCrear},
         {"scene.list", ComandoCLI::EscenaListar},
+        {"scene.create", ComandoCLI::EscenaCrear},
+        {"scene.rename", ComandoCLI::EscenaRenombrar},
+        {"scene.delete", ComandoCLI::EscenaBorrar},
+        {"scene.setinitial", ComandoCLI::EscenaMarcarInicial},
         {"scene.objects", ComandoCLI::EscenaObjetos},
         {"scene.object.get", ComandoCLI::EscenaObjetoObtener},
         {"scene.object.getglobalpos", ComandoCLI::EscenaObjetoPosicionGlobal},
@@ -202,6 +206,10 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::ProyectoFsCrear: return "project.fs.create";
         case ComandoCLI::ArchivoCrear: return "file.create";
         case ComandoCLI::EscenaListar: return "scene.list";
+        case ComandoCLI::EscenaCrear: return "scene.create";
+        case ComandoCLI::EscenaRenombrar: return "scene.rename";
+        case ComandoCLI::EscenaBorrar: return "scene.delete";
+        case ComandoCLI::EscenaMarcarInicial: return "scene.setinitial";
         case ComandoCLI::EscenaObjetos: return "scene.objects";
         case ComandoCLI::EscenaObjetoObtener: return "scene.object.get";
         case ComandoCLI::EscenaObjetoPosicionGlobal: return "scene.object.getglobalpos";
@@ -348,6 +356,10 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::ProyectoFsCrear,
         ComandoCLI::ArchivoCrear,
         ComandoCLI::EscenaListar,
+        ComandoCLI::EscenaCrear,
+        ComandoCLI::EscenaRenombrar,
+        ComandoCLI::EscenaBorrar,
+        ComandoCLI::EscenaMarcarInicial,
         ComandoCLI::EscenaObjetos,
         ComandoCLI::EscenaObjetoObtener,
         ComandoCLI::EscenaObjetoPosicionGlobal,

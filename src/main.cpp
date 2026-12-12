@@ -123,6 +123,7 @@ int main(int argc, char* argv[]) {
     // Parseo de argumentos de línea de comandos.
     std::string archivoSolicitud;
     std::string rutaProyecto;
+    std::string escena;
     std::string comandoDirecto;
     std::vector<funshi::Token> tokensDirectos;
     bool stdinSolicitud = false;
@@ -133,6 +134,8 @@ int main(int argc, char* argv[]) {
         const std::string argumento(argv[i]);
         if (argumento == "--project" && i + 1 < argc) {
             rutaProyecto = argv[++i];
+        } else if (argumento == "--scene" && i + 1 < argc) {
+            escena = argv[++i];
         } else if (argumento == "--data-dir" && i + 1 < argc) {
             ++i;  // ya aplicado al arranque
         } else if (argumento == "--request") {
@@ -208,6 +211,7 @@ int main(int argc, char* argv[]) {
                 continue;
             }
             sol.rutaProyecto = rutaProyecto;
+            sol.escena = escena;
             if (jsonLinea.contains("id")) sol.id = jsonLinea["id"];
             funshi::ResultadoComando res = funshi::ejecutarSolicitud(sol);
             if (res.respuesta.id == std::nullopt && sol.id.has_value()) {
@@ -250,6 +254,7 @@ int main(int argc, char* argv[]) {
         solicitud.comando = comandoDirecto;
         solicitud.argumentos = nlohmann::json::object();
         solicitud.rutaProyecto = rutaProyecto;
+        solicitud.escena = escena;
         std::string errorArgs;
         if (!funshi::construirArgumentos(tokensDirectos, solicitud.argumentos, errorArgs)) {
             return errorUso("invalid_arguments", errorArgs, 2);
@@ -306,6 +311,7 @@ int main(int argc, char* argv[]) {
         return errorUso("invalid_request", "args debe ser un objeto JSON", 2);
     }
     solicitud.rutaProyecto = rutaProyecto;
+    solicitud.escena = escena;
     if (jsonSolicitud.contains("id")) {
         solicitud.id = jsonSolicitud["id"];
     }

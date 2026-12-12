@@ -25,9 +25,6 @@
 
 namespace funshi {
 
-// scene.list: lista las escenas (archivos .db/.txt) del proyecto.
-ResultadoComando escenaListar(const nlohmann::json& argumentos);
-
 // scene.objects: carga la escena y devuelve la jerarquía completa.
 ResultadoComando escenaObjetos(const nlohmann::json& argumentos);
 

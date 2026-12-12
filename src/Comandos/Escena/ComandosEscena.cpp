@@ -46,33 +46,6 @@
 #include "Comandos/Escena/ComandosEscenaInterno.h"
 namespace funshi {
 
-ResultadoComando escenaListar(const nlohmann::json& argumentosIn) {
-    nlohmann::json argumentos = argumentosIn;
-    std::string nombreProyecto;
-    ResultadoComando resultado;
-    if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resultado)) return resultado;
-
-    const std::string sceneDir = ProjectPaths::rutaSceneDir(nombreProyecto);
-    std::error_code ec;
-    nlohmann::json scenes = nlohmann::json::array();
-    if (std::filesystem::exists(sceneDir, ec) && !ec) {
-        for (const auto& entry : std::filesystem::directory_iterator(sceneDir, ec)) {
-            if (!entry.is_regular_file(ec)) continue;
-            std::string ext = entry.path().extension().string();
-            if (ext == ".db" || ext == ".txt") {
-                scenes.push_back({
-                    {"name", entry.path().stem().string()},
-                    {"file", entry.path().filename().string()},
-                    {"size", static_cast<long long>(entry.file_size(ec))}
-                });
-            }
-        }
-    }
-    const long long cantidadScenes = static_cast<long long>(scenes.size());
-    return ResultadoComando::exito(
-        {{"project", nombreProyecto}, {"scenes", std::move(scenes)}, {"count", cantidadScenes}});
-}
-
 ResultadoComando escenaObjetos(const nlohmann::json& argumentosIn) {
     nlohmann::json argumentos = argumentosIn;
     std::string nombreProyecto;

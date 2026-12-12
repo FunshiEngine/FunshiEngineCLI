@@ -25,6 +25,7 @@
 #include <Scenes/Serializacion/ManifiestoAssets.h>
 
 #include "Escena/ContextoEscena.h"
+#include "Escena/SeleccionEscena.h"
 #include "Escena/SerializacionEscena.h"
 #include "Nucleo/Registro.h"
 #include "Proyectos/ResolucionProyectos.h"
@@ -194,9 +195,9 @@ void registrarOperacionUndo(const std::string& nombreProyecto,
 // subcarpeta Scene y sincroniza el manifiesto SceneAssets.json para que el
 // editor no pise los cambios al reabrir el proyecto.
 void guardarEscena(ContextoEscena& contexto, const std::string& nombreProyecto) {
-    const std::string prefijo = ProjectPaths::rutaScenePrefijo(nombreProyecto);
-    contexto.serializer().save(prefijo);
-    ManifiestoAssets::guardar(prefijo + "SceneAssets.json",
+    const EscenaProyecto escena = escenaActual(nombreProyecto);
+    contexto.serializer().save(escena.prefijo);
+    ManifiestoAssets::guardar(escena.manifiesto,
                               contexto.registro().getGameObjects());
 }
 

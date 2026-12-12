@@ -98,6 +98,8 @@ void probarCarpetaDatos(const fs::path& bin, const fs::path& tmp);
 void probarEscenaMotor(const EntornoAislado& env);
 // PruebasCliTilemap.cpp
 void probarTilemaps(const EntornoAislado& env);
+// PruebasCliEscenas.cpp
+void probarVariasEscenas(const EntornoAislado& env);
 // PruebasCliDatos.cpp
 void probarComandosDatos(const fs::path& bin, const fs::path& tmp);
 // PruebasCliProductividad.cpp

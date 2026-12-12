@@ -136,6 +136,7 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Proyectos/CarpetaDatos.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Escena/ContextoEscena.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Escena/SerializacionEscena.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Escena/SeleccionEscena.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosProyecto.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosDatos.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosMotor.cpp
@@ -143,6 +144,7 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Proyectos/LanzarMotor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAgente.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscena.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenas.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaComun.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaTransform.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaCatalogo.cpp
@@ -381,6 +383,7 @@ add_executable(cli-tests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliEscenaMotor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliTilemap.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliProductividad.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliEscenas.cpp
 )
 # TempPruebas.h puede vivir en tests/ o en .local/tests/ según el checkout del motor.
 set(FUNSHI_ENGINE_TESTS_DIR "${FUNSHI_ENGINE_ROOT}/tests")

@@ -38,6 +38,9 @@ struct Solicitud {
     // Proyecto elegido por --project (o por el selector equivalente de una
     // UI). Vacío si el cliente no lo fijó.
     std::string rutaProyecto;
+    // Escena elegida por --scene (id o nombre); se inyecta como args.scene.
+    // Vacío: la que diga la solicitud o, sin ella, la inicial del proyecto.
+    std::string escena;
 };
 
 }  // namespace funshi

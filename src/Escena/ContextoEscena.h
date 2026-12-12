@@ -39,8 +39,8 @@ namespace funshi {
 // sola vía y no repitan el armazón a mano.
 class ContextoEscena {
 public:
-    // Carga la escena del proyecto indicado. `error` recibe el motivo si la
-    // carga no puede iniciarse.
+    // Carga la escena elegida del proyecto indicado (args.scene o la
+    // inicial, ver SeleccionEscena.h).
     explicit ContextoEscena(const std::string& nombreProyecto);
 
     SceneRegistry& registro();

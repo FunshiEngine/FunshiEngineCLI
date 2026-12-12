@@ -20,6 +20,7 @@
 
 #include <Configuracion/EditorConfig.h>
 #include <Configuracion/ProjectPaths.h>
+#include "Escena/SeleccionEscena.h"
 
 namespace funshi {
 
@@ -39,9 +40,9 @@ ContextoEscena::ContextoEscena(const std::string& nombreProyecto)
       editor_(&registry_, &physics_, &events_, &assets_),
       serializer_(&registry_, &editor_, &assets_) {
     editor_.setAssetManager(&assets_);
-    const std::string pathTxt = ProjectPaths::rutaSceneBBDD(nombreProyecto);
-    const std::string semiPath = ProjectPaths::rutaSceneDir(nombreProyecto);
-    serializer_.load(pathTxt, semiPath);
+    // La escena elegida para la solicitud (args.scene) o la inicial.
+    const EscenaProyecto escena = escenaActual(nombreProyecto);
+    serializer_.load(escena.bbdd, escena.carpeta);
     editor_.registerSceneRigidBodies();
 }
 
