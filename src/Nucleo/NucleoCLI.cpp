@@ -164,8 +164,8 @@ bool esComandoMutadorEscena(ComandoCLI cmd) noexcept {
         case ComandoCLI::EscenaTilemapCapaQuitar:
         case ComandoCLI::EscenaTilemapCapaEditar:
         case ComandoCLI::EscenaTilemapPintar:
-        case ComandoCLI::EscenaUiWidgetSet:
-        case ComandoCLI::EscenaUiWidgetQuitar:
+        case ComandoCLI::EscenaUiCrear:
+        case ComandoCLI::EscenaUiEditar:
         case ComandoCLI::EscenaUiGrupoSet:
         case ComandoCLI::PrefabInstanciar:
             return true;
@@ -385,10 +385,10 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return escenaTilemapLeerTile(argumentos);
             case ComandoCLI::EscenaUiListar:
                 return escenaUiListar(argumentos);
-            case ComandoCLI::EscenaUiWidgetSet:
-                return escenaUiWidgetSet(argumentos);
-            case ComandoCLI::EscenaUiWidgetQuitar:
-                return escenaUiWidgetQuitar(argumentos);
+            case ComandoCLI::EscenaUiCrear:
+                return escenaUiCrear(argumentos);
+            case ComandoCLI::EscenaUiEditar:
+                return escenaUiEditar(argumentos);
             case ComandoCLI::EscenaUiGrupoSet:
                 return escenaUiGrupoSet(argumentos);
             case ComandoCLI::EscenaUiLayout:

@@ -34,7 +34,8 @@
 #include <Objetos/Componentes/Escena/Light.h>
 #include <Objetos/Componentes/Escena/Transform.h>
 #include <Objetos/Componentes/Interfaz/InterfaceComponent.h>
-#include <Objetos/Componentes/Interfaz/UIComponent.h>
+#include <Objetos/Componentes/Interfaz/CanvasUI.h>
+#include "funshi/escena/Json.h"
 #include <Objetos/Componentes/Render/Material.h>
 #include <Objetos/Componentes/Render/Materiales.h>
 #include <Objetos/Componentes/Render/Model.h>
@@ -72,6 +73,58 @@ namespace funshi {
 // Agrega al objeto el componente que describen los argumentos (componentType
 // y los suyos), o actualiza el que ya tiene si es de los que van uno por
 // objeto. No guarda la escena. Éxito: {componentType, added, updated}.
+namespace {
+
+bool esTipoCanvas(const std::string& tipo) {
+    return tipo == "Canvas" || tipo == "RectTransformUI" || tipo == "ImagenUI" || tipo == "PanelUI" ||
+           tipo == "TextoUI" || tipo == "BotonUI";
+}
+
+// Crea o cambia un componente de la interfaz con `cambios` (claves de la
+// biblioteca de escenas). Si una clave o un valor no sirve, no toca el objeto.
+template <class C>
+bool aplicarComponenteCanvas(GameObject* obj, const nlohmann::json& cambios, bool& actualizado,
+                             std::string& error) {
+    C* existente = obj->getComponent<C>();
+    actualizado = existente != nullptr;
+    auto datos = existente ? existente->datos() : std::decay_t<decltype(existente->datos())>{};
+    rutasParaGuardar(datos);
+    funshi::escena::DatosComponente variante = datos;
+    const funshi::escena::Estado estado = funshi::escena::aplicarJson(cambios, variante);
+    if (!estado) {
+        error = estado.error();
+        return false;
+    }
+    datos = std::get<decltype(datos)>(variante);
+    rutasAlCargar(datos);
+    if (existente) {
+        existente->fijarDatos(datos);
+    } else {
+        auto nuevo = std::make_unique<C>();
+        nuevo->fijarDatos(datos);
+        obj->addComponent(std::move(nuevo));
+    }
+    return true;
+}
+
+// Los campos van sueltos en los argumentos, como en los demas componentes;
+// se toman los que el tipo acepta.
+bool agregarComponenteCanvas(GameObject* obj, const std::string& tipo, const nlohmann::json& argumentos,
+                             bool& actualizado, std::string& error) {
+    const nlohmann::json esquema = funshi::escena::esquemaComponente(tipo);
+    nlohmann::json cambios = nlohmann::json::object();
+    for (auto it = argumentos.begin(); it != argumentos.end(); ++it)
+        if (esquema.contains(it.key())) cambios[it.key()] = it.value();
+    if (tipo == "Canvas") return aplicarComponenteCanvas<Canvas>(obj, cambios, actualizado, error);
+    if (tipo == "RectTransformUI") return aplicarComponenteCanvas<RectTransformUI>(obj, cambios, actualizado, error);
+    if (tipo == "ImagenUI") return aplicarComponenteCanvas<ImagenUI>(obj, cambios, actualizado, error);
+    if (tipo == "PanelUI") return aplicarComponenteCanvas<PanelUI>(obj, cambios, actualizado, error);
+    if (tipo == "TextoUI") return aplicarComponenteCanvas<TextoUI>(obj, cambios, actualizado, error);
+    return aplicarComponenteCanvas<BotonUI>(obj, cambios, actualizado, error);
+}
+
+}  // namespace
+
 ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argumentos,
                                           const std::string& nombreProyecto) {
     const std::vector<RequisitoArg> requisitos = {
@@ -542,65 +595,13 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
         if (argumentos.contains("fogEnd") && argumentos["fogEnd"].is_number())
             sky->setFogEnd(static_cast<float>(argumentos["fogEnd"].get<double>()));
         if (!existente) obj->addComponent(std::unique_ptr<Component>(sky));
-    } else if (componentType == "UIComponent") {
-        UIComponent* existente = obj->getComponent<UIComponent>();
-        actualizado = existente != nullptr;
-        auto* ui = existente ? existente : new UIComponent();
-        if (argumentos.contains("active") && argumentos["active"].is_boolean()) {
-            ui->setActivo(argumentos["active"].get<bool>());
+    } else if (esTipoCanvas(componentType)) {
+        std::string error;
+        if (!agregarComponenteCanvas(obj, componentType, argumentos, actualizado, error)) {
+            registrarErrorUso("invalid_request", error);
+            return ResultadoComando::fallo("invalid_request", componentType + ": " + error,
+                                          codigosSalida::kErrorUso);
         }
-        if (argumentos.contains("z") && argumentos["z"].is_number()) {
-            ui->setZ(static_cast<float>(argumentos["z"].get<double>()));
-        }
-        if (argumentos.contains("widgets") && argumentos["widgets"].is_array()) {
-            auto parseAncla = [](const std::string& a) {
-                if (a == "top_center" || a == "ArribaCentro") return AnclaUI::ArribaCentro;
-                if (a == "top_right" || a == "ArribaDerecha") return AnclaUI::ArribaDerecha;
-                if (a == "mid_left" || a == "MedioIzquierda") return AnclaUI::MedioIzquierda;
-                if (a == "center" || a == "Centro") return AnclaUI::Centro;
-                if (a == "mid_right" || a == "MedioDerecha") return AnclaUI::MedioDerecha;
-                if (a == "bottom_left" || a == "AbajoIzquierda") return AnclaUI::AbajoIzquierda;
-                if (a == "bottom_center" || a == "AbajoCentro") return AnclaUI::AbajoCentro;
-                if (a == "bottom_right" || a == "AbajoDerecha") return AnclaUI::AbajoDerecha;
-                return AnclaUI::ArribaIzquierda;
-            };
-            for (const auto& jw : argumentos["widgets"]) {
-                if (!jw.is_object()) continue;
-                WidgetUI w;
-                w.id = jw.value("id", std::string());
-                const std::string t = jw.value("type", std::string("label"));
-                if (t == "panel") w.tipo = TipoWidgetUI::Panel;
-                else if (t == "image") w.tipo = TipoWidgetUI::Imagen;
-                else if (t == "button") w.tipo = TipoWidgetUI::Boton;
-                else w.tipo = TipoWidgetUI::Etiqueta;
-                w.ancla = parseAncla(jw.value("anchor", std::string("top_left")));
-                if (jw.contains("offset") && jw["offset"].is_array() && jw["offset"].size() >= 2) {
-                    w.desplazamiento = {static_cast<float>(jw["offset"][0].get<double>()),
-                                        static_cast<float>(jw["offset"][1].get<double>())};
-                }
-                if (jw.contains("size") && jw["size"].is_array() && jw["size"].size() >= 2) {
-                    w.tamano = {static_cast<float>(jw["size"][0].get<double>()),
-                                static_cast<float>(jw["size"][1].get<double>())};
-                }
-                auto leerColor = [&](const char* k, ColorUI& out) {
-                    if (!jw.contains(k) || !jw[k].is_array() || jw[k].size() < 3) return;
-                    out.r = static_cast<float>(jw[k][0].get<double>());
-                    out.g = static_cast<float>(jw[k][1].get<double>());
-                    out.b = static_cast<float>(jw[k][2].get<double>());
-                    out.a = jw[k].size() >= 4 ? static_cast<float>(jw[k][3].get<double>()) : 1.0f;
-                };
-                leerColor("color", w.color);
-                leerColor("textColor", w.colorTexto);
-                w.texto = jw.value("text", std::string());
-                if (jw.contains("texture") && jw["texture"].is_string()) {
-                    w.rutaTextura = rutaAssetDeComponente(jw["texture"].get<std::string>(), nombreProyecto);
-                }
-                w.tamanoTexto = static_cast<float>(jw.value("fontSize", 18.0));
-                w.visible = jw.value("visible", true);
-                ui->lienzo().agregar(std::move(w));
-            }
-        }
-        if (!existente) obj->addComponent(std::unique_ptr<Component>(ui));
     } else if (componentType == "Camera" || componentType == "CameraComponent") {
         CameraComponent* existente = obj->getComponent<CameraComponent>();
         actualizado = existente != nullptr;

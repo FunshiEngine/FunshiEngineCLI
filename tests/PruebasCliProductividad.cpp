@@ -164,64 +164,40 @@ void probarProductividadYAndroid(const EntornoAislado& env) {
     {
         r = env.ejecutar(
             "prod_ui_obj",
-            solicitudJson("scene.object.create",
-                          {{"project", proyecto}, {"name", "MenuProd"}}),
+            solicitudJson("scene.ui.create",
+                          {{"project", proyecto},
+                           {"type", "canvas"},
+                           {"name", "MenuProd"},
+                           {"canvas", {{"scaleMode", "constantPixels"}, {"scaleFactor", 1.0}}}}),
             rc);
-        CHECK(rc == 0 && esRespuestaOk(r), "prod: crear objeto MenuProd");
+        CHECK(rc == 0 && esRespuestaOk(r), "prod: crear Canvas MenuProd");
         const int uiId = resObj(r).value("id", 0);
         CHECK(uiId > 0, "prod: id valido de MenuProd");
 
-        r = env.ejecutar(
-            "prod_ui_addcomp",
-            solicitudJson("scene.object.addcomponent",
-                          {{"project", proyecto},
-                           {"id", uiId},
-                           {"componentType", "UIComponent"}}),
-            rc);
-        CHECK(rc == 0 && esRespuestaOk(r), "prod: agregar UIComponent a MenuProd");
-
-        // Dos botones solapados (shop_btn_a y shop_btn_b) y un label fuera de pantalla (hud_oob).
-        r = env.ejecutar(
-            "prod_ui_w1",
-            solicitudJson("scene.ui.widget.set",
-                          {{"project", proyecto},
-                           {"id", uiId},
-                           {"widgetId", "shop_btn_a"},
-                           {"type", "button"},
-                           {"anchor", "top_left"},
-                           {"position", {20, 20}},
-                           {"size", {200, 60}},
-                           {"text", "A"}}),
-            rc);
-        CHECK(rc == 0 && esRespuestaOk(r), "prod: widget shop_btn_a");
-
-        r = env.ejecutar(
-            "prod_ui_w2",
-            solicitudJson("scene.ui.widget.set",
-                          {{"project", proyecto},
-                           {"id", uiId},
-                           {"widgetId", "shop_btn_b"},
-                           {"type", "button"},
-                           {"anchor", "top_left"},
-                           {"position", {150, 30}},
-                           {"size", {200, 60}},
-                           {"text", "B"}}),
-            rc);
-        CHECK(rc == 0 && esRespuestaOk(r), "prod: widget shop_btn_b");
-
-        r = env.ejecutar(
-            "prod_ui_w3",
-            solicitudJson("scene.ui.widget.set",
-                          {{"project", proyecto},
-                           {"id", uiId},
-                           {"widgetId", "hud_oob"},
-                           {"type", "label"},
-                           {"anchor", "top_left"},
-                           {"position", {1850, 10}},
-                           {"size", {200, 40}},
-                           {"text", "OOB"}}),
-            rc);
-        CHECK(rc == 0 && esRespuestaOk(r), "prod: widget hud_oob");
+        // Elementos centrados en la pantalla: dos botones que se pisan
+        // (shop_btn_a y shop_btn_b) y un texto que se sale por la derecha.
+        const auto crear = [&](const std::string& caso, const std::string& tipo, const std::string& nombre,
+                               double x) {
+            const nlohmann::json rect = {{"anchorMin", {0.5, 0.5}},
+                                         {"anchorMax", {0.5, 0.5}},
+                                         {"pivot", {0.5, 0.5}},
+                                         {"position", {x, 0}},
+                                         {"size", {200, 60}}};
+            return env.ejecutar(caso,
+                                solicitudJson("scene.ui.create",
+                                              {{"project", proyecto},
+                                               {"type", tipo},
+                                               {"parentId", uiId},
+                                               {"name", nombre},
+                                               {"rect", rect}}),
+                                rc);
+        };
+        r = crear("prod_ui_w1", "button", "shop_btn_a", -100);
+        CHECK(rc == 0 && esRespuestaOk(r), "prod: boton shop_btn_a");
+        r = crear("prod_ui_w2", "button", "shop_btn_b", 0);
+        CHECK(rc == 0 && esRespuestaOk(r), "prod: boton shop_btn_b");
+        r = crear("prod_ui_w3", "text", "hud_oob", 900);
+        CHECK(rc == 0 && esRespuestaOk(r), "prod: texto hud_oob");
 
         // Layout a 1920x1080 debe detectar button_overlap y out_of_bounds.
         r = env.ejecutar(
@@ -236,8 +212,9 @@ void probarProductividadYAndroid(const EntornoAislado& env) {
         bool vioOverlap = false;
         bool vioOob = false;
         if (esRespuestaOk(r)) {
-            CHECK(r["result"].value("count", 0) == 3,
-                  "prod: layout debe listar 3 widgets visibles");
+            // Cada boton cuenta con su texto hijo.
+            CHECK(r["result"].value("count", 0) == 5,
+                  "prod: layout debe listar los 5 elementos activos");
             for (const auto& w : r["result"]["warnings"]) {
                 const std::string t = w.value("type", std::string());
                 if (t == "button_overlap") vioOverlap = true;
@@ -247,31 +224,30 @@ void probarProductividadYAndroid(const EntornoAislado& env) {
         CHECK(vioOverlap, "prod: layout debe reportar button_overlap");
         CHECK(vioOob, "prod: layout debe reportar out_of_bounds");
 
-        // scene.ui.group.set oculta y desplaza el grupo shop_ en una sola llamada.
+        // scene.ui.group.set desactiva y desplaza el grupo shop_ en una sola llamada.
         r = env.ejecutar(
             "prod_ui_group",
             solicitudJson("scene.ui.group.set",
                           {{"project", proyecto},
                            {"id", uiId},
                            {"prefix", "shop_"},
-                           {"visible", false},
+                           {"active", false},
                            {"deltaPosition", {0, 100}}}),
             rc);
         CHECK(rc == 0 && esRespuestaOk(r) && resObj(r).value("count", 0) == 2,
-              "prod: scene.ui.group.set debe modificar 2 widgets shop_");
+              "prod: scene.ui.group.set debe modificar los 2 botones shop_");
 
-        // Tras ocultarlos, onlyVisible=true muestra solo 1 widget y 0 overlaps.
+        // Con los botones inactivos solo queda el texto.
         r = env.ejecutar(
             "prod_ui_layout2",
             solicitudJson("scene.ui.layout",
                           {{"project", proyecto},
                            {"id", uiId},
                            {"width", 1920},
-                           {"height", 1080},
-                           {"onlyVisible", true}}),
+                           {"height", 1080}}),
             rc);
         CHECK(rc == 0 && esRespuestaOk(r) && resObj(r).value("count", 0) == 1,
-              "prod: tras group.set visible=false queda 1 widget visible");
+              "prod: tras group.set active=false queda 1 elemento");
     }
 
     // 4. project.save.set / get / clear (modo local).

@@ -89,8 +89,8 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"scene.tilemap.paint", ComandoCLI::EscenaTilemapPintar},
         {"scene.tilemap.tile.get", ComandoCLI::EscenaTilemapLeerTile},
         {"scene.ui.list", ComandoCLI::EscenaUiListar},
-        {"scene.ui.widget.set", ComandoCLI::EscenaUiWidgetSet},
-        {"scene.ui.widget.remove", ComandoCLI::EscenaUiWidgetQuitar},
+        {"scene.ui.create", ComandoCLI::EscenaUiCrear},
+        {"scene.ui.set", ComandoCLI::EscenaUiEditar},
         {"scene.ui.group.set", ComandoCLI::EscenaUiGrupoSet},
         {"scene.ui.layout", ComandoCLI::EscenaUiLayout},
         {"scene.ui.layer.add", ComandoCLI::EscenaUiCapaAgregar},
@@ -246,8 +246,8 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::EscenaTilemapPintar: return "scene.tilemap.paint";
         case ComandoCLI::EscenaTilemapLeerTile: return "scene.tilemap.tile.get";
         case ComandoCLI::EscenaUiListar: return "scene.ui.list";
-        case ComandoCLI::EscenaUiWidgetSet: return "scene.ui.widget.set";
-        case ComandoCLI::EscenaUiWidgetQuitar: return "scene.ui.widget.remove";
+        case ComandoCLI::EscenaUiCrear: return "scene.ui.create";
+        case ComandoCLI::EscenaUiEditar: return "scene.ui.set";
         case ComandoCLI::EscenaUiGrupoSet: return "scene.ui.group.set";
         case ComandoCLI::EscenaUiLayout: return "scene.ui.layout";
         case ComandoCLI::EscenaUiCapaAgregar: return "scene.ui.layer.add";
@@ -396,8 +396,8 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::EscenaTilemapPintar,
         ComandoCLI::EscenaTilemapLeerTile,
         ComandoCLI::EscenaUiListar,
-        ComandoCLI::EscenaUiWidgetSet,
-        ComandoCLI::EscenaUiWidgetQuitar,
+        ComandoCLI::EscenaUiCrear,
+        ComandoCLI::EscenaUiEditar,
         ComandoCLI::EscenaUiGrupoSet,
         ComandoCLI::EscenaUiLayout,
         ComandoCLI::EscenaUiCapaAgregar,

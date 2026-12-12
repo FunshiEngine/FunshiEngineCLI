@@ -164,7 +164,7 @@ std::string documentoJuego2D() {
         "- Efectos, animaciones y HUD en runtime (API v16): usa EmisorParticulas + api->emisorEmitirRafaga(o, N) "
         "para explosiones/chispas (billboarding 3D automático); Animador2D + api->animador2DFijarRango / "
         "spriteFijarFlipX / spriteFijarTinte para spritesheets; AnimadorTransform (.anim.json) y AnimadorEsqueletico "
-        "(skinning GPU con Assimp) para animaciones 3D; UIComponent + interfazNativaEstablecerTexto/TamanoWidget/"
+        "(skinning GPU con Assimp) para animaciones 3D; un Canvas con elementos hijos (scene.ui.create) + interfazNativaEstablecerTexto/TamanoWidget/"
         "ColorWidget/PosicionWidget para marcadores y barras de vida; y servicios->fijarCursorBloqueado(true) + "
         "botonMousePresionado(0) + fijarCamaraActiva(cam) para juegos 3D FPS/TPS.\n";
 }

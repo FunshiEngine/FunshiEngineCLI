@@ -1247,7 +1247,7 @@ Respuesta: `{"id": 6, "active": false, "activated": true}`.
 
 `scene.object.components` lista los componentes de un objeto con sus tipos
 (nombres del catálogo del motor: `CameraComponent`, `InterfaceComponent`,
-`UIComponent`, `Light`, `Grid`, `Musica`, `CubeCollider`…):
+`Canvas`, `TextoUI`, `Light`, `Grid`, `Musica`, `CubeCollider`…):
 
 ```json
 {"command": "scene.object.components", "args": {"project": "MiProyecto", "id": 6}}
@@ -1418,13 +1418,36 @@ Para inspeccionar y editar capas y celdas de un componente `Tilemap` sin abrir e
 - `scene.tilemap.paint` (`id`, `layer`, `x?`, `y?`, `tile?` | `tiles?` | `layout?`): pinta una celda, una lista de celdas o una matriz `[[...]]` de ids de tile (`0` borra).
 - `scene.tilemap.tile.get` (`id`, `layer`, `x`, `y`): lee el id del tile en `(x, y)`.
 
-## Interfaz nativa (`UIComponent`) e Interfaz gráfica unificada (`InterfazGrafica`)
+## Interfaz nativa (`Canvas`) e Interfaz gráfica unificada (`InterfazGrafica`)
 
-- `scene.ui.list` (`id?`): inspecciona los widgets del `UIComponent` de un objeto (o de todos los objetos con HUD nativo si se omite `id`), incluyendo `textAlign` (`left`, `center`, `right`) y `wordWrap`.
-- `scene.ui.widget.set` (`id`, `widgetId`, `type?`, `anchor?`, `position?`, `size?`, `color?`, `textColor?`, `text?`, `textSize?`, `textAlign?`, `wordWrap?`, `texture?`, `visible?`): crea o actualiza un widget en el lienzo nativo.
-- `scene.ui.widget.remove` (`id`, `widgetId`): quita un widget por identificador.
-- `scene.ui.group.set` (`id`, `prefix?`, `widgetIds?`, `visible?`, `deltaPosition?`, `color?`, `textColor?`): modifica en lote un conjunto de widgets en una sola operación guardada.
-- `scene.ui.layout` (`id?`, `name?`, `width?`, `height?`, `onlyVisible?`): calcula los rectángulos exactos en píxeles de los widgets UI para una resolución dada y reporta alertas `out_of_bounds` y `button_overlap`.
+Un `Canvas` es un objeto con el componente `Canvas`; sus elementos son objetos
+hijos con `RectTransformUI` y un componente visual (`PanelUI`, `ImagenUI`,
+`TextoUI` o `BotonUI`). Cada componente se lee y se cambia como un objeto JSON
+con las mismas claves que usa la biblioteca de escenas:
+
+| Sección | Componente | Claves |
+|---|---|---|
+| `canvas` | `Canvas` | `renderMode` (`screen`), `sortOrder`, `scaleMode` (`constantPixels`, `scaleWithScreen`), `referenceResolution`, `match`, `scaleFactor` |
+| `rect` | `RectTransformUI` | `anchorMin`, `anchorMax`, `pivot`, `position`, `size` |
+| `panel` | `PanelUI` | `color`, `blocksPointer` |
+| `image` | `ImagenUI` | `color`, `texture`, `blocksPointer` |
+| `text` | `TextoUI` | `text`, `fontSize`, `color`, `alignment` (`left`, `center`, `right`), `wrap` |
+| `button` | `BotonUI` | `interactable`, `normalColor`, `hoverColor`, `pressedColor` |
+
+En `position` la `y` crece hacia abajo, como en la pantalla.
+
+- `scene.ui.list` (`id?`): lista los Canvas de la escena con sus elementos (`id`, `name`, `type`, `parentId`, `active` y una sección por componente). Con `id` devuelve solo el Canvas que contiene ese objeto.
+- `scene.ui.create` (`type`: `canvas | panel | image | text | button`, `parentId?`, `name?`, `canvas?`, `rect?`, `panel?`, `image?`, `text?`, `button?`): crea un elemento como el menú Interfaz del editor. Si `parentId` está dentro de un Canvas el elemento va ahí; si no, se crea también un Canvas que lo contiene. El botón lleva un hijo `Texto`. Devuelve el elemento, `created` (ids creados) y `canvasId`.
+- `scene.ui.set` (`id`, `name?`, `active?`, `canvas?`, `rect?`, `panel?`, `image?`, `text?`, `button?`): cambia solo los campos indicados. Si el objeto no tiene el componente de una sección responde `component_not_found`; una clave o valor que no sirve no cambia nada. Para quitar un elemento se borra su objeto con `scene.object.delete`.
+- `scene.ui.group.set` (`id` del Canvas, `prefix?`, `names?`, `active?`, `deltaPosition?`, `color?`, `textColor?`): cambia de una vez los elementos cuyo nombre empieza con `prefix` o está en `names`.
+- `scene.ui.layout` (`id?`, `name?` del Canvas, `width?`, `height?`): calcula el rectángulo en píxeles de cada elemento activo para esa pantalla y avisa `out_of_bounds` y `button_overlap`.
+- `scene.object.addcomponent` también acepta `Canvas`, `RectTransformUI`, `PanelUI`, `ImagenUI`, `TextoUI` y `BotonUI`, con sus claves sueltas en los argumentos.
+- `scene.render` y `scene.render3d` con `renderHud=true` dibujan encima la interfaz de los Canvas activos.
+
+```json
+{"command": "scene.ui.create", "args": {"project": "MiProyecto", "type": "button", "parentId": 4, "name": "Jugar", "rect": {"position": [0, 40], "size": [320, 70]}}}
+```
+
 - `scene.ui.layer.add` (`id`, `layerId`, `layerType`: `nativa | web | kotlin`, `z?`, `html?`, `script?`, `className?`, `active?`): incorpora una capa al componente unificado `InterfazGrafica` del objeto (lo crea automáticamente si no existe), permitiendo combinar interfaces nativas, HTML/Web y Kotlin UI en un mismo objeto.
 - `scene.ui.layer.set` (`id`, `layerId`, `active?`, `z?`, `html?`, `script?`, `className?`, `state?`): actualiza propiedades de una capa o entradas del estado compartido (`EstadoInterfazCompartido`).
 - `scene.ui.layer.remove` (`id`, `layerId`): retira una capa de `InterfazGrafica`.

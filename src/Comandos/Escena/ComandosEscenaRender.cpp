@@ -18,7 +18,8 @@
 #include <Objetos/GameObject.h>
 #include <Objetos/Componentes/Escena/CameraComponent.h>
 #include <Objetos/Componentes/Escena/Transform.h>
-#include <Objetos/Componentes/Interfaz/UIComponent.h>
+#include <Scenes/Juego/RecolectorCanvas.h>
+#include <UI/LienzoUI.h>
 #include <Objetos/Componentes/Juego2D/Animador2D.h>
 #include <Objetos/Componentes/Render/SpriteRenderer.h>
 #include <Objetos/Componentes/Scripting/Script.h>
@@ -248,21 +249,13 @@ bool renderizarEscena2DPng(SceneRegistry& registro, const ViewportEscena& vp,
         ++spritesDibujados;
     }
 
-    // Overlay HUD nativo (UIComponent) cuando dibujarHud=true.
+    // Interfaz de pantalla (Canvas activos, en su orden) cuando dibujarHud=true.
     if (dibujarHud && objs && !objs->isEmpty()) {
-        std::vector<UIComponent*> uis;
-        for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
-            GameObject* obj = p->getElement();
-            if (!obj || !obj->estaActivoEnJerarquia()) continue;
-            if (auto* ui = obj->getComponent<UIComponent>()) {
-                if (ui->estaActivo()) uis.push_back(ui);
-            }
-        }
-        std::stable_sort(uis.begin(), uis.end(),
-                         [](const UIComponent* a, const UIComponent* b) { return a->getZ() < b->getZ(); });
-        for (UIComponent* ui : uis) {
-            const auto& widgets = ui->lienzo().widgets();
-            const auto& rects = ui->lienzo().layout(static_cast<float>(W), static_cast<float>(H));
+        for (GameObject* canvas : RecolectorCanvas::recolectar(objs)) {
+            LienzoUI lienzo;
+            RecolectorCanvas::construir(*canvas, static_cast<float>(W), static_cast<float>(H), lienzo);
+            const auto& widgets = lienzo.widgets();
+            const auto& rects = lienzo.layout(static_cast<float>(W), static_cast<float>(H));
             const std::size_t n = std::min(widgets.size(), rects.size());
             for (std::size_t i = 0; i < n; ++i) {
                 const WidgetUI& w = widgets[i];

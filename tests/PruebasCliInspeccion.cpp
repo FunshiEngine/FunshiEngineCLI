@@ -199,40 +199,78 @@ extern "C" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAM
     CHECK(std::fabs(xDespues - (xAntes + 1.0)) < 0.01,
           "scene.simulate: la tecla del timeline mueve el objeto solo desde su frame");
 
-    // 8. scene.ui.list, scene.ui.widget.set (con textAlign/wordWrap) y scene.ui.widget.remove.
+    // 8. scene.ui.create, scene.ui.set y scene.ui.list sobre un Canvas.
     auto jHudObj = env.ejecutar("insp_hud_crear",
-                                solicitudJson("scene.object.create",
-                                              {{"project", proj},
-                                               {"name", "HUD"},
-                                               {"components", {{{"componentType", "UIComponent"}}}}}),
+                                solicitudJson("scene.ui.create",
+                                              {{"project", proj}, {"type", "canvas"}, {"name", "HUD"}}),
                                 rc);
     const int hudId = jHudObj["result"].value("id", -1);
-    CHECK(rc == 0 && hudId > 0, "crea objeto con UIComponent");
+    CHECK(rc == 0 && hudId > 0 && jHudObj["result"].value("type", "") == "canvas",
+          "scene.ui.create crea un Canvas");
 
-    auto jWSet = env.ejecutar("insp_ui_set",
-                              solicitudJson("scene.ui.widget.set",
-                                            {{"project", proj},
-                                             {"id", hudId},
-                                             {"widgetId", "lbl_dialogo"},
-                                             {"type", "label"},
-                                             {"anchor", "top_center"},
-                                             {"position", {0, 12}},
-                                             {"size", {300, 48}},
-                                             {"text", "Hola mundo"},
-                                             {"textAlign", "right"},
-                                             {"wordWrap", true}}),
-                              rc);
-    CHECK(rc == 0 && jWSet["result"].value("created", false) &&
-              jWSet["result"]["widget"].value("textAlign", "") == "right" &&
-              jWSet["result"]["widget"].value("wordWrap", false) == true,
-          "scene.ui.widget.set crea widget con textAlign y wordWrap");
+    auto jTexto = env.ejecutar("insp_ui_texto",
+                               solicitudJson("scene.ui.create",
+                                             {{"project", proj},
+                                              {"type", "text"},
+                                              {"parentId", hudId},
+                                              {"name", "lbl_dialogo"},
+                                              {"rect", {{"size", {300, 48}}}},
+                                              {"text", {{"text", "Hola mundo"},
+                                                        {"alignment", "right"},
+                                                        {"wrap", true}}}}),
+                               rc);
+    const int textoId = jTexto["result"].value("id", -1);
+    CHECK(rc == 0 && textoId > 0 && jTexto["result"].value("canvasId", -1) == hudId &&
+              jTexto["result"].value("parentId", -1) == hudId &&
+              jTexto["result"]["text"].value("alignment", "") == "right" &&
+              jTexto["result"]["text"].value("wrap", false) == true &&
+              jTexto["result"]["rect"]["size"][0].get<double>() == 300.0,
+          "scene.ui.create agrega un texto dentro del Canvas con alineacion y ajuste");
+
+    auto jBoton = env.ejecutar("insp_ui_boton",
+                               solicitudJson("scene.ui.create",
+                                             {{"project", proj}, {"type", "button"}, {"name", "Jugar"}}),
+                               rc);
+    CHECK(rc == 0 && jBoton["result"]["created"].size() == 3 &&
+              jBoton["result"].value("canvasId", -1) != hudId,
+          "scene.ui.create de un boton suelto crea su Canvas y el texto hijo");
+
+    auto jMal = env.ejecutar("insp_ui_mal",
+                             solicitudJson("scene.ui.set",
+                                           {{"project", proj}, {"id", textoId},
+                                            {"text", {{"alignment", "abajo"}}}}),
+                             rc);
+    CHECK(rc != 0, "scene.ui.set rechaza un valor que el campo no acepta");
+
+    auto jSinComp = env.ejecutar("insp_ui_sincomp",
+                                 solicitudJson("scene.ui.set",
+                                               {{"project", proj}, {"id", textoId},
+                                                {"button", {{"interactable", false}}}}),
+                                 rc);
+    CHECK(rc != 0 && jSinComp["error"].value("code", "") == "component_not_found",
+          "scene.ui.set avisa si el elemento no tiene ese componente");
+
+    auto jSet = env.ejecutar("insp_ui_set",
+                             solicitudJson("scene.ui.set",
+                                           {{"project", proj}, {"id", textoId},
+                                            {"text", {{"text", "Chau"}}},
+                                            {"rect", {{"position", {0, 12}}}}}),
+                             rc);
+    CHECK(rc == 0 && jSet["result"]["text"].value("text", "") == "Chau" &&
+              jSet["result"]["text"].value("alignment", "") == "right",
+          "scene.ui.set cambia solo los campos indicados");
 
     auto jUiList = env.ejecutar("insp_ui_list",
-                                solicitudJson("scene.ui.list", {{"project", proj}, {"id", hudId}}),
+                                solicitudJson("scene.ui.list", {{"project", proj}, {"id", textoId}}),
                                 rc);
-    CHECK(rc == 0 && jUiList["result"].value("widgetCount", 0) == 1 &&
-              jUiList["result"]["widgets"][0].value("textAlign", "") == "right",
-          "scene.ui.list devuelve widgets persistidos con textAlign/wordWrap");
+    CHECK(rc == 0 && jUiList["result"].value("id", -1) == hudId &&
+              jUiList["result"].value("elementCount", 0) == 1 &&
+              jUiList["result"]["elements"][0]["text"].value("text", "") == "Chau",
+          "scene.ui.list devuelve el Canvas guardado con sus elementos");
+
+    auto jTodos = env.ejecutar("insp_ui_todos", solicitudJson("scene.ui.list", {{"project", proj}}), rc);
+    CHECK(rc == 0 && jTodos["result"].value("count", 0) == 2,
+          "scene.ui.list sin id lista los dos Canvas");
 
     // 9. scene.simulate con inputs ({frame, key, action}), includeUI=true, render2D y expect.
     auto jSimExp = env.ejecutar(
@@ -249,17 +287,17 @@ extern "C" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAM
     CHECK(rc == 0 && jSimExp["result"]["expectations"].value("passed", false) == true &&
               jSimExp["result"]["expectations"].value("total", 0) == 2 &&
               !jSimExp["result"].value("renderOutput", "").empty(),
-          "scene.simulate evalua expect y renderiza 2D con HUD nativo");
+          "scene.simulate evalua expect y renderiza 2D con la interfaz del Canvas");
 
-    auto jWRem = env.ejecutar("insp_ui_rem",
-                              solicitudJson("scene.ui.widget.remove",
-                                            {{"project", proj},
-                                             {"id", hudId},
-                                             {"widgetId", "lbl_dialogo"}}),
-                              rc);
-    CHECK(rc == 0 && jWRem["result"].value("removed", false) &&
-              jWRem["result"].value("remainingWidgets", -1) == 0,
-          "scene.ui.widget.remove elimina widget por id");
+    auto jBorrar = env.ejecutar("insp_ui_borrar",
+                                solicitudJson("scene.object.delete", {{"project", proj}, {"id", textoId}}),
+                                rc);
+    CHECK(rc == 0 && esRespuestaOk(jBorrar), "scene.object.delete borra el texto del Canvas");
+    auto jVacio = env.ejecutar("insp_ui_vacio",
+                               solicitudJson("scene.ui.list", {{"project", proj}, {"id", hudId}}),
+                               rc);
+    CHECK(rc == 0 && jVacio["result"].value("elementCount", -1) == 0,
+          "un elemento se quita borrando su objeto");
 
     // 10. asset.sprite.slice y asset.tileset.validate (delegados en FunshiEngineAssets)
     //     + scene.bounds sin falso positivo aspect_distortion con uvRect parcial.

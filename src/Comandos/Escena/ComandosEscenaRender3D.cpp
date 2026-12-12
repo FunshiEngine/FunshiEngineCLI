@@ -9,7 +9,8 @@
 #include <Objetos/Componentes/Escena/CameraComponent.h>
 #include <Objetos/Componentes/Escena/Light.h>
 #include <Objetos/Componentes/Escena/Transform.h>
-#include <Objetos/Componentes/Interfaz/UIComponent.h>
+#include <Scenes/Juego/RecolectorCanvas.h>
+#include <UI/LienzoUI.h>
 #include <Objetos/Componentes/Render/Color.h>
 #include <Objetos/Componentes/Render/Material.h>
 #include <Objetos/Componentes/Render/Materiales.h>
@@ -323,76 +324,65 @@ void dibujarTextoHud(std::vector<float>& fb, int W, int H, int x0, int y0,
     }
 }
 
+void dibujarImagenHud(std::vector<float>& fb, int W, int H, int x0, int y0, int iw, int ih,
+                      const TexturaCpu3D& img, const ColorUI& tinte) {
+    const int ax0 = std::max(0, x0), bx0 = std::min(W, x0 + iw);
+    const int ay0 = std::max(0, y0), by0 = std::min(H, y0 + ih);
+    for (int py = ay0; py < by0; ++py) {
+        const float tv = static_cast<float>(py - y0) / static_cast<float>(std::max(1, ih));
+        const int ty = std::clamp(static_cast<int>(tv * static_cast<float>(img.h)), 0, img.h - 1);
+        for (int px = ax0; px < bx0; ++px) {
+            const float tu = static_cast<float>(px - x0) / static_cast<float>(std::max(1, iw));
+            const int tx = std::clamp(static_cast<int>(tu * static_cast<float>(img.w)), 0, img.w - 1);
+            const std::uint8_t* sp = &img.rgba[(static_cast<std::size_t>(ty) * static_cast<std::size_t>(img.w) +
+                                                static_cast<std::size_t>(tx)) * 4];
+            mezclarPixel(fb, W, H, px, py,
+                         (sp[0] / 255.0f) * tinte.r,
+                         (sp[1] / 255.0f) * tinte.g,
+                         (sp[2] / 255.0f) * tinte.b,
+                         (sp[3] / 255.0f) * tinte.a);
+        }
+    }
+}
+
+// Interfaz de pantalla: los Canvas activos en su orden, con los rectangulos
+// que calcula el motor para W x H.
 void dibujarHudEnFb(SceneRegistry& registro, std::vector<float>& fb, int W, int H,
                     std::unordered_map<std::string, TexturaCpu3D>& texCache,
                     int& widgetsDibujados) {
     auto* objs = registro.getGameObjects();
     if (!objs || objs->isEmpty()) return;
-    // Escala proporcional respecto a resolucion de referencia 1280x720.
-    const float sx = static_cast<float>(W) / 1280.0f;
-    const float sy = static_cast<float>(H) / 720.0f;
+    const float fW = static_cast<float>(W);
+    const float fH = static_cast<float>(H);
 
-    for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
-        GameObject* obj = p->getElement();
-        if (!obj || !obj->estaActivoEnJerarquia()) continue;
-        UIComponent* ui = obj->getComponent<UIComponent>();
-        if (!ui || !ui->estaActivo()) continue;
-        for (const WidgetUI& w : ui->lienzo().widgets()) {
+    for (GameObject* canvas : RecolectorCanvas::recolectar(objs)) {
+        LienzoUI lienzo;
+        RecolectorCanvas::construir(*canvas, fW, fH, lienzo);
+        const auto& widgets = lienzo.widgets();
+        const auto& rects = lienzo.layout(fW, fH);
+        const std::size_t n = std::min(widgets.size(), rects.size());
+        for (std::size_t i = 0; i < n; ++i) {
+            const WidgetUI& w = widgets[i];
             if (!w.visible) continue;
-            float ax = 0.0f, ay = 0.0f;
-            switch (w.ancla) {
-                case AnclaUI::ArribaIzquierda:  ax = 0.0f; ay = 0.0f; break;
-                case AnclaUI::ArribaCentro:     ax = 0.5f; ay = 0.0f; break;
-                case AnclaUI::ArribaDerecha:    ax = 1.0f; ay = 0.0f; break;
-                case AnclaUI::MedioIzquierda:   ax = 0.0f; ay = 0.5f; break;
-                case AnclaUI::Centro:           ax = 0.5f; ay = 0.5f; break;
-                case AnclaUI::MedioDerecha:     ax = 1.0f; ay = 0.5f; break;
-                case AnclaUI::AbajoIzquierda:   ax = 0.0f; ay = 1.0f; break;
-                case AnclaUI::AbajoCentro:      ax = 0.5f; ay = 1.0f; break;
-                case AnclaUI::AbajoDerecha:     ax = 1.0f; ay = 1.0f; break;
-            }
-            const float rw = w.tamano.x * sx;
-            const float rh = w.tamano.y * sy;
-            const float cx = ax * static_cast<float>(W) + w.desplazamiento.x * sx;
-            const float cy = ay * static_cast<float>(H) + w.desplazamiento.y * sy;
-            const int x0 = static_cast<int>(std::lround(cx - rw * ax));
-            const int y0 = static_cast<int>(std::lround(cy - rh * ay));
-            const int iw = std::max(1, static_cast<int>(std::lround(rw)));
-            const int ih = std::max(1, static_cast<int>(std::lround(rh)));
+            const RectUI& r = rects[i];
+            const int x0 = static_cast<int>(std::lround(r.x));
+            const int y0 = static_cast<int>(std::lround(r.y));
+            const int iw = std::max(1, static_cast<int>(std::lround(r.ancho)));
+            const int ih = std::max(1, static_cast<int>(std::lround(r.alto)));
 
-            if (w.tipo == TipoWidgetUI::Panel || w.tipo == TipoWidgetUI::Boton) {
-                dibujarRectHud(fb, W, H, x0, y0, iw, ih, w.color);
-            } else if (w.tipo == TipoWidgetUI::Imagen) {
-                const TexturaCpu3D* img = cargarTex(w.rutaTextura, texCache);
-                if (img) {
-                    const int ax0 = std::max(0, x0), bx0 = std::min(W, x0 + iw);
-                    const int ay0 = std::max(0, y0), by0 = std::min(H, y0 + ih);
-                    for (int py = ay0; py < by0; ++py) {
-                        const float tv = static_cast<float>(py - y0) / static_cast<float>(std::max(1, ih));
-                        const int ty = std::clamp(static_cast<int>(tv * static_cast<float>(img->h)), 0, img->h - 1);
-                        for (int px = ax0; px < bx0; ++px) {
-                            const float tu = static_cast<float>(px - x0) / static_cast<float>(std::max(1, iw));
-                            const int tx = std::clamp(static_cast<int>(tu * static_cast<float>(img->w)), 0, img->w - 1);
-                            const std::uint8_t* sp = &img->rgba[(static_cast<std::size_t>(ty) * static_cast<std::size_t>(img->w) +
-                                                                 static_cast<std::size_t>(tx)) * 4];
-                            mezclarPixel(fb, W, H, px, py,
-                                         (sp[0] / 255.0f) * w.color.r,
-                                         (sp[1] / 255.0f) * w.color.g,
-                                         (sp[2] / 255.0f) * w.color.b,
-                                         (sp[3] / 255.0f) * w.color.a);
-                        }
-                    }
-                } else {
-                    dibujarRectHud(fb, W, H, x0, y0, iw, ih, w.color);
-                }
+            if (w.tipo == TipoWidgetUI::Panel || w.tipo == TipoWidgetUI::Boton ||
+                w.tipo == TipoWidgetUI::Imagen) {
+                const TexturaCpu3D* img = w.rutaTextura.empty() ? nullptr : cargarTex(w.rutaTextura, texCache);
+                if (img) dibujarImagenHud(fb, W, H, x0, y0, iw, ih, *img, w.color);
+                else dibujarRectHud(fb, W, H, x0, y0, iw, ih, w.color);
             }
-            if (!w.texto.empty() &&
-                (w.tipo == TipoWidgetUI::Etiqueta || w.tipo == TipoWidgetUI::Boton)) {
-                const int sc = std::max(1, static_cast<int>(std::lround((w.tamanoTexto * sy) / 9.0f)));
+            if (!w.texto.empty() && w.tipo == TipoWidgetUI::Etiqueta) {
+                const int sc = std::max(1, static_cast<int>(std::lround(w.tamanoTexto / 9.0f)));
                 const int tw = static_cast<int>(w.texto.size()) * 6 * sc;
                 const int th = 7 * sc;
-                const int tx = (ax == 0.5f) ? (x0 + (iw - tw) / 2)
-                               : (ax == 1.0f ? (x0 + iw - tw - 4) : (x0 + 4));
+                int tx = x0 + 4;
+                if (w.alineacionTexto == AlineacionTextoUI::Centro) tx = x0 + (iw - tw) / 2;
+                else if (w.alineacionTexto == AlineacionTextoUI::Derecha) tx = x0 + iw - tw - 4;
                 const int ty = y0 + std::max(0, (ih - th) / 2);
                 dibujarTextoHud(fb, W, H, tx, ty, w.texto, sc, w.colorTexto);
             }
@@ -750,7 +740,7 @@ bool renderizarEscena3DPng(SceneRegistry& registro, const OpcionesRender3D& op,
         }
     }
 
-    // 5. Overlay opcional de UIComponent (HUD nativo)
+    // 5. Interfaz de pantalla opcional (Canvas)
     if (op.dibujarHud) {
         dibujarHudEnFb(registro, fb, W, H, texCache, resumen.widgetsHudDibujados);
     }

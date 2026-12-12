@@ -4,7 +4,7 @@
     SPDX-License-Identifier: Apache-2.0
 */
 // Renderizador 3D CPU headless (Z-buffer, mallas .obj, materiales/texturas con UV tiling,
-// luces, skybox, niebla atmosférica y overlay de UIComponent) + utilidades de detección 3D.
+// luces, skybox, niebla atmosférica y interfaz del Canvas) + utilidades de detección 3D.
 #ifndef FUNSHI_COMANDOS_ESCENA_RENDER_3D_H
 #define FUNSHI_COMANDOS_ESCENA_RENDER_3D_H
 
