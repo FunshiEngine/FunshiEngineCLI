@@ -24,7 +24,7 @@ jobs:
     name: Linux x64
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -68,7 +68,7 @@ jobs:
           "$D/FunshiCLI" --help > /dev/null
           tar -czf FunshiEngineCLI-linux-x64.tar.gz -C dist FunshiEngineCLI
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: FunshiEngineCLI-linux-x64
           path: FunshiEngineCLI-linux-x64.tar.gz
@@ -81,7 +81,7 @@ jobs:
       run:
         shell: msys2 {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -131,7 +131,7 @@ jobs:
           (cd "$D" && PATH=/c/Windows/System32:/c/Windows ./FunshiCLI.exe --help > /dev/null)
           (cd dist && zip -qr ../FunshiEngineCLI-windows-x64.zip FunshiEngineCLI)
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: FunshiEngineCLI-windows-x64
           path: FunshiEngineCLI-windows-x64.zip
@@ -145,7 +145,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: release
           merge-multiple: true
