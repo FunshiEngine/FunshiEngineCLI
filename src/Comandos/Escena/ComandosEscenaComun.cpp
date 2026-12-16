@@ -47,8 +47,9 @@
 #include <Objetos/Componentes/Colliders/TerrenoCollider.h>
 #include <Objetos/Componentes/RigidBody/RigidBody.h>
 #include <Objetos/Componentes/Colliders/TilemapCollider.h>
+#include <Objetos/Componentes/Interfaz/CanvasUI.h>
 #include <Objetos/Componentes/Interfaz/InterfaceComponent.h>
-#include <Objetos/Componentes/Interfaz/UIComponent.h>
+#include <Objetos/Componentes/Interfaz/InterfazGrafica.h>
 #include <Objetos/Componentes/Juego2D/Animador2D.h>
 #include <Objetos/Componentes/Juego2D/Tilemap.h>
 #include <Objetos/Componentes/Efectos/AnimadorEsqueletico.h>
@@ -96,7 +97,13 @@ std::string tipoComponenteNombre(Component* comp) {
     if (dynamic_cast<AnimadorTransform*>(comp)) return "AnimadorTransform";
     if (dynamic_cast<AnimadorEsqueletico*>(comp)) return "AnimadorEsqueletico";
     if (dynamic_cast<InterfaceComponent*>(comp)) return "InterfaceComponent";
-    if (dynamic_cast<UIComponent*>(comp)) return "UIComponent";
+    if (dynamic_cast<InterfazGrafica*>(comp)) return "InterfazGrafica";
+    if (dynamic_cast<Canvas*>(comp)) return "Canvas";
+    if (dynamic_cast<RectTransformUI*>(comp)) return "RectTransformUI";
+    if (dynamic_cast<ImagenUI*>(comp)) return "ImagenUI";
+    if (dynamic_cast<PanelUI*>(comp)) return "PanelUI";
+    if (dynamic_cast<TextoUI*>(comp)) return "TextoUI";
+    if (dynamic_cast<BotonUI*>(comp)) return "BotonUI";
     if (dynamic_cast<CameraComponent*>(comp)) return "CameraComponent";
     // Las clases de colision derivan de Collider: van antes.
     if (dynamic_cast<TilemapCollider*>(comp)) return "TilemapCollider";

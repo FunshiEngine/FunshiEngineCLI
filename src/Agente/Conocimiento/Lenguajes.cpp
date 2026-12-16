@@ -129,10 +129,10 @@ std::string documentoLenguajes() {
         s += "\nProyectos: los proyectos se crean con project.create (en Proyects/<nombre> o en "
              "una ubicacion elegida, registrados en Proyects/proyectos.json).\n";
     } else {
-        s += "\nProyectos: el motor usa " + proyecto +
-             " para identificar cada proyecto y los registra en Proyects/proyectos.json (pueden "
-             "vivir en Proyects/<nombre> o en otra ubicacion elegida). Se crean con "
-             "project.create; no crees archivos " +
+        s += "\nProyectos: el motor reconoce " + proyecto +
+             " como archivo de proyecto (aunque project.create aun no crea uno) y los registra en "
+             "Proyects/proyectos.json (pueden vivir en Proyects/<nombre> o en otra ubicacion "
+             "elegida). Se crean con project.create; no crees archivos " +
              proyecto + " a mano.\n";
     }
     return s;

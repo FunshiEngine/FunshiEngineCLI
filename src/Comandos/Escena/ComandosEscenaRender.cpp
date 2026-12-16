@@ -18,7 +18,8 @@
 #include <Objetos/GameObject.h>
 #include <Objetos/Componentes/Escena/CameraComponent.h>
 #include <Objetos/Componentes/Escena/Transform.h>
-#include <Objetos/Componentes/Interfaz/UIComponent.h>
+#include <Objetos/Componentes/Interfaz/CanvasUI.h>
+#include <Objetos/Componentes/Interfaz/InterfazGrafica.h>
 #include <Objetos/Componentes/Juego2D/Animador2D.h>
 #include <Objetos/Componentes/Render/SpriteRenderer.h>
 #include <Objetos/Componentes/Scripting/Script.h>
@@ -248,21 +249,34 @@ bool renderizarEscena2DPng(SceneRegistry& registro, const ViewportEscena& vp,
         ++spritesDibujados;
     }
 
-    // Overlay HUD nativo (UIComponent) cuando dibujarHud=true.
+    // Overlay HUD nativo (InterfazGrafica / Canvas) cuando dibujarHud=true.
     if (dibujarHud && objs && !objs->isEmpty()) {
-        std::vector<UIComponent*> uis;
+        struct HudLienzo {
+            float z = 0.0f;
+            LienzoUI* lienzo = nullptr;
+        };
+        std::vector<HudLienzo> hudLienzos;
         for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
             GameObject* obj = p->getElement();
             if (!obj || !obj->estaActivoEnJerarquia()) continue;
-            if (auto* ui = obj->getComponent<UIComponent>()) {
-                if (ui->estaActivo()) uis.push_back(ui);
+            if (auto* ig = obj->getComponent<InterfazGrafica>()) {
+                if (ig->estaActiva()) {
+                    for (CapaInterfaz* capa : ig->capasActivasOrdenadas()) {
+                        if (capa && capa->tipo == TipoCapaInterfaz::Nativa) {
+                            hudLienzos.push_back({ig->getZ() + capa->zLocal, &capa->lienzoNativo});
+                        }
+                    }
+                }
+            }
+            if (auto* canvas = obj->getComponent<Canvas>()) {
+                hudLienzos.push_back({static_cast<float>(canvas->datos().orden), &canvas->lienzo()});
             }
         }
-        std::stable_sort(uis.begin(), uis.end(),
-                         [](const UIComponent* a, const UIComponent* b) { return a->getZ() < b->getZ(); });
-        for (UIComponent* ui : uis) {
-            const auto& widgets = ui->lienzo().widgets();
-            const auto& rects = ui->lienzo().layout(static_cast<float>(W), static_cast<float>(H));
+        std::stable_sort(hudLienzos.begin(), hudLienzos.end(),
+                         [](const HudLienzo& a, const HudLienzo& b) { return a.z < b.z; });
+        for (const HudLienzo& item : hudLienzos) {
+            const auto& widgets = item.lienzo->widgets();
+            const auto& rects = item.lienzo->layout(static_cast<float>(W), static_cast<float>(H));
             const std::size_t n = std::min(widgets.size(), rects.size());
             for (std::size_t i = 0; i < n; ++i) {
                 const WidgetUI& w = widgets[i];

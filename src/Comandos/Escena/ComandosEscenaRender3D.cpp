@@ -9,7 +9,8 @@
 #include <Objetos/Componentes/Escena/CameraComponent.h>
 #include <Objetos/Componentes/Escena/Light.h>
 #include <Objetos/Componentes/Escena/Transform.h>
-#include <Objetos/Componentes/Interfaz/UIComponent.h>
+#include <Objetos/Componentes/Interfaz/CanvasUI.h>
+#include <Objetos/Componentes/Interfaz/InterfazGrafica.h>
 #include <Objetos/Componentes/Render/Color.h>
 #include <Objetos/Componentes/Render/Material.h>
 #include <Objetos/Componentes/Render/Materiales.h>
@@ -335,9 +336,21 @@ void dibujarHudEnFb(SceneRegistry& registro, std::vector<float>& fb, int W, int 
     for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
         GameObject* obj = p->getElement();
         if (!obj || !obj->estaActivoEnJerarquia()) continue;
-        UIComponent* ui = obj->getComponent<UIComponent>();
-        if (!ui || !ui->estaActivo()) continue;
-        for (const WidgetUI& w : ui->lienzo().widgets()) {
+        std::vector<const LienzoUI*> lienzos;
+        if (auto* ig = obj->getComponent<InterfazGrafica>()) {
+            if (ig->estaActiva()) {
+                for (CapaInterfaz* capa : ig->capasActivasOrdenadas()) {
+                    if (capa && capa->tipo == TipoCapaInterfaz::Nativa) {
+                        lienzos.push_back(&capa->lienzoNativo);
+                    }
+                }
+            }
+        }
+        if (auto* canvas = obj->getComponent<Canvas>()) {
+            lienzos.push_back(&canvas->lienzo());
+        }
+        for (const LienzoUI* lienzo : lienzos)
+        for (const WidgetUI& w : lienzo->widgets()) {
             if (!w.visible) continue;
             float ax = 0.0f, ay = 0.0f;
             switch (w.ancla) {
