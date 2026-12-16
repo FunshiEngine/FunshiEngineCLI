@@ -157,6 +157,30 @@ void probarCarpetaDatos(const fs::path& bin, const fs::path& tmp) {
     CHECK(rc == 0 && resultado(j).value("name", "") == "ConBandera",
           "--project se ignora si la solicitud trae args.project");
 
+#ifdef FUNSHI_CLI_TIENE_REGISTRO_PROYECTOS
+    // Proyecto en una ubicacion externa fuera de Proyects/: se crea con
+    // args.location, aparece en project.list y se resuelve por ruta y nombre.
+    const fs::path ubicacionExterna = base / "juegos-externos";
+    fs::create_directories(ubicacionExterna);
+    j = env.ejecutarCon("datos-externo-crear", {"--data-dir", bandera.string()},
+                        solicitudJson("project.create",
+                                      {{"name", "ExternoCli"},
+                                       {"dimension", 2},
+                                       {"location", ubicacionExterna.string()}}),
+                        rc);
+    const fs::path rutaExterna = resultado(j).value("path", std::string());
+    CHECK(rc == 0 && esRespuestaOk(j) &&
+              mismaRuta(rutaExterna, ubicacionExterna / "ExternoCli") &&
+              fs::is_directory(ubicacionExterna / "ExternoCli" / "srcExternoCli"),
+          "project.create con location crea y registra el proyecto en la ubicacion externa");
+    j = env.ejecutarCon("datos-externo-ruta",
+                        {"--data-dir", bandera.string(), "--project", rutaExterna.string()},
+                        solicitudJson("project.config.get"), rc);
+    CHECK(rc == 0 && resultado(j).value("name", "") == "ExternoCli" &&
+              resultado(j).value("dimension", 0) == 2,
+          "--project RUTA externa resuelve proyectos registrados en proyectos.json");
+#endif
+
     // Modo --serve-jsonl: multiples solicitudes JSONL en una sola sesion (MCP bridge).
     const fs::path entradaJsonl = tmp / "serve_jsonl.in";
     const fs::path salidaJsonl = tmp / "serve_jsonl.out";

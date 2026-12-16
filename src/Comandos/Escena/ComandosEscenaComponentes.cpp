@@ -34,7 +34,8 @@
 #include <Objetos/Componentes/Escena/Light.h>
 #include <Objetos/Componentes/Escena/Transform.h>
 #include <Objetos/Componentes/Interfaz/InterfaceComponent.h>
-#include <Objetos/Componentes/Interfaz/UIComponent.h>
+#include <Objetos/Componentes/Interfaz/CanvasUI.h>
+#include <Objetos/Componentes/Interfaz/InterfazGrafica.h>
 #include <Objetos/Componentes/Render/Material.h>
 #include <Objetos/Componentes/Render/Materiales.h>
 #include <Objetos/Componentes/Render/Model.h>
@@ -542,17 +543,53 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
         if (argumentos.contains("fogEnd") && argumentos["fogEnd"].is_number())
             sky->setFogEnd(static_cast<float>(argumentos["fogEnd"].get<double>()));
         if (!existente) obj->addComponent(std::unique_ptr<Component>(sky));
-    } else if (componentType == "UIComponent") {
-        UIComponent* existente = obj->getComponent<UIComponent>();
+    } else if (componentType == "Canvas") {
+        Canvas* existente = obj->getComponent<Canvas>();
         actualizado = existente != nullptr;
-        auto* ui = existente ? existente : new UIComponent();
+        auto* canvas = existente ? existente : new Canvas();
+        if (argumentos.contains("orden") && argumentos["orden"].is_number_integer())
+            canvas->datos().orden = argumentos["orden"].get<int>();
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(canvas));
+    } else if (componentType == "RectTransformUI") {
+        actualizado = obj->getComponent<RectTransformUI>() != nullptr;
+        if (!actualizado) obj->addComponent(std::make_unique<RectTransformUI>());
+    } else if (componentType == "ImagenUI") {
+        actualizado = obj->getComponent<ImagenUI>() != nullptr;
+        if (!actualizado) obj->addComponent(std::make_unique<ImagenUI>());
+    } else if (componentType == "PanelUI") {
+        actualizado = obj->getComponent<PanelUI>() != nullptr;
+        if (!actualizado) obj->addComponent(std::make_unique<PanelUI>());
+    } else if (componentType == "TextoUI") {
+        actualizado = obj->getComponent<TextoUI>() != nullptr;
+        if (!actualizado) obj->addComponent(std::make_unique<TextoUI>());
+    } else if (componentType == "BotonUI") {
+        actualizado = obj->getComponent<BotonUI>() != nullptr;
+        if (!actualizado) obj->addComponent(std::make_unique<BotonUI>());
+    } else if (componentType == "UIComponent" || componentType == "InterfazGrafica") {
+        // UIComponent fue retirado en el motor v0.6.32+ en favor de Canvas e
+        // InterfazGrafica: se respalda con una capa nativa de InterfazGrafica
+        // para conservar compatibilidad de comandos scene.ui.* y serializacion.
+        InterfazGrafica* existente = obj->getComponent<InterfazGrafica>();
+        actualizado = existente != nullptr;
+        auto* ig = existente ? existente : new InterfazGrafica();
         if (argumentos.contains("active") && argumentos["active"].is_boolean()) {
-            ui->setActivo(argumentos["active"].get<bool>());
+            ig->setActiva(argumentos["active"].get<bool>());
         }
         if (argumentos.contains("z") && argumentos["z"].is_number()) {
-            ui->setZ(static_cast<float>(argumentos["z"].get<double>()));
+            ig->setZ(static_cast<float>(argumentos["z"].get<double>()));
         }
-        if (argumentos.contains("widgets") && argumentos["widgets"].is_array()) {
+        if (argumentos.contains("widgets") && argumentos["widgets"].is_array() &&
+            !argumentos["widgets"].empty()) {
+            CapaInterfaz* capaNativa = nullptr;
+            for (CapaInterfaz& c : ig->capas()) {
+                if (c.tipo == TipoCapaInterfaz::Nativa) {
+                    capaNativa = &c;
+                    break;
+                }
+            }
+            if (!capaNativa) {
+                capaNativa = &ig->agregarCapaNativa("__auto_nativa", 0.0f);
+            }
             auto parseAncla = [](const std::string& a) {
                 if (a == "top_center" || a == "ArribaCentro") return AnclaUI::ArribaCentro;
                 if (a == "top_right" || a == "ArribaDerecha") return AnclaUI::ArribaDerecha;
@@ -597,10 +634,10 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
                 }
                 w.tamanoTexto = static_cast<float>(jw.value("fontSize", 18.0));
                 w.visible = jw.value("visible", true);
-                ui->lienzo().agregar(std::move(w));
+                capaNativa->lienzoNativo.agregar(std::move(w));
             }
         }
-        if (!existente) obj->addComponent(std::unique_ptr<Component>(ui));
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(ig));
     } else if (componentType == "Camera" || componentType == "CameraComponent") {
         CameraComponent* existente = obj->getComponent<CameraComponent>();
         actualizado = existente != nullptr;

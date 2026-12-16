@@ -8,8 +8,8 @@
 
 #include <Assets/AssetPath.h>
 #include <Configuracion/EditorConfig.h>
+#include <Objetos/Componentes/Interfaz/CanvasUI.h>
 #include <Objetos/Componentes/Interfaz/InterfazGrafica.h>
-#include <Objetos/Componentes/Interfaz/UIComponent.h>
 #include <Objetos/GameObject.h>
 #include <UI/TiposUI.h>
 #include <UI/WidgetUI.h>
@@ -120,17 +120,58 @@ nlohmann::json widgetAJson(const WidgetUI& w, std::size_t indice) {
     };
 }
 
-nlohmann::json uiDeObjetoAJson(GameObject* obj, const UIComponent* ui) {
+constexpr const char* kCapaNativaAuto = "__auto_nativa";
+
+struct VistaUiNativa {
+    LienzoUI* lienzo = nullptr;
+    bool tieneComponente = false;
+    bool activo = true;
+    float z = 0.0f;
+};
+
+VistaUiNativa obtenerUiNativa(GameObject* obj, bool crearCapaSiFalta = false) {
+    VistaUiNativa out;
+    if (!obj) return out;
+    if (auto* ig = obj->getComponent<InterfazGrafica>()) {
+        out.tieneComponente = true;
+        out.activo = ig->estaActiva();
+        out.z = ig->getZ();
+        for (CapaInterfaz& c : ig->capas()) {
+            if (c.tipo == TipoCapaInterfaz::Nativa) {
+                out.lienzo = &c.lienzoNativo;
+                return out;
+            }
+        }
+        if (crearCapaSiFalta) {
+            CapaInterfaz& c = ig->agregarCapaNativa(kCapaNativaAuto, 0.0f);
+            out.lienzo = &c.lienzoNativo;
+            return out;
+        }
+        return out;
+    }
+    if (auto* canvas = obj->getComponent<Canvas>()) {
+        out.tieneComponente = true;
+        out.lienzo = &canvas->lienzo();
+        out.activo = true;
+        out.z = static_cast<float>(canvas->datos().orden);
+        return out;
+    }
+    return out;
+}
+
+nlohmann::json uiDeObjetoAJson(GameObject* obj, const VistaUiNativa& ui) {
     nlohmann::json widgets = nlohmann::json::array();
-    const auto& lista = ui->lienzo().widgets();
-    for (std::size_t i = 0; i < lista.size(); ++i) {
-        widgets.push_back(widgetAJson(lista[i], i));
+    if (ui.lienzo) {
+        const auto& lista = ui.lienzo->widgets();
+        for (std::size_t i = 0; i < lista.size(); ++i) {
+            widgets.push_back(widgetAJson(lista[i], i));
+        }
     }
     return {
         {"id", obj->getId()},
         {"name", std::string(obj->inputName)},
-        {"active", ui->estaActivo()},
-        {"z", ui->getZ()},
+        {"active", ui.activo},
+        {"z", ui.z},
         {"widgetCount", widgets.size()},
         {"widgets", std::move(widgets)},
     };
@@ -176,10 +217,10 @@ ResultadoComando escenaUiListar(const nlohmann::json& argumentosIn) {
             return ResultadoComando::fallo("not_found", "Objeto no encontrado: " + std::to_string(id),
                                            codigosSalida::kRecursoNoEncontrado);
         }
-        UIComponent* ui = obj->getComponent<UIComponent>();
-        if (!ui) {
+        const VistaUiNativa ui = obtenerUiNativa(obj);
+        if (!ui.tieneComponente) {
             return ResultadoComando::fallo("component_not_found",
-                                           "El objeto " + std::to_string(id) + " no tiene UIComponent",
+                                           "El objeto " + std::to_string(id) + " no tiene Canvas ni InterfazGrafica nativa",
                                            codigosSalida::kRecursoNoEncontrado);
         }
         nlohmann::json out = uiDeObjetoAJson(obj, ui);
@@ -193,7 +234,8 @@ ResultadoComando escenaUiListar(const nlohmann::json& argumentosIn) {
         for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
             GameObject* obj = p->getElement();
             if (!obj) continue;
-            if (auto* ui = obj->getComponent<UIComponent>()) {
+            const VistaUiNativa ui = obtenerUiNativa(obj);
+            if (ui.tieneComponente) {
                 interfaces.push_back(uiDeObjetoAJson(obj, ui));
             }
         }
@@ -246,21 +288,21 @@ ResultadoComando escenaUiWidgetSet(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("not_found", "Objeto no encontrado: " + std::to_string(id),
                                        codigosSalida::kRecursoNoEncontrado);
     }
-    UIComponent* ui = obj->getComponent<UIComponent>();
-    if (!ui) {
+    const VistaUiNativa ui = obtenerUiNativa(obj, true);
+    if (!ui.lienzo) {
         return ResultadoComando::fallo("component_not_found",
-                                       "El objeto " + std::to_string(id) + " no tiene UIComponent",
+                                       "El objeto " + std::to_string(id) + " no tiene Canvas ni InterfazGrafica",
                                        codigosSalida::kRecursoNoEncontrado);
     }
 
-    std::size_t idx = ui->lienzo().indiceDe(widgetId);
+    std::size_t idx = ui.lienzo->indiceDe(widgetId);
     const bool existia = (idx != LienzoUI::kNoEncontrado);
     if (!existia && !argumentos.value("createIfMissing", true)) {
         return ResultadoComando::fallo("not_found", "No existe el widget '" + widgetId + "'",
                                        codigosSalida::kRecursoNoEncontrado);
     }
 
-    WidgetUI w = existia ? ui->lienzo().widgets()[idx] : WidgetUI{};
+    WidgetUI w = existia ? ui.lienzo->widgets()[idx] : WidgetUI{};
     w.id = widgetId;
 
     if (argumentos.contains("type")) {
@@ -306,9 +348,9 @@ ResultadoComando escenaUiWidgetSet(const nlohmann::json& argumentosIn) {
     if (argumentos.contains("visible")) w.visible = argumentos["visible"].get<bool>();
 
     if (existia) {
-        ui->lienzo().actualizar(idx, w);
+        ui.lienzo->actualizar(idx, w);
     } else {
-        idx = ui->lienzo().agregar(w);
+        idx = ui.lienzo->agregar(w);
     }
 
     obj->setDirty(true);
@@ -318,7 +360,7 @@ ResultadoComando escenaUiWidgetSet(const nlohmann::json& argumentosIn) {
         {"project", proyecto},
         {"id", obj->getId()},
         {"created", !existia},
-        {"widget", widgetAJson(ui->lienzo().widgets()[idx], idx)},
+        {"widget", widgetAJson(ui.lienzo->widgets()[idx], idx)},
     });
 }
 
@@ -346,20 +388,30 @@ ResultadoComando escenaUiWidgetQuitar(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("not_found", "Objeto no encontrado: " + std::to_string(id),
                                        codigosSalida::kRecursoNoEncontrado);
     }
-    UIComponent* ui = obj->getComponent<UIComponent>();
-    if (!ui) {
+    const VistaUiNativa ui = obtenerUiNativa(obj);
+    if (!ui.lienzo) {
         return ResultadoComando::fallo("component_not_found",
-                                       "El objeto " + std::to_string(id) + " no tiene UIComponent",
+                                       "El objeto " + std::to_string(id) + " no tiene Canvas ni InterfazGrafica",
                                        codigosSalida::kRecursoNoEncontrado);
     }
 
-    const std::size_t idx = ui->lienzo().indiceDe(widgetId);
+    const std::size_t idx = ui.lienzo->indiceDe(widgetId);
     if (idx == LienzoUI::kNoEncontrado) {
         return ResultadoComando::fallo("not_found", "No existe el widget '" + widgetId + "'",
                                        codigosSalida::kRecursoNoEncontrado);
     }
 
-    ui->lienzo().quitar(idx);
+    ui.lienzo->quitar(idx);
+    const std::size_t restantes = ui.lienzo->widgets().size();
+    if (restantes == 0) {
+        if (auto* ig = obj->getComponent<InterfazGrafica>()) {
+            if (const CapaInterfaz* autoCapa = ig->buscarCapa(kCapaNativaAuto);
+                autoCapa && autoCapa->tipo == TipoCapaInterfaz::Nativa &&
+                autoCapa->lienzoNativo.widgets().empty()) {
+                ig->quitarCapa(kCapaNativaAuto);
+            }
+        }
+    }
     obj->setDirty(true);
     guardarEscena(contexto, proyecto);
 
@@ -368,7 +420,7 @@ ResultadoComando escenaUiWidgetQuitar(const nlohmann::json& argumentosIn) {
         {"id", obj->getId()},
         {"widgetId", widgetId},
         {"removed", true},
-        {"remainingWidgets", ui->lienzo().widgets().size()},
+        {"remainingWidgets", restantes},
     });
 }
 
@@ -457,6 +509,11 @@ ResultadoComando escenaUiCapaAgregar(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("already_exists",
                                        "Ya existe una capa con layerId '" + layerId + "'",
                                        codigosSalida::kErrorUso);
+    }
+    if (const CapaInterfaz* autoCapa = ig->buscarCapa(kCapaNativaAuto);
+        autoCapa && autoCapa->tipo == TipoCapaInterfaz::Nativa &&
+        autoCapa->lienzoNativo.widgets().empty()) {
+        ig->quitarCapa(kCapaNativaAuto);
     }
 
     CapaInterfaz* capa = nullptr;
@@ -682,17 +739,17 @@ ResultadoComando escenaUiGrupoSet(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("not_found", "Objeto no encontrado: " + std::to_string(id),
                                        codigosSalida::kRecursoNoEncontrado);
     }
-    UIComponent* ui = obj->getComponent<UIComponent>();
-    if (!ui) {
+    const VistaUiNativa ui = obtenerUiNativa(obj);
+    if (!ui.lienzo) {
         return ResultadoComando::fallo("component_not_found",
-                                       "El objeto " + std::to_string(id) + " no tiene UIComponent",
+                                       "El objeto " + std::to_string(id) + " no tiene Canvas ni InterfazGrafica",
                                        codigosSalida::kRecursoNoEncontrado);
     }
 
     nlohmann::json modificados = nlohmann::json::array();
-    const std::size_t total = ui->lienzo().widgets().size();
+    const std::size_t total = ui.lienzo->widgets().size();
     for (std::size_t i = 0; i < total; ++i) {
-        WidgetUI w = ui->lienzo().widgets()[i];
+        WidgetUI w = ui.lienzo->widgets()[i];
         const bool coincidePrefijo = !prefijo.empty() && w.id.rfind(prefijo, 0) == 0;
         const bool coincideLista = !conjuntoIds.empty() && conjuntoIds.count(w.id) > 0;
         if (!coincidePrefijo && !coincideLista) continue;
@@ -704,7 +761,7 @@ ResultadoComando escenaUiGrupoSet(const nlohmann::json& argumentosIn) {
         }
         if (tieneColor) w.color = nuevoColor;
         if (tieneTextColor) w.colorTexto = nuevoColorTexto;
-        ui->lienzo().actualizar(i, w);
+        ui.lienzo->actualizar(i, w);
         modificados.push_back(w.id);
     }
 
@@ -744,7 +801,7 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
     const bool soloVisibles = argumentos.value("onlyVisible", true);
 
     ContextoEscena contexto(proyecto);
-    std::vector<std::pair<GameObject*, UIComponent*>> objetivos;
+    std::vector<std::pair<GameObject*, LienzoUI*>> objetivos;
     if (argumentos.contains("id")) {
         const int id = static_cast<int>(argumentos["id"].get<unsigned>());
         GameObject* obj = findObjectById(&contexto.registro(), id);
@@ -752,13 +809,13 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
             return ResultadoComando::fallo("not_found", "Objeto no encontrado: " + std::to_string(id),
                                            codigosSalida::kRecursoNoEncontrado);
         }
-        UIComponent* ui = obj->getComponent<UIComponent>();
-        if (!ui) {
+        const VistaUiNativa ui = obtenerUiNativa(obj);
+        if (!ui.lienzo) {
             return ResultadoComando::fallo("component_not_found",
-                                           "El objeto " + std::to_string(id) + " no tiene UIComponent",
+                                           "El objeto " + std::to_string(id) + " no tiene Canvas ni InterfazGrafica",
                                            codigosSalida::kRecursoNoEncontrado);
         }
-        objetivos.push_back({obj, ui});
+        objetivos.push_back({obj, ui.lienzo});
     } else if (argumentos.contains("name")) {
         const std::string nombreBuscado = argumentos["name"].get<std::string>();
         auto* objs = contexto.registro().getGameObjects();
@@ -767,15 +824,16 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
                 GameObject* obj = p->getElement();
                 if (!obj) continue;
                 if (std::string(obj->inputName) != nombreBuscado) continue;
-                if (auto* ui = obj->getComponent<UIComponent>()) {
-                    objetivos.push_back({obj, ui});
+                const VistaUiNativa ui = obtenerUiNativa(obj);
+                if (ui.lienzo) {
+                    objetivos.push_back({obj, ui.lienzo});
                 }
             }
         }
         if (objetivos.empty()) {
             return ResultadoComando::fallo(
                 "not_found",
-                "No se encontro ningun objeto con UIComponent llamado '" + nombreBuscado + "'",
+                "No se encontro ningun objeto con interfaz nativa llamado '" + nombreBuscado + "'",
                 codigosSalida::kRecursoNoEncontrado);
         }
     } else {
@@ -784,9 +842,8 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
             for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
                 GameObject* obj = p->getElement();
                 if (!obj || !obj->estaActivoEnJerarquia()) continue;
-                if (auto* ui = obj->getComponent<UIComponent>()) {
-                    if (ui->estaActivo()) objetivos.push_back({obj, ui});
-                }
+                const VistaUiNativa ui = obtenerUiNativa(obj);
+                if (ui.lienzo && ui.activo) objetivos.push_back({obj, ui.lienzo});
             }
         }
     }
@@ -804,9 +861,9 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
     const float fW = static_cast<float>(ancho);
     const float fH = static_cast<float>(alto);
 
-    for (const auto& [obj, ui] : objetivos) {
-        const auto& lista = ui->lienzo().widgets();
-        const auto& rects = ui->lienzo().layout(fW, fH);
+    for (const auto& [obj, lienzo] : objetivos) {
+        const auto& lista = lienzo->widgets();
+        const auto& rects = lienzo->layout(fW, fH);
         const std::size_t n = std::min(lista.size(), rects.size());
         for (std::size_t i = 0; i < n; ++i) {
             const WidgetUI& w = lista[i];

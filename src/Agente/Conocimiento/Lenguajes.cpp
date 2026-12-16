@@ -126,12 +126,13 @@ std::string documentoLenguajes() {
 
     const std::string proyecto = extensionDeProyecto();
     if (proyecto.empty()) {
-        s += "\nProyectos: el motor no tiene todavía una extensión para archivos de proyecto; un "
-             "proyecto es su carpeta Proyects/<nombre> y se crea con project.create.\n";
+        s += "\nProyectos: los proyectos se crean con project.create (en Proyects/<nombre> o en "
+             "una ubicacion elegida, registrados en Proyects/proyectos.json).\n";
     } else {
         s += "\nProyectos: el motor reconoce " + proyecto +
-             " como archivo de proyecto, pero todavía no crea ni abre esos archivos: un proyecto "
-             "es su carpeta Proyects/<nombre> y se crea con project.create. No crees archivos " +
+             " como archivo de proyecto (aunque project.create aun no crea uno) y los registra en "
+             "Proyects/proyectos.json (pueden vivir en Proyects/<nombre> o en otra ubicacion "
+             "elegida). Se crean con project.create; no crees archivos " +
              proyecto + " a mano.\n";
     }
     return s;
