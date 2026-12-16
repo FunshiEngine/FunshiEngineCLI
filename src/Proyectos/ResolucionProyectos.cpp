@@ -19,6 +19,9 @@
 #include "Proyectos/ResolucionProyectos.h"
 
 #include <Configuracion/ProjectPaths.h>
+#ifdef FUNSHI_CLI_TIENE_REGISTRO_PROYECTOS
+#include <Configuracion/Proyecto/RegistroProyectos.h>
+#endif
 
 #include <filesystem>
 
@@ -35,18 +38,32 @@ bool resolverProyecto(const std::string& ruta,
     }
 
     std::error_code ec;
-    const fs::path raiz = fs::weakly_canonical(
-        fs::absolute(ProjectPaths::directorioProyects(), ec), ec);
-    if (ec) {
-        error = "No se pudo resolver la ubicacion fija de proyectos";
-        return false;
-    }
     const fs::path recibida = fs::weakly_canonical(fs::absolute(ruta, ec), ec);
     if (ec || !fs::is_directory(recibida, ec) || ec) {
         error = "El proyecto indicado no existe o no es un directorio";
         return false;
     }
 
+#ifdef FUNSHI_CLI_TIENE_REGISTRO_PROYECTOS
+    // 1) Coincidencia directa en el registro persistente proyectos.json
+    //    (soporta proyectos en cualquier ubicacion del disco).
+    if (auto entrada = RegistroProyectos::buscarPorRuta(recibida.string())) {
+        if (!ProjectManager::esProyectoValido(entrada->nombre)) {
+            error = "El directorio no contiene la estructura de un proyecto Funshi";
+            return false;
+        }
+        const auto encontrado = ProjectManager::buscarProyecto(entrada->nombre);
+        if (!encontrado) {
+            error = "No se pudo abrir el proyecto";
+            return false;
+        }
+        proyecto = *encontrado;
+        return true;
+    }
+#endif
+
+    // 2) Respaldo por nombre de carpeta (proyectos bajo Proyects/ o registrados
+    //    con el mismo nombre de directorio).
     const fs::path nombrePath = recibida.filename();
     const std::string nombre = nombrePath.string();
     if (!ProjectPaths::esNombreValido(nombre) || nombre == "." || nombre == "..") {
@@ -62,12 +79,7 @@ bool resolverProyecto(const std::string& ruta,
     }
     const bool mismaCarpeta = fs::equivalent(esperado, recibida, ec);
     if (ec || !mismaCarpeta) {
-        error = "El proyecto debe estar dentro de la ubicacion fija del motor";
-        return false;
-    }
-    const bool bajoRaiz = fs::equivalent(recibida.parent_path(), raiz, ec);
-    if (ec || !bajoRaiz) {
-        error = "El proyecto debe estar dentro de la ubicacion fija del motor";
+        error = "El directorio no corresponde a un proyecto registrado del motor";
         return false;
     }
     if (!ProjectManager::esProyectoValido(nombre)) {

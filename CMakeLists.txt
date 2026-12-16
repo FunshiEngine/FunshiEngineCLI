@@ -45,7 +45,14 @@ else()
     message(STATUS "FunshiEngineAssets: cargado via FetchContent (dd7acde)")
 endif()
 
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/FunshiEngine/FunshiEngineGL/CMakeLists.txt")
+set(FUNSHI_ENGINE_SOURCE_DIR "" CACHE PATH
+    "Raiz de un checkout local de FunshiEngineOpenGL (vacio: usar submodulo/descargar)")
+if(FUNSHI_ENGINE_SOURCE_DIR AND EXISTS "${FUNSHI_ENGINE_SOURCE_DIR}/FunshiEngineGL/CMakeLists.txt")
+    add_subdirectory("${FUNSHI_ENGINE_SOURCE_DIR}/FunshiEngineGL"
+                     "${CMAKE_CURRENT_BINARY_DIR}/_deps/funshi_engine-local"
+                     EXCLUDE_FROM_ALL)
+    message(STATUS "FunshiEngineOpenGL: usando checkout local ${FUNSHI_ENGINE_SOURCE_DIR}")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/extern/FunshiEngine/FunshiEngineGL/CMakeLists.txt")
     add_subdirectory(extern/FunshiEngine/FunshiEngineGL EXCLUDE_FROM_ALL)
 else()
     include(FetchContent)
@@ -270,7 +277,9 @@ add_library(funshi_cli_core STATIC
 )
 
 # Raíz del motor: submódulo directo o checkout obtenido por FetchContent.
-if(DEFINED funshi_engine_SOURCE_DIR)
+if(FUNSHI_ENGINE_SOURCE_DIR AND EXISTS "${FUNSHI_ENGINE_SOURCE_DIR}/FunshiEngineGL/CMakeLists.txt")
+    set(FUNSHI_ENGINE_ROOT "${FUNSHI_ENGINE_SOURCE_DIR}")
+elseif(DEFINED funshi_engine_SOURCE_DIR)
     set(FUNSHI_ENGINE_ROOT "${funshi_engine_SOURCE_DIR}")
 else()
     set(FUNSHI_ENGINE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/extern/FunshiEngine")
@@ -296,6 +305,9 @@ endif()
 target_compile_definitions(funshi_cli_core PUBLIC
     FUNSHI_VERSION="0.6.2"
 )
+if(EXISTS "${FUNSHI_ENGINE_ROOT}/FunshiEngineGL/src/Configuracion/Proyecto/RegistroProyectos.cpp")
+    target_compile_definitions(funshi_cli_core PUBLIC FUNSHI_CLI_TIENE_REGISTRO_PROYECTOS=1)
+endif()
 
 target_link_libraries(funshi_cli_core PUBLIC
     funshi_project_core

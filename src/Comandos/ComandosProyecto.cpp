@@ -41,6 +41,17 @@ ResultadoComando proyectoCrear(const nlohmann::json& argumentosIn) {
                                        codigosSalida::kErrorUso);
     }
     const std::string nombre = argumentos.value("name", std::string{});
+    std::string ubicacion;
+    for (const char* clave : {"location", "path"}) {
+        if (!argumentos.contains(clave)) continue;
+        if (!argumentos[clave].is_string()) {
+            const std::string mensaje = std::string("args.") + clave + " debe ser un string";
+            registrarErrorUso("invalid_request", mensaje);
+            return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
+        }
+        ubicacion = argumentos[clave].get<std::string>();
+        break;
+    }
     DimensionProyecto dimension = DimensionProyecto::TresD;
     if (!dimensionDesdeArgs(argumentos, dimension)) {
         const std::string mensaje =
@@ -51,7 +62,19 @@ ResultadoComando proyectoCrear(const nlohmann::json& argumentosIn) {
     }
 
     std::error_code error;
-    if (!ProjectManager::crearProyectoNuevo(nombre, error)) {
+#ifdef FUNSHI_CLI_TIENE_REGISTRO_PROYECTOS
+    const bool creado = ProjectManager::crearProyectoNuevo(nombre, error, ubicacion);
+#else
+    if (!ubicacion.empty()) {
+        const std::string mensaje =
+            "Esta compilacion del motor no soporta ubicaciones externas para proyectos";
+        registrarErrorOperacional("unsupported_location", mensaje);
+        return ResultadoComando::fallo("unsupported_location", mensaje,
+                                       codigosSalida::kFalloGeneral);
+    }
+    const bool creado = ProjectManager::crearProyectoNuevo(nombre, error);
+#endif
+    if (!creado) {
         const std::string codigo = error == std::errc::file_exists
                                        ? "project_exists"
                                        : error == std::errc::invalid_argument
