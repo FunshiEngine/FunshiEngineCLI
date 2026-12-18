@@ -173,9 +173,12 @@ enum class ComandoCLI {
     EscenasProyectoRenombrar,
     EscenasProyectoFijarInicial,
     EscenasProyectoValidar,
+    EscenasProyectoDuplicar,
     EscenaCanvasArbol,
     EscenaCanvasElementoAgregar,
     EscenaCanvasElementoConfigurar,
+    EscenaUiAuditar,
+    AssetAudioAudit,
     ScriptCacheLimpiar,
     LogsUltimas,
     Desconocido

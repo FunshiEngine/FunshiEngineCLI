@@ -313,7 +313,8 @@ extern "C" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAM
     }
     CHECK(vioValorSerializeField, "ms: scene.object.get devolvio valor SerializeField=77: " + r.dump());
 
-    // 8. scene.simulate: tareas, clickWidget, touchVirtual, transicion, partida, inspect, renderOutput.
+    // 8. scene.simulate: tareas, clickWidget, touchVirtual, transicion, partida, inspect, renderOutput,
+    // captureFrames, sceneHistory, activeMusic, scriptErrors y releaseWidget/pointerId.
     r = env.ejecutar("ms_simulate",
                      solicitudJson("scene.simulate",
                                    {{"project", proy},
@@ -321,11 +322,14 @@ extern "C" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAM
                                     {"dt", 0.016},
                                     {"includeUI", true},
                                     {"renderOutput", "Memory/sim_canvas.png"},
+                                    {"captureFrames", nlohmann::json::array({0, 4})},
                                     {"inspect", {"Controlador"}},
                                     {"inputsTimeline",
                                      nlohmann::json::array(
                                          {{{"frame", 1}, {"touchVirtual", {{"TOUCH_P1_UP", 1.0}}}, {"untilFrame", 4}},
-                                          {{"frame", 2}, {"clickWidget", "btn_jugar_2p"}}})}}),
+                                          {{"frame", 2}, {"clickWidget", "btn_jugar_2p"}, {"pointerId", 7}},
+                                          {{"frame", 2}, {"holdWidget", "btn_jugar_2p"}, {"pointerId", 8}},
+                                          {{"frame", 4}, {"releaseWidget", "btn_jugar_2p"}, {"pointerId", 8}}})}}),
                      rc);
     CHECK(esRespuestaOk(r), "ms: scene.simulate ok: " + r.dump());
     if (esRespuestaOk(r)) {
@@ -341,10 +345,172 @@ extern "C" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAM
         CHECK(res["activeScene"].value("name", std::string()) == "MenuPrincipal",
               "ms: transicion real a MenuPrincipal: " + res.dump());
         CHECK(!res["sceneTransitions"].empty(), "ms: sceneTransitions reportado");
+        CHECK(res.contains("sceneHistory") && res["sceneHistory"].is_array() &&
+                  !res["sceneHistory"].empty() &&
+                  res["sceneHistory"][0].value("to", "") == "MenuPrincipal",
+              "ms: sceneHistory detallado reportado: " + res.dump());
+        CHECK(res.contains("activeMusic") && res.contains("musicPlaying"),
+              "ms: activeMusic y musicPlaying presentes");
+        CHECK(res.contains("scriptErrors") && res["scriptErrors"].is_array() &&
+                  res["scriptErrors"].empty(),
+              "ms: scriptErrors vacio en script sano");
+        CHECK(res.contains("captures") && res["captures"].size() == 2 &&
+                  res["captures"][0].value("ok", false) &&
+                  fs::is_regular_file(res["captures"][0]["output"].get<std::string>()),
+              "ms: captureFrames genero los PNG solicitados: " + res.dump());
         CHECK(res.contains("renderOutput") &&
                   fs::is_regular_file(res["renderOutput"].get<std::string>()),
               "ms: renderOutput PNG generado con Canvas UI");
     }
+
+    // 8b. C1: scenes.duplicate, scene.list --scene, scene.camera.setActive --scene y batch con scene.
+    r = env.ejecutar("ms_scenes_duplicate",
+                     solicitudJson("scenes.duplicate",
+                                   {{"project", proy}, {"source", "Juego"}, {"newName", "JuegoCopia"}}),
+                     rc);
+    CHECK(esRespuestaOk(r) && r["result"].value("duplicated", false),
+          "ms: scenes.duplicate ok: " + r.dump());
+
+    r = env.ejecutarCon("ms_objects_copia", {"--scene", "JuegoCopia"},
+                        solicitudJson("scene.objects", {{"project", proy}}), rc);
+    CHECK(esRespuestaOk(r), "ms: scene.objects --scene JuegoCopia ok");
+    bool encontroEnCopia = false;
+    for (const auto& o : r["result"]["root"]) {
+        if (o.value("name", "") == "PelotaJuego") encontroEnCopia = true;
+    }
+    CHECK(encontroEnCopia, "ms: PelotaJuego fue duplicado en JuegoCopia");
+
+    r = env.ejecutarCon("ms_scene_list_juego", {"--scene", "Juego"},
+                        solicitudJson("scene.list", {{"project", proy}}), rc);
+    CHECK(esRespuestaOk(r) && r["result"].value("sceneName", "") == "Juego",
+          "ms: scene.list respeta --scene Juego: " + r.dump());
+
+    r = env.ejecutar("ms_batch_scene",
+                     solicitudJson("batch",
+                                   {{"project", proy},
+                                    {"scene", "Juego"},
+                                    {"requests",
+                                     nlohmann::json::array(
+                                         {{{"command", "scene.object.create"},
+                                           {"args",
+                                            {{"name", "CamJuego"},
+                                             {"components",
+                                              nlohmann::json::array(
+                                                  {{{"componentType", "CameraComponent"}}})}}}},
+                                          {{"command", "scene.objects"}}})}}),
+                     rc);
+    CHECK(esRespuestaOk(r) && r["result"].value("failed", 1) == 0,
+          "ms: batch propago scene=Juego: " + r.dump());
+    const int camJuegoId = r["result"]["results"][0]["result"]["id"].get<int>();
+
+    r = env.ejecutarCon("ms_cam_juego", {"--scene", "Juego"},
+                        solicitudJson("scene.camera.setActive",
+                                      {{"project", proy}, {"id", camJuegoId}}),
+                        rc);
+    CHECK(esRespuestaOk(r) && r["result"].value("sceneId", "") == juegoId,
+          "ms: scene.camera.setActive en escena secundaria: " + r.dump());
+
+    // 8c. C2: scene.ui.list / scene.ui.layout sobre Canvas + scene.ui.audit.
+    r = env.ejecutar("ms_ui_list_canvas",
+                     solicitudJson("scene.ui.list", {{"project", proy}}), rc);
+    CHECK(esRespuestaOk(r) && r["result"]["count"].get<int>() >= 1 &&
+              r["result"]["interfaces"][0]["widgetCount"].get<int>() >= 1,
+          "ms: scene.ui.list devuelve widgets de Canvas nativo: " + r.dump());
+
+    r = env.ejecutar("ms_ui_layout_canvas",
+                     solicitudJson("scene.ui.layout",
+                                   {{"project", proy}, {"width", 1280}, {"height", 720}}),
+                     rc);
+    CHECK(esRespuestaOk(r) && r["result"]["count"].get<int>() >= 1,
+          "ms: scene.ui.layout resuelve widgets de Canvas nativo: " + r.dump());
+
+    // Agregar segundo boton solapado, un elemento fuera de pantalla y una ImagenUI rota.
+    r = env.ejecutar("ms_canvas_btn2",
+                     solicitudJson("scene.canvas.element.add",
+                                   {{"project", proy},
+                                    {"type", "button"},
+                                    {"name", "btn_solapado"},
+                                    {"text", "Solapado"},
+                                    {"anchorMin", {0.5, 0.5}},
+                                    {"anchorMax", {0.5, 0.5}},
+                                    {"pivot", {0.5, 0.5}},
+                                    {"position", {20, 0}},
+                                    {"size", {240, 64}}}),
+                     rc);
+    CHECK(esRespuestaOk(r), "ms: btn_solapado agregado");
+
+    r = env.ejecutar("ms_canvas_img_rota",
+                     solicitudJson("scene.canvas.element.add",
+                                   {{"project", proy},
+                                    {"type", "image"},
+                                    {"name", "img_rota"},
+                                    {"texture", "Texturas/no_existe_ui.png"},
+                                    {"anchorMin", {1.0, 1.0}},
+                                    {"anchorMax", {1.0, 1.0}},
+                                    {"pivot", {0.0, 0.0}},
+                                    {"position", {50, 50}},
+                                    {"size", {100, 100}}}),
+                     rc);
+    CHECK(esRespuestaOk(r), "ms: img_rota agregada");
+
+    r = env.ejecutar("ms_ui_audit",
+                     solicitudJson("scene.ui.audit",
+                                   {{"project", proy},
+                                    {"resolutions",
+                                     nlohmann::json::array({{1920, 1080}, {1280, 720}})}}),
+                     rc);
+    CHECK(esRespuestaOk(r) && !r["result"].value("valid", true),
+          "ms: scene.ui.audit detecto problemas UI: " + r.dump());
+    bool vioOverlap = false, vioOob = false, vioMissingTex = false;
+    for (const auto& iss : r["result"]["issues"]) {
+        const std::string t = iss.value("type", "");
+        if (t == "overlap") vioOverlap = true;
+        if (t == "out_of_bounds") vioOob = true;
+        if (t == "missing_texture") vioMissingTex = true;
+    }
+    CHECK(vioOverlap && vioOob && vioMissingTex,
+          "ms: scene.ui.audit reporto overlap, out_of_bounds y missing_texture: " + r.dump());
+
+    // 8d. C4: asset.audio.audit (WAV sano, WAV corto y archivos corruptos).
+    r = env.ejecutar("ms_audio_ok",
+                     solicitudJson("asset.create",
+                                   {{"project", proy},
+                                    {"path", "Sonidos/bueno.wav"},
+                                    {"duration", 0.3},
+                                    {"volume", 0.5}}),
+                     rc);
+    CHECK(esRespuestaOk(r), "ms: WAV sano creado");
+    r = env.ejecutar("ms_audio_corto",
+                     solicitudJson("asset.create",
+                                   {{"project", proy},
+                                    {"path", "Sonidos/corto.wav"},
+                                    {"duration", 0.02},
+                                    {"volume", 1.0}}),
+                     rc);
+    CHECK(esRespuestaOk(r), "ms: WAV corto creado");
+    const fs::path dirSonidos = dataDir / "Proyects" / proy / ("src" + proy) / "Sonidos";
+    {
+        std::ofstream badWav(dirSonidos / "corrupto.wav", std::ios::binary);
+        badWav << "NOT_A_WAV";
+        std::ofstream badOgg(dirSonidos / "roto.ogg", std::ios::binary);
+        badOgg << "BAD!";
+    }
+    r = env.ejecutar("ms_audio_audit",
+                     solicitudJson("asset.audio.audit",
+                                   {{"project", proy}, {"minDuration", 0.05}}),
+                     rc);
+    CHECK(esRespuestaOk(r) && r["result"].value("scanned", 0) >= 4 &&
+              !r["result"].value("valid", true),
+          "ms: asset.audio.audit escaneo audios y detecto errores: " + r.dump());
+    bool vioInvalidWav = false, vioCorruptOgg = false, vioTooShort = false;
+    for (const auto& iss : r["result"]["issues"]) {
+        const std::string c = iss.value("code", "");
+        if (c == "invalid_wav") vioInvalidWav = true;
+        if (c == "corrupt_audio") vioCorruptOgg = true;
+        if (c == "too_short") vioTooShort = true;
+    }
+    CHECK(vioInvalidWav && vioCorruptOgg && vioTooShort,
+          "ms: asset.audio.audit reporto invalid_wav, corrupt_audio y too_short: " + r.dump());
 
     // 9. script.cache.clear.
     r = env.ejecutar("ms_cache_clear", solicitudJson("script.cache.clear"), rc);

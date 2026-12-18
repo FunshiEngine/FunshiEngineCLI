@@ -174,9 +174,12 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"scenes.rename", ComandoCLI::EscenasProyectoRenombrar},
         {"scenes.set_initial", ComandoCLI::EscenasProyectoFijarInicial},
         {"scenes.validate", ComandoCLI::EscenasProyectoValidar},
+        {"scenes.duplicate", ComandoCLI::EscenasProyectoDuplicar},
         {"scene.canvas.tree", ComandoCLI::EscenaCanvasArbol},
         {"scene.canvas.element.add", ComandoCLI::EscenaCanvasElementoAgregar},
         {"scene.canvas.element.set", ComandoCLI::EscenaCanvasElementoConfigurar},
+        {"scene.ui.audit", ComandoCLI::EscenaUiAuditar},
+        {"asset.audio.audit", ComandoCLI::AssetAudioAudit},
         {"script.cache.clear", ComandoCLI::ScriptCacheLimpiar},
         {"logs.tail", ComandoCLI::LogsUltimas},
     };
@@ -338,9 +341,12 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::EscenasProyectoRenombrar: return "scenes.rename";
         case ComandoCLI::EscenasProyectoFijarInicial: return "scenes.set_initial";
         case ComandoCLI::EscenasProyectoValidar: return "scenes.validate";
+        case ComandoCLI::EscenasProyectoDuplicar: return "scenes.duplicate";
         case ComandoCLI::EscenaCanvasArbol: return "scene.canvas.tree";
         case ComandoCLI::EscenaCanvasElementoAgregar: return "scene.canvas.element.add";
         case ComandoCLI::EscenaCanvasElementoConfigurar: return "scene.canvas.element.set";
+        case ComandoCLI::EscenaUiAuditar: return "scene.ui.audit";
+        case ComandoCLI::AssetAudioAudit: return "asset.audio.audit";
         case ComandoCLI::ScriptCacheLimpiar: return "script.cache.clear";
         case ComandoCLI::LogsUltimas: return "logs.tail";
         case ComandoCLI::Desconocido: return std::string();
@@ -495,9 +501,12 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::EscenasProyectoRenombrar,
         ComandoCLI::EscenasProyectoFijarInicial,
         ComandoCLI::EscenasProyectoValidar,
+        ComandoCLI::EscenasProyectoDuplicar,
         ComandoCLI::EscenaCanvasArbol,
         ComandoCLI::EscenaCanvasElementoAgregar,
         ComandoCLI::EscenaCanvasElementoConfigurar,
+        ComandoCLI::EscenaUiAuditar,
+        ComandoCLI::AssetAudioAudit,
         ComandoCLI::ScriptCacheLimpiar,
         ComandoCLI::LogsUltimas,
     };

@@ -16,6 +16,7 @@
 #include <Objetos/Componentes/Escena/Transform.h>
 #include <Objetos/Componentes/Render/Model.h>
 #include <Objetos/Componentes/Render/SpriteRenderer.h>
+#include <Scenes/Indice/IndiceEscenas.h>
 #include <Matematicas/StructVec3.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -89,10 +90,24 @@ ViewportEscena calcularViewportEscena(SceneRegistry& registro, const std::string
     const ConfigPersistence::Proyecto cfg = ConfigPersistence::cargarProyecto(proyecto);
     vp.dimension = dimensionProyectoAEntero(cfg.dimension);
 
+    int camaraConfigurada = cfg.camaraActivaId;
+    {
+        const EscenaResuelta esc = resolverEscenaProyecto(proyecto, AmbitoEscenaCLI::actual());
+        const std::string escId =
+            esc.encontrada ? esc.id : std::string(IndiceEscenas::kIdPrincipal);
+        const std::string abierta = cfg.escenaAbierta.empty()
+                                        ? std::string(IndiceEscenas::kIdPrincipal)
+                                        : cfg.escenaAbierta;
+        if (escId != abierta) {
+            const auto it = cfg.escenas.find(escId);
+            camaraConfigurada = (it != cfg.escenas.end()) ? it->second.camaraActivaId : -1;
+        }
+    }
+
     float ortho = 5.0f;
     float cx = 0.0f;
     float cy = 0.0f;
-    if (GameObject* camObj = buscarCamaraActiva(registro, camaraId > 0 ? camaraId : cfg.camaraActivaId)) {
+    if (GameObject* camObj = buscarCamaraActiva(registro, camaraId > 0 ? camaraId : camaraConfigurada)) {
         vp.cameraId = camObj->getId();
         vp.cameraName = camObj->inputName;
         if (auto* cam = camObj->getComponent<CameraComponent>()) {

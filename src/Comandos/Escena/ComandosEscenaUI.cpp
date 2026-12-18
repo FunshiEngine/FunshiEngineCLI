@@ -8,14 +8,17 @@
 
 #include <Assets/AssetPath.h>
 #include <Configuracion/EditorConfig.h>
+#include <Configuracion/ProjectPaths.h>
 #include <Objetos/Componentes/Interfaz/CanvasUI.h>
 #include <Objetos/Componentes/Interfaz/InterfazGrafica.h>
 #include <Objetos/GameObject.h>
+#include <Scenes/Juego/RecolectorCanvas.h>
 #include <UI/TiposUI.h>
 #include <UI/WidgetUI.h>
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -129,7 +132,8 @@ struct VistaUiNativa {
     float z = 0.0f;
 };
 
-VistaUiNativa obtenerUiNativa(GameObject* obj, bool crearCapaSiFalta = false) {
+VistaUiNativa obtenerUiNativa(GameObject* obj, bool crearCapaSiFalta = false,
+                              float ancho = 1920.0f, float alto = 1080.0f) {
     VistaUiNativa out;
     if (!obj) return out;
     if (auto* ig = obj->getComponent<InterfazGrafica>()) {
@@ -150,9 +154,10 @@ VistaUiNativa obtenerUiNativa(GameObject* obj, bool crearCapaSiFalta = false) {
         return out;
     }
     if (auto* canvas = obj->getComponent<Canvas>()) {
+        RecolectorCanvas::construir(*obj, ancho, alto, canvas->lienzo());
         out.tieneComponente = true;
         out.lienzo = &canvas->lienzo();
-        out.activo = true;
+        out.activo = obj->estaActivoEnJerarquia();
         out.z = static_cast<float>(canvas->datos().orden);
         return out;
     }
@@ -796,9 +801,11 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
     }
 
-    const unsigned ancho = std::max(1u, argumentos.value("width", 1920u));
-    const unsigned alto = std::max(1u, argumentos.value("height", 1080u));
+    const unsigned ancho = (std::max)(1u, argumentos.value("width", 1920u));
+    const unsigned alto = (std::max)(1u, argumentos.value("height", 1080u));
     const bool soloVisibles = argumentos.value("onlyVisible", true);
+    const float fW = static_cast<float>(ancho);
+    const float fH = static_cast<float>(alto);
 
     ContextoEscena contexto(proyecto);
     std::vector<std::pair<GameObject*, LienzoUI*>> objetivos;
@@ -809,7 +816,7 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
             return ResultadoComando::fallo("not_found", "Objeto no encontrado: " + std::to_string(id),
                                            codigosSalida::kRecursoNoEncontrado);
         }
-        const VistaUiNativa ui = obtenerUiNativa(obj);
+        const VistaUiNativa ui = obtenerUiNativa(obj, false, fW, fH);
         if (!ui.lienzo) {
             return ResultadoComando::fallo("component_not_found",
                                            "El objeto " + std::to_string(id) + " no tiene Canvas ni InterfazGrafica",
@@ -824,7 +831,7 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
                 GameObject* obj = p->getElement();
                 if (!obj) continue;
                 if (std::string(obj->inputName) != nombreBuscado) continue;
-                const VistaUiNativa ui = obtenerUiNativa(obj);
+                const VistaUiNativa ui = obtenerUiNativa(obj, false, fW, fH);
                 if (ui.lienzo) {
                     objetivos.push_back({obj, ui.lienzo});
                 }
@@ -842,7 +849,7 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
             for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
                 GameObject* obj = p->getElement();
                 if (!obj || !obj->estaActivoEnJerarquia()) continue;
-                const VistaUiNativa ui = obtenerUiNativa(obj);
+                const VistaUiNativa ui = obtenerUiNativa(obj, false, fW, fH);
                 if (ui.lienzo && ui.activo) objetivos.push_back({obj, ui.lienzo});
             }
         }
@@ -857,9 +864,6 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
         RectUI rect;
     };
     std::vector<BotonLayout> botones;
-
-    const float fW = static_cast<float>(ancho);
-    const float fH = static_cast<float>(alto);
 
     for (const auto& [obj, lienzo] : objetivos) {
         const auto& lista = lienzo->widgets();
@@ -931,6 +935,268 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
         {"widgets", std::move(widgetsJson)},
         {"warningCount", warnings.size()},
         {"warnings", std::move(warnings)},
+    });
+}
+
+namespace {
+
+bool esAncestroDe(const GameObject* posibleAncestro, const GameObject* nodo) {
+    if (!posibleAncestro || !nodo) return false;
+    const Entity* cur = nodo->getParentEntity();
+    while (cur != nullptr) {
+        if (cur == static_cast<const Entity*>(posibleAncestro)) return true;
+        cur = cur->getParentEntity();
+    }
+    return false;
+}
+
+bool existeTexturaUiEnDisco(const std::string& proyecto, const std::string& ruta) {
+    if (ruta.empty()) return true;
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path p(ruta);
+    if (p.is_absolute()) return fs::exists(p, ec) && !ec;
+    const fs::path enSrc = fs::path(ProjectPaths::directorioSrc(proyecto)) / p;
+    if (fs::exists(enSrc, ec) && !ec) return true;
+    const fs::path enProyecto = fs::path(ProjectPaths::directorioProyecto(proyecto)) / p;
+    return fs::exists(enProyecto, ec) && !ec;
+}
+
+}  // namespace
+
+ResultadoComando escenaUiAuditar(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string proyecto;
+    ResultadoComando resultado;
+    if (!resolverProyectoDesdeArgs(argumentos, proyecto, resultado)) return resultado;
+
+    std::string error;
+    if (!validarArgumentos(argumentos,
+                           {{"resolutions", false, nlohmann::json::value_t::array},
+                            {"onlyVisible", false, nlohmann::json::value_t::boolean},
+                            {"canvasId", false, nlohmann::json::value_t::number_integer},
+                            {"canvasName", false, nlohmann::json::value_t::string}},
+                           error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    std::vector<std::pair<int, int>> resoluciones;
+    if (argumentos.contains("resolutions")) {
+        for (const auto& par : argumentos["resolutions"]) {
+            if (!par.is_array() || par.size() != 2 ||
+                !par[0].is_number_integer() || !par[1].is_number_integer()) {
+                const std::string msg = "resolutions debe ser una lista de pares [ancho, alto]";
+                registrarErrorUso("invalid_request", msg);
+                return ResultadoComando::fallo("invalid_request", msg, codigosSalida::kErrorUso);
+            }
+            const int rw = par[0].get<int>();
+            const int rh = par[1].get<int>();
+            if (rw <= 0 || rh <= 0) {
+                const std::string msg = "Cada resolucion debe tener ancho y alto mayores que 0";
+                registrarErrorUso("invalid_request", msg);
+                return ResultadoComando::fallo("invalid_request", msg, codigosSalida::kErrorUso);
+            }
+            resoluciones.emplace_back(rw, rh);
+        }
+    }
+    if (resoluciones.empty()) {
+        resoluciones = {{1920, 1080}, {1280, 720}};
+    }
+
+    const bool soloVisibles = argumentos.value("onlyVisible", true);
+    const bool filtrarId = argumentos.contains("canvasId");
+    const int canvasIdPedido = filtrarId ? argumentos["canvasId"].get<int>() : -1;
+    const bool filtrarNombre = argumentos.contains("canvasName") &&
+                               !argumentos["canvasName"].get<std::string>().empty();
+    const std::string canvasNombrePedido =
+        filtrarNombre ? argumentos["canvasName"].get<std::string>() : std::string();
+
+    ContextoEscena contexto(proyecto);
+    std::vector<GameObject*> canvases;
+    if (filtrarId) {
+        GameObject* obj = findObjectById(&contexto.registro(), canvasIdPedido);
+        if (!obj || !obj->getComponent<Canvas>()) {
+            return ResultadoComando::fallo(
+                "not_found", "No existe un Canvas con id " + std::to_string(canvasIdPedido),
+                codigosSalida::kRecursoNoEncontrado);
+        }
+        canvases.push_back(obj);
+    } else if (filtrarNombre) {
+        auto* objs = contexto.registro().getGameObjects();
+        if (objs && !objs->isEmpty()) {
+            for (auto* p = objs->first(); p != nullptr;
+                 p = (p != objs->last()) ? objs->next(p) : nullptr) {
+                GameObject* obj = p->getElement();
+                if (obj && obj->getComponent<Canvas>() && canvasNombrePedido == obj->inputName) {
+                    canvases.push_back(obj);
+                }
+            }
+        }
+        if (canvases.empty()) {
+            return ResultadoComando::fallo(
+                "not_found", "No existe un Canvas llamado '" + canvasNombrePedido + "'",
+                codigosSalida::kRecursoNoEncontrado);
+        }
+    } else if (soloVisibles) {
+        canvases = RecolectorCanvas::recolectar(contexto.registro().getGameObjects());
+    } else {
+        auto* objs = contexto.registro().getGameObjects();
+        if (objs && !objs->isEmpty()) {
+            for (auto* p = objs->first(); p != nullptr;
+                 p = (p != objs->last()) ? objs->next(p) : nullptr) {
+                GameObject* obj = p->getElement();
+                if (obj && obj->getComponent<Canvas>()) canvases.push_back(obj);
+            }
+        }
+    }
+
+    nlohmann::json issues = nlohmann::json::array();
+    nlohmann::json resumenResoluciones = nlohmann::json::array();
+    std::unordered_set<int> texturasReportadas;
+    int errores = 0;
+    int avisos = 0;
+
+    auto registrarIssue = [&](nlohmann::json item) {
+        const std::string sev = item.value("severity", std::string("warning"));
+        if (sev == "error") ++errores;
+        else ++avisos;
+        issues.push_back(std::move(item));
+    };
+
+    for (const auto& [rw, rh] : resoluciones) {
+        const float fW = static_cast<float>(rw);
+        const float fH = static_cast<float>(rh);
+
+        struct ElemInteractivo {
+            int canvasId = 0;
+            GameObject* objeto = nullptr;
+            std::string tipo;
+            RectUI rect;
+        };
+        std::vector<ElemInteractivo> elementosColision;
+        int elementosEvaluados = 0;
+        int alertasResolucion = 0;
+
+        for (GameObject* canvasObj : canvases) {
+            if (!canvasObj) continue;
+            if (soloVisibles && !canvasObj->estaActivoEnJerarquia()) continue;
+            const std::vector<RecolectorCanvas::ElementoCanvas> elems =
+                RecolectorCanvas::resolver(*canvasObj, fW, fH);
+            for (const auto& el : elems) {
+                GameObject* obj = el.objeto;
+                if (!obj) continue;
+                const bool esBoton = obj->getComponent<BotonUI>() != nullptr;
+                const bool esTexto = obj->getComponent<TextoUI>() != nullptr;
+                const auto* img = obj->getComponent<ImagenUI>();
+                const bool esImagen = img != nullptr;
+                const bool esPanel = obj->getComponent<PanelUI>() != nullptr;
+                if (!esBoton && !esTexto && !esImagen && !esPanel) continue;
+
+                ++elementosEvaluados;
+                const RectUI& r = el.rect;
+                const float right = r.x + r.ancho;
+                const float bottom = r.y + r.alto;
+
+                if (r.x < -0.5f || r.y < -0.5f || right > fW + 0.5f || bottom > fH + 0.5f) {
+                    ++alertasResolucion;
+                    registrarIssue({
+                        {"type", "out_of_bounds"},
+                        {"severity", "warning"},
+                        {"resolution", {rw, rh}},
+                        {"canvasId", canvasObj->getId()},
+                        {"canvasName", std::string(canvasObj->inputName)},
+                        {"objectId", obj->getId()},
+                        {"objectName", std::string(obj->inputName)},
+                        {"rect", {r.x, r.y, r.ancho, r.alto}},
+                    });
+                }
+
+                if (esImagen && !img->datos().rutaTextura.empty() &&
+                    texturasReportadas.count(obj->getId()) == 0) {
+                    if (!existeTexturaUiEnDisco(proyecto, img->datos().rutaTextura)) {
+                        texturasReportadas.insert(obj->getId());
+                        ++alertasResolucion;
+                        registrarIssue({
+                            {"type", "missing_texture"},
+                            {"severity", "error"},
+                            {"canvasId", canvasObj->getId()},
+                            {"canvasName", std::string(canvasObj->inputName)},
+                            {"objectId", obj->getId()},
+                            {"objectName", std::string(obj->inputName)},
+                            {"texture", EditorConfig::relativizarRuta(img->datos().rutaTextura)},
+                        });
+                    }
+                }
+
+                if ((esBoton || esTexto) && r.ancho > 0.5f && r.alto > 0.5f) {
+                    elementosColision.push_back({
+                        canvasObj->getId(),
+                        obj,
+                        esBoton ? "button" : "text",
+                        r,
+                    });
+                }
+            }
+        }
+
+        for (std::size_t i = 0; i < elementosColision.size(); ++i) {
+            for (std::size_t j = i + 1; j < elementosColision.size(); ++j) {
+                const auto& a = elementosColision[i];
+                const auto& b = elementosColision[j];
+                if (a.objeto == b.objeto) continue;
+                if (esAncestroDe(a.objeto, b.objeto) || esAncestroDe(b.objeto, a.objeto)) continue;
+                const float ox =
+                    (std::min)(a.rect.x + a.rect.ancho, b.rect.x + b.rect.ancho) -
+                    (std::max)(a.rect.x, b.rect.x);
+                const float oy =
+                    (std::min)(a.rect.y + a.rect.alto, b.rect.y + b.rect.alto) -
+                    (std::max)(a.rect.y, b.rect.y);
+                if (ox > 0.5f && oy > 0.5f) {
+                    ++alertasResolucion;
+                    registrarIssue({
+                        {"type", "overlap"},
+                        {"severity", "warning"},
+                        {"resolution", {rw, rh}},
+                        {"canvasIdA", a.canvasId},
+                        {"objectIdA", a.objeto->getId()},
+                        {"nameA", std::string(a.objeto->inputName)},
+                        {"kindA", a.tipo},
+                        {"canvasIdB", b.canvasId},
+                        {"objectIdB", b.objeto->getId()},
+                        {"nameB", std::string(b.objeto->inputName)},
+                        {"kindB", b.tipo},
+                        {"overlapWidth", ox},
+                        {"overlapHeight", oy},
+                    });
+                }
+            }
+        }
+
+        resumenResoluciones.push_back({
+            {"width", rw},
+            {"height", rh},
+            {"elementsChecked", elementosEvaluados},
+            {"issueCount", alertasResolucion},
+        });
+    }
+
+    nlohmann::json resJson = nlohmann::json::array();
+    for (const auto& [rw, rh] : resoluciones) {
+        resJson.push_back({rw, rh});
+    }
+
+    return ResultadoComando::exito({
+        {"project", proyecto},
+        {"valid", issues.empty()},
+        {"canvasCount", canvases.size()},
+        {"onlyVisible", soloVisibles},
+        {"resolutions", std::move(resJson)},
+        {"errorCount", errores},
+        {"warningCount", avisos},
+        {"issueCount", issues.size()},
+        {"byResolution", std::move(resumenResoluciones)},
+        {"issues", std::move(issues)},
     });
 }
 

@@ -173,6 +173,7 @@ bool esComandoMutadorEscena(ComandoCLI cmd) noexcept {
         case ComandoCLI::EscenasProyectoEliminar:
         case ComandoCLI::EscenasProyectoRenombrar:
         case ComandoCLI::EscenasProyectoFijarInicial:
+        case ComandoCLI::EscenasProyectoDuplicar:
         case ComandoCLI::PrefabInstanciar:
             return true;
         default:
@@ -182,6 +183,7 @@ bool esComandoMutadorEscena(ComandoCLI cmd) noexcept {
 
 bool esComandoConContextoEscena(ComandoCLI cmd) noexcept {
     switch (cmd) {
+        case ComandoCLI::EscenaListar:
         case ComandoCLI::EscenaObjetos:
         case ComandoCLI::EscenaObjetoObtener:
         case ComandoCLI::EscenaObjetoPosicionGlobal:
@@ -228,6 +230,7 @@ bool esComandoConContextoEscena(ComandoCLI cmd) noexcept {
         case ComandoCLI::EscenaCanvasArbol:
         case ComandoCLI::EscenaCanvasElementoAgregar:
         case ComandoCLI::EscenaCanvasElementoConfigurar:
+        case ComandoCLI::EscenaUiAuditar:
         case ComandoCLI::EscenaObjetoBorrar:
         case ComandoCLI::EscenaObjetosBorrar:
         case ComandoCLI::EscenaScriptCompilar:
@@ -622,12 +625,18 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return escenasProyectoFijarInicial(argumentos);
             case ComandoCLI::EscenasProyectoValidar:
                 return escenasProyectoValidar(argumentos);
+            case ComandoCLI::EscenasProyectoDuplicar:
+                return escenasProyectoDuplicar(argumentos);
             case ComandoCLI::EscenaCanvasArbol:
                 return escenaCanvasArbol(argumentos);
             case ComandoCLI::EscenaCanvasElementoAgregar:
                 return escenaCanvasElementoAgregar(argumentos);
             case ComandoCLI::EscenaCanvasElementoConfigurar:
                 return escenaCanvasElementoConfigurar(argumentos);
+            case ComandoCLI::EscenaUiAuditar:
+                return escenaUiAuditar(argumentos);
+            case ComandoCLI::AssetAudioAudit:
+                return assetAudioAudit(argumentos);
             case ComandoCLI::ScriptCacheLimpiar:
                 return scriptCacheLimpiar(argumentos);
             case ComandoCLI::LogsUltimas:

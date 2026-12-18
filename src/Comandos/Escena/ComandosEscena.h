@@ -138,6 +138,7 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentos);
 ResultadoComando escenaUiCapaAgregar(const nlohmann::json& argumentos);
 ResultadoComando escenaUiCapaEditar(const nlohmann::json& argumentos);
 ResultadoComando escenaUiCapaQuitar(const nlohmann::json& argumentos);
+ResultadoComando escenaUiAuditar(const nlohmann::json& argumentos);
 
 }  // namespace funshi
 

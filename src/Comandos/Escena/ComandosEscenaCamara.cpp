@@ -21,6 +21,7 @@
 #include <Configuracion/ConfigPersistence.h>
 #include <Objetos/Componentes/Escena/CameraComponent.h>
 #include <Objetos/GameObject.h>
+#include <Scenes/Indice/IndiceEscenas.h>
 
 #include "Comandos/ComandosComun.h"
 #include "Escena/ContextoEscena.h"
@@ -29,6 +30,23 @@
 #include "Validacion/ValidacionArgs.h"
 
 namespace funshi {
+
+namespace {
+
+std::string idEscenaActivaCLI(const std::string& proyecto) {
+    const EscenaResuelta esc = resolverEscenaProyecto(proyecto, AmbitoEscenaCLI::actual());
+    return esc.encontrada ? esc.id : std::string(IndiceEscenas::kIdPrincipal);
+}
+
+int leerCamaraActivaEscena(const ConfigPersistence::Proyecto& cfg, const std::string& escenaId) {
+    const std::string abierta =
+        cfg.escenaAbierta.empty() ? std::string(IndiceEscenas::kIdPrincipal) : cfg.escenaAbierta;
+    if (escenaId == abierta) return cfg.camaraActivaId;
+    const auto it = cfg.escenas.find(escenaId);
+    return it != cfg.escenas.end() ? it->second.camaraActivaId : -1;
+}
+
+}  // namespace
 
 bool validarCamaraActiva(const std::string& proyecto, int id, std::string& nombre,
                          std::string& codigo, std::string& error) {
@@ -57,7 +75,8 @@ bool camaraParaRender(SceneRegistry& registro, const std::string& proyecto,
     if (!argumentos.contains("camera")) return true;
     const nlohmann::json& camara = argumentos["camera"];
     if (camara.is_string() && (camara == "editor" || camara == "active")) {
-        id = ConfigPersistence::cargarProyecto(proyecto).camaraActivaId;
+        const ConfigPersistence::Proyecto cfg = ConfigPersistence::cargarProyecto(proyecto);
+        id = leerCamaraActivaEscena(cfg, idEscenaActivaCLI(proyecto));
         GameObject* objeto = id > 0 ? findObjectById(&registro, id) : nullptr;
         if (!objeto || !objeto->getComponent<CameraComponent>()) id = -1;
         return true;
@@ -100,11 +119,20 @@ ResultadoComando escenaCamaraActivar(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo(codigo, error, codigosSalida::kRecursoNoEncontrado);
     }
     ConfigPersistence::Proyecto config = ConfigPersistence::cargarProyecto(proyecto);
-    const int anterior = config.camaraActivaId;
-    config.camaraActivaId = id;
+    const std::string escenaId = idEscenaActivaCLI(proyecto);
+    const std::string abierta = config.escenaAbierta.empty()
+                                    ? std::string(IndiceEscenas::kIdPrincipal)
+                                    : config.escenaAbierta;
+    const int anterior = leerCamaraActivaEscena(config, escenaId);
+    if (escenaId == abierta) {
+        config.camaraActivaId = id;
+    } else {
+        config.escenas[escenaId].camaraActivaId = id;
+    }
     ConfigPersistence::guardarProyecto(config, proyecto);
-    registrarEvento("Camara activa", proyecto + ": " + std::to_string(id));
+    registrarEvento("Camara activa", proyecto + " (" + escenaId + "): " + std::to_string(id));
     return ResultadoComando::exito({{"project", proyecto},
+                                    {"sceneId", escenaId},
                                     {"camaraActivaId", id},
                                     {"name", nombre},
                                     {"previous", anterior}});

@@ -43,6 +43,9 @@ ResultadoComando escenasProyectoFijarInicial(const nlohmann::json& argumentos);
 // scenes.validate: audita integridad de todas las escenas del proyecto.
 ResultadoComando escenasProyectoValidar(const nlohmann::json& argumentos);
 
+// scenes.duplicate: duplica una escena existente y todos sus archivos locales.
+ResultadoComando escenasProyectoDuplicar(const nlohmann::json& argumentos);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_COMANDOS_ESCENAS_PROYECTO_H

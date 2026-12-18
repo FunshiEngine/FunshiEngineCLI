@@ -5,6 +5,7 @@
 */
 #include "Comandos/ComandosBatch.h"
 
+#include "Escena/ContextoEscena.h"
 #include "Nucleo/NucleoCLI.h"
 #include "Nucleo/Registro.h"
 #include "Nucleo/Solicitud.h"
@@ -41,6 +42,10 @@ ResultadoComando ejecutarBatch(const nlohmann::json& argumentos) {
         argumentos.contains("project") && argumentos["project"].is_string()
             ? argumentos["project"].get<std::string>()
             : std::string();
+    const std::string escenaCompartida =
+        argumentos.contains("scene") && argumentos["scene"].is_string()
+            ? argumentos["scene"].get<std::string>()
+            : AmbitoEscenaCLI::actual();
 
     if (nivelBatch >= 8) {
         return falloUso("invalid_request",
@@ -97,6 +102,15 @@ ResultadoComando ejecutarBatch(const nlohmann::json& argumentos) {
             solicitud.rutaProyecto = solicitud.argumentos["project"].get<std::string>();
         } else {
             solicitud.rutaProyecto = proyectoCompartido;
+        }
+        if (!escenaCompartida.empty() && !solicitud.argumentos.contains("scene")) {
+            solicitud.argumentos["scene"] = escenaCompartida;
+        }
+        if (solicitud.argumentos.contains("scene") &&
+            solicitud.argumentos["scene"].is_string()) {
+            solicitud.escena = solicitud.argumentos["scene"].get<std::string>();
+        } else {
+            solicitud.escena = escenaCompartida;
         }
         if (item.contains("id")) solicitud.id = item["id"];
 

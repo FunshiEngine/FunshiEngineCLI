@@ -273,7 +273,7 @@ ResultadoComando escenasProyectoEliminar(const nlohmann::json& argumentosIn) {
             }
         } else {
             fs::remove(prefAbs.string() + "BBDDObjetos.txt", ec);
-            fs::remove(prefAbs.string() + "Assets.json", ec);
+            fs::remove(prefAbs.string() + "SceneAssets.json", ec);
             fs::remove_all(prefAbs, ec);
             archivosEliminados = true;
         }
@@ -427,7 +427,7 @@ ResultadoComando escenasProyectoValidar(const nlohmann::json& argumentosIn) {
         const fs::path rutaTxt(prefAbs + "BBDDObjetos.txt");
         const fs::path rutaDir(prefAbs);
         const fs::path rutaRoot = rutaDir / "ObjectN0.db";
-        const fs::path rutaAssets(prefAbs + "Assets.json");
+        const fs::path rutaAssets(prefAbs + "SceneAssets.json");
 
         std::error_code ec;
         const bool hayTxt = fs::is_regular_file(rutaTxt, ec);
@@ -599,6 +599,159 @@ ResultadoComando escenasProyectoValidar(const nlohmann::json& argumentosIn) {
         {"scenesChecked", static_cast<int>(indice.escenas.size())},
         {"scenes", std::move(resumenEscenas)},
         {"issues", std::move(issues)},
+    });
+}
+
+ResultadoComando escenasProyectoDuplicar(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string nombreProyecto;
+    ResultadoComando resultado;
+    if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resultado)) return resultado;
+
+    std::string claveOrigen;
+    if (argumentos.contains("source") && argumentos["source"].is_string()) {
+        claveOrigen = argumentos["source"].get<std::string>();
+    } else if (argumentos.contains("from") && argumentos["from"].is_string()) {
+        claveOrigen = argumentos["from"].get<std::string>();
+    } else if (argumentos.contains("id") && argumentos["id"].is_string()) {
+        claveOrigen = argumentos["id"].get<std::string>();
+    } else if (argumentos.contains("scene") && argumentos["scene"].is_string()) {
+        claveOrigen = argumentos["scene"].get<std::string>();
+    } else if (argumentos.contains("name") && argumentos["name"].is_string() &&
+               (argumentos.contains("newName") || argumentos.contains("to"))) {
+        claveOrigen = argumentos["name"].get<std::string>();
+    }
+
+    std::string nuevoNombre;
+    if (argumentos.contains("newName") && argumentos["newName"].is_string()) {
+        nuevoNombre = argumentos["newName"].get<std::string>();
+    } else if (argumentos.contains("to") && argumentos["to"].is_string()) {
+        nuevoNombre = argumentos["to"].get<std::string>();
+    } else if (argumentos.contains("name") && argumentos["name"].is_string() &&
+               !claveOrigen.empty() && claveOrigen != argumentos["name"].get<std::string>()) {
+        nuevoNombre = argumentos["name"].get<std::string>();
+    }
+
+    if (claveOrigen.empty()) {
+        const std::string msg = "source (o id/scene) de la escena origen es requerido";
+        registrarErrorUso("invalid_request", msg);
+        return ResultadoComando::fallo("invalid_request", msg, codigosSalida::kErrorUso);
+    }
+    if (nuevoNombre.empty()) {
+        const std::string msg = "newName (string) es requerido";
+        registrarErrorUso("invalid_request", msg);
+        return ResultadoComando::fallo("invalid_request", msg, codigosSalida::kErrorUso);
+    }
+    if (argumentos.contains("setInitial") && !argumentos["setInitial"].is_boolean()) {
+        const std::string msg = "setInitial debe ser booleano";
+        registrarErrorUso("invalid_request", msg);
+        return ResultadoComando::fallo("invalid_request", msg, codigosSalida::kErrorUso);
+    }
+
+    IndiceEscenas::Indice indice;
+    std::string err;
+    if (!cargarIndiceProyecto(nombreProyecto, indice, err)) {
+        registrarErrorOperacional("scenes_index_invalid", err);
+        return ResultadoComando::fallo("scenes_index_invalid", err, codigosSalida::kFalloGeneral);
+    }
+
+    const IndiceEscenas::Entrada* origenPtr = IndiceEscenas::buscarPorId(indice, claveOrigen);
+    if (!origenPtr) origenPtr = IndiceEscenas::buscarPorNombre(indice, claveOrigen);
+    if (!origenPtr) {
+        const std::string msg = "No se encontro la escena origen: " + claveOrigen;
+        registrarErrorOperacional("scene_not_found", msg);
+        return ResultadoComando::fallo("scene_not_found", msg,
+                                       codigosSalida::kRecursoNoEncontrado);
+    }
+    const IndiceEscenas::Entrada origen = *origenPtr;
+
+    IndiceEscenas::Entrada nueva;
+    if (!IndiceEscenas::crear(indice, nuevoNombre, nueva, err)) {
+        registrarErrorUso("invalid_scene_name", err);
+        return ResultadoComando::fallo("invalid_scene_name", err, codigosSalida::kErrorUso);
+    }
+    if (argumentos.value("setInitial", false)) {
+        IndiceEscenas::marcarInicial(indice, nueva.id, err);
+    }
+
+    const std::string prefOrigen = ProjectPaths::rutaEscena(nombreProyecto, origen.prefijo);
+    const std::string prefDest = ProjectPaths::rutaEscena(nombreProyecto, nueva.prefijo);
+
+    std::error_code ec;
+    fs::create_directories(fs::path(prefDest).parent_path(), ec);
+    fs::create_directories(fs::path(prefDest), ec);
+    if (ec) {
+        const std::string msg = "No se pudo crear la carpeta de la escena duplicada: " + ec.message();
+        registrarErrorOperacional("write_failed", msg);
+        return ResultadoComando::fallo("write_failed", msg, codigosSalida::kFalloEscritura);
+    }
+
+    int archivosCopiados = 0;
+    const auto copiarArchivoSiExiste = [&](const fs::path& src, const fs::path& dst) -> bool {
+        std::error_code ecLocal;
+        if (!fs::is_regular_file(src, ecLocal) || ecLocal) return true;
+        fs::copy_file(src, dst, fs::copy_options::overwrite_existing, ecLocal);
+        if (ecLocal) {
+            err = "No se pudo copiar " + src.string() + ": " + ecLocal.message();
+            return false;
+        }
+        ++archivosCopiados;
+        return true;
+    };
+
+    if (!copiarArchivoSiExiste(fs::path(prefOrigen + "BBDDObjetos.txt"),
+                               fs::path(prefDest + "BBDDObjetos.txt")) ||
+        !copiarArchivoSiExiste(fs::path(prefOrigen + "SceneAssets.json"),
+                               fs::path(prefDest + "SceneAssets.json"))) {
+        registrarErrorOperacional("write_failed", err);
+        return ResultadoComando::fallo("write_failed", err, codigosSalida::kFalloEscritura);
+    }
+
+    if (fs::is_directory(prefOrigen, ec) && !ec) {
+        for (const auto& entry : fs::recursive_directory_iterator(prefOrigen, ec)) {
+            if (ec) break;
+            const fs::path rel = fs::relative(entry.path(), prefOrigen, ec);
+            if (ec) break;
+            const fs::path destino = fs::path(prefDest) / rel;
+            if (entry.is_directory(ec)) {
+                fs::create_directories(destino, ec);
+            } else if (entry.is_regular_file(ec)) {
+                fs::create_directories(destino.parent_path(), ec);
+                fs::copy_file(entry.path(), destino, fs::copy_options::overwrite_existing, ec);
+                if (ec) {
+                    err = "No se pudo copiar " + entry.path().string() + ": " + ec.message();
+                    registrarErrorOperacional("write_failed", err);
+                    return ResultadoComando::fallo("write_failed", err,
+                                                   codigosSalida::kFalloEscritura);
+                }
+                ++archivosCopiados;
+            }
+        }
+    }
+
+    if (!guardarIndiceProyecto(nombreProyecto, indice, err)) {
+        registrarErrorOperacional("write_failed", err);
+        return ResultadoComando::fallo("write_failed", err, codigosSalida::kFalloEscritura);
+    }
+
+    // Si la escena origen estaba vacia en disco, sembrar estructura minima.
+    if (!fs::is_regular_file(prefDest + "BBDDObjetos.txt", ec) ||
+        !fs::is_regular_file(fs::path(prefDest) / "ObjectN0.db", ec)) {
+        ContextoEscena contexto(nombreProyecto, nueva.id);
+        if (GameObject* root = contexto.registro().getRoot()) {
+            root->setDirty(true);
+        }
+        guardarEscena(contexto, nombreProyecto);
+    }
+
+    return ResultadoComando::exito({
+        {"project", nombreProyecto},
+        {"duplicated", true},
+        {"sourceId", origen.id},
+        {"sourceName", origen.nombre},
+        {"filesCopied", archivosCopiados},
+        {"initial", indice.inicial},
+        {"scene", entradaAJson(nombreProyecto, nueva, indice.inicial)},
     });
 }
 

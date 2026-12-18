@@ -220,7 +220,7 @@ ResultadoComando escenaAutoSave(const nlohmann::json& argumentosIn) {
     ContextoEscena contexto(nombreProyecto);
     SceneRegistry* registro = &contexto.registro();
 
-    std::string dirScene = ProjectPaths::rutaSceneDir(nombreProyecto);
+    const std::string dirScene = contexto.prefijoEscena();
     std::error_code ec;
     std::filesystem::create_directories(dirScene, ec);
 

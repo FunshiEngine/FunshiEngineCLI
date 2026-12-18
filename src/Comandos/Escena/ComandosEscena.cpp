@@ -52,7 +52,11 @@ ResultadoComando escenaListar(const nlohmann::json& argumentosIn) {
     ResultadoComando resultado;
     if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resultado)) return resultado;
 
-    const std::string sceneDir = ProjectPaths::rutaSceneDir(nombreProyecto);
+    const EscenaResuelta escenaResuelta =
+        resolverEscenaProyecto(nombreProyecto, AmbitoEscenaCLI::actual());
+    const std::string sceneDir =
+        escenaResuelta.encontrada ? escenaResuelta.prefijoAbsoluto
+                                  : ProjectPaths::rutaSceneDir(nombreProyecto);
     std::error_code ec;
     nlohmann::json scenes = nlohmann::json::array();
     if (std::filesystem::exists(sceneDir, ec) && !ec) {
@@ -69,8 +73,14 @@ ResultadoComando escenaListar(const nlohmann::json& argumentosIn) {
         }
     }
     const long long cantidadScenes = static_cast<long long>(scenes.size());
-    return ResultadoComando::exito(
-        {{"project", nombreProyecto}, {"scenes", std::move(scenes)}, {"count", cantidadScenes}});
+    nlohmann::json out = {{"project", nombreProyecto},
+                          {"scenes", std::move(scenes)},
+                          {"count", cantidadScenes}};
+    if (escenaResuelta.encontrada) {
+        out["sceneId"] = escenaResuelta.id;
+        out["sceneName"] = escenaResuelta.nombre;
+    }
+    return ResultadoComando::exito(std::move(out));
 }
 
 ResultadoComando escenaObjetos(const nlohmann::json& argumentosIn) {

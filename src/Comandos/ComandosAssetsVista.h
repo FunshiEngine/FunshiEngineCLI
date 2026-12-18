@@ -47,6 +47,10 @@ ResultadoComando assetsCrearLote(const nlohmann::json& argumentos);
 // canales, sampleRate, bitsPerSample, duracion, pico (lineal/dBFS), RMS y clipping.
 ResultadoComando assetAudioInfo(const nlohmann::json& argumentos);
 
+// asset.audio.audit: audita en lote todos los audios en src/ (.wav/.ogg/.mp3/.flac)
+// reportando duracion, sampleRate, pico dBFS, RMS, clipping, silencio y corrupcion.
+ResultadoComando assetAudioAudit(const nlohmann::json& argumentos);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_COMANDOS_ASSETS_VISTA_H
