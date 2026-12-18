@@ -26,6 +26,7 @@
 #include <Diagnosticos/RegistroDiagnosticos.h>
 
 #include <algorithm>
+#include <cctype>
 #include <deque>
 #include <filesystem>
 #include <fstream>
@@ -47,13 +48,45 @@ ResultadoComando falloUso(const std::string& mensaje) {
     return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
 }
 
-// Ultimas `cantidad` lineas: lee hacia atras de a bloques hasta juntarlas.
-// `hayMas` dice si el archivo tiene lineas anteriores.
-std::deque<std::string> ultimasLineas(const fs::path& archivo, int cantidad, bool& hayMas) {
+std::string minusculasTexto(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+bool lineaCoincideFiltro(const std::string& linea, const std::string& moduloLower,
+                         const std::string& contieneLower) {
+    if (moduloLower.empty() && contieneLower.empty()) return true;
+    const std::string lineaLower = minusculasTexto(linea);
+    if (!moduloLower.empty()) {
+        const std::string conCorchetes = "[" + moduloLower + "]";
+        if (lineaLower.find(conCorchetes) == std::string::npos &&
+            lineaLower.find(moduloLower) == std::string::npos) {
+            return false;
+        }
+    }
+    if (!contieneLower.empty() && lineaLower.find(contieneLower) == std::string::npos) {
+        return false;
+    }
+    return true;
+}
+
+// Ultimas `cantidad` lineas que cumplen el filtro: lee hacia atras de a bloques hasta juntarlas.
+// `hayMas` dice si el archivo tiene lineas coincidentes anteriores.
+std::deque<std::string> ultimasLineas(const fs::path& archivo, int cantidad,
+                                      const std::string& modulo, const std::string& contiene,
+                                      bool& hayMas) {
     std::deque<std::string> lineas;
     hayMas = false;
     std::ifstream entrada(archivo, std::ios::binary);
     if (!entrada) return lineas;
+    std::string moduloNorm = modulo;
+    if (moduloNorm.size() >= 2 && moduloNorm.front() == '[' && moduloNorm.back() == ']') {
+        moduloNorm = moduloNorm.substr(1, moduloNorm.size() - 2);
+    }
+    const std::string moduloLower = minusculasTexto(moduloNorm);
+    const std::string contieneLower = minusculasTexto(contiene);
+
     entrada.seekg(0, std::ios::end);
     std::streamoff fin = entrada.tellg();
     std::string resto;  // pedazo de linea que empieza antes del bloque leido
@@ -73,7 +106,9 @@ std::deque<std::string> ultimasLineas(const fs::path& archivo, int cantidad, boo
             if (bloque[i] != '\n') continue;
             std::string linea = bloque.substr(i + 1, finLinea - i - 1);
             while (!linea.empty() && linea.back() == '\r') linea.pop_back();
-            lineas.push_front(std::move(linea));
+            if (lineaCoincideFiltro(linea, moduloLower, contieneLower)) {
+                lineas.push_front(std::move(linea));
+            }
             finLinea = i;
         }
         resto = bloque.substr(0, finLinea);
@@ -81,7 +116,9 @@ std::deque<std::string> ultimasLineas(const fs::path& archivo, int cantidad, boo
     }
     if (fin == 0 && !resto.empty()) {
         while (!resto.empty() && resto.back() == '\r') resto.pop_back();
-        lineas.push_front(resto);
+        if (lineaCoincideFiltro(resto, moduloLower, contieneLower)) {
+            lineas.push_front(resto);
+        }
     }
     while (static_cast<int>(lineas.size()) > cantidad) {
         lineas.pop_front();
@@ -163,15 +200,26 @@ ResultadoComando diagnosticoUltimas(const nlohmann::json& argumentosIn) {
         if (fuente == "engine") vacio["searched"] = buscadas;
         return ResultadoComando::exito(std::move(vacio));
     }
+    const std::string modulo = argumentos.value("module", std::string());
+    const std::string contiene = argumentos.value("contains", std::string());
     bool hayMas = false;
-    const std::deque<std::string> lineas = ultimasLineas(archivo, cantidad, hayMas);
+    const std::deque<std::string> lineas = ultimasLineas(archivo, cantidad, modulo, contiene, hayMas);
     nlohmann::json resultado = {{"source", fuente},
                                 {"file", archivo.string()},
                                 {"lines", nlohmann::json(std::vector<std::string>(lineas.begin(), lineas.end()))},
+                                {"count", static_cast<int>(lineas.size())},
                                 {"truncated", hayMas},
                                 {"exists", true}};
+    if (!modulo.empty()) resultado["module"] = modulo;
+    if (!contiene.empty()) resultado["contains"] = contiene;
     if (!proyecto.empty()) resultado["project"] = proyecto;
     return ResultadoComando::exito(std::move(resultado));
+}
+
+ResultadoComando logsUltimas(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    if (!argumentos.contains("source")) argumentos["source"] = "engine";
+    return diagnosticoUltimas(argumentos);
 }
 
 }  // namespace funshi

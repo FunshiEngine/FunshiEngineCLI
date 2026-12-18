@@ -102,5 +102,7 @@ void probarTilemaps(const EntornoAislado& env);
 void probarComandosDatos(const fs::path& bin, const fs::path& tmp);
 // PruebasCliProductividad.cpp
 void probarProductividadYAndroid(const EntornoAislado& env);
+// PruebasCliMultiEscenaCanvas.cpp
+void probarMultiEscenaCanvasYSimulacion(const EntornoAislado& env);
 
 }  // namespace pruebas_cli

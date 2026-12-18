@@ -168,6 +168,17 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"asset.terrain.generate", ComandoCLI::AssetTerrainGenerate},
         {"asset.terrain.info", ComandoCLI::AssetTerrainInfo},
         {"asset.terrain.resize", ComandoCLI::AssetTerrainResize},
+        {"scenes.list", ComandoCLI::EscenasProyectoListar},
+        {"scenes.create", ComandoCLI::EscenasProyectoCrear},
+        {"scenes.delete", ComandoCLI::EscenasProyectoEliminar},
+        {"scenes.rename", ComandoCLI::EscenasProyectoRenombrar},
+        {"scenes.set_initial", ComandoCLI::EscenasProyectoFijarInicial},
+        {"scenes.validate", ComandoCLI::EscenasProyectoValidar},
+        {"scene.canvas.tree", ComandoCLI::EscenaCanvasArbol},
+        {"scene.canvas.element.add", ComandoCLI::EscenaCanvasElementoAgregar},
+        {"scene.canvas.element.set", ComandoCLI::EscenaCanvasElementoConfigurar},
+        {"script.cache.clear", ComandoCLI::ScriptCacheLimpiar},
+        {"logs.tail", ComandoCLI::LogsUltimas},
     };
     return mapa;
 }
@@ -321,6 +332,17 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::AssetTerrainGenerate: return "asset.terrain.generate";
         case ComandoCLI::AssetTerrainInfo: return "asset.terrain.info";
         case ComandoCLI::AssetTerrainResize: return "asset.terrain.resize";
+        case ComandoCLI::EscenasProyectoListar: return "scenes.list";
+        case ComandoCLI::EscenasProyectoCrear: return "scenes.create";
+        case ComandoCLI::EscenasProyectoEliminar: return "scenes.delete";
+        case ComandoCLI::EscenasProyectoRenombrar: return "scenes.rename";
+        case ComandoCLI::EscenasProyectoFijarInicial: return "scenes.set_initial";
+        case ComandoCLI::EscenasProyectoValidar: return "scenes.validate";
+        case ComandoCLI::EscenaCanvasArbol: return "scene.canvas.tree";
+        case ComandoCLI::EscenaCanvasElementoAgregar: return "scene.canvas.element.add";
+        case ComandoCLI::EscenaCanvasElementoConfigurar: return "scene.canvas.element.set";
+        case ComandoCLI::ScriptCacheLimpiar: return "script.cache.clear";
+        case ComandoCLI::LogsUltimas: return "logs.tail";
         case ComandoCLI::Desconocido: return std::string();
     }
     return std::string();
@@ -467,6 +489,17 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::AssetTerrainGenerate,
         ComandoCLI::AssetTerrainInfo,
         ComandoCLI::AssetTerrainResize,
+        ComandoCLI::EscenasProyectoListar,
+        ComandoCLI::EscenasProyectoCrear,
+        ComandoCLI::EscenasProyectoEliminar,
+        ComandoCLI::EscenasProyectoRenombrar,
+        ComandoCLI::EscenasProyectoFijarInicial,
+        ComandoCLI::EscenasProyectoValidar,
+        ComandoCLI::EscenaCanvasArbol,
+        ComandoCLI::EscenaCanvasElementoAgregar,
+        ComandoCLI::EscenaCanvasElementoConfigurar,
+        ComandoCLI::ScriptCacheLimpiar,
+        ComandoCLI::LogsUltimas,
     };
     return lista;
 }

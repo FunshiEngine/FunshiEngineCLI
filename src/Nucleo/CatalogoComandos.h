@@ -167,6 +167,17 @@ enum class ComandoCLI {
     AssetTerrainGenerate,
     AssetTerrainInfo,
     AssetTerrainResize,
+    EscenasProyectoListar,
+    EscenasProyectoCrear,
+    EscenasProyectoEliminar,
+    EscenasProyectoRenombrar,
+    EscenasProyectoFijarInicial,
+    EscenasProyectoValidar,
+    EscenaCanvasArbol,
+    EscenaCanvasElementoAgregar,
+    EscenaCanvasElementoConfigurar,
+    ScriptCacheLimpiar,
+    LogsUltimas,
     Desconocido
 };
 

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.18)
 
-project(FunshiEngineCLI VERSION 0.6.3 LANGUAGES C CXX)
+project(FunshiEngineCLI VERSION 0.6.04 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -150,6 +150,8 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Proyectos/LanzarMotor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAgente.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscena.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaCanvas.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenasProyecto.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaComun.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaTransform.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaCatalogo.cpp
@@ -303,7 +305,7 @@ if(WIN32)
 endif()
 
 target_compile_definitions(funshi_cli_core PUBLIC
-    FUNSHI_VERSION="0.6.3"
+    FUNSHI_VERSION="0.6.04"
 )
 if(EXISTS "${FUNSHI_ENGINE_ROOT}/FunshiEngineGL/src/Configuracion/Proyecto/RegistroProyectos.cpp")
     target_compile_definitions(funshi_cli_core PUBLIC FUNSHI_CLI_TIENE_REGISTRO_PROYECTOS=1)
@@ -393,6 +395,7 @@ add_executable(cli-tests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliEscenaMotor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliTilemap.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliProductividad.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliMultiEscenaCanvas.cpp
 )
 # TempPruebas.h puede vivir en tests/ o en .local/tests/ según el checkout del motor.
 set(FUNSHI_ENGINE_TESTS_DIR "${FUNSHI_ENGINE_ROOT}/tests")

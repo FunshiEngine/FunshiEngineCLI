@@ -32,26 +32,56 @@
 
 namespace funshi {
 
+// Resuelve la ruta prefijo de una escena (por nombre o id dentro de
+// Memory/Escenas.json). Si `escenaNombreOId` esta vacio, devuelve la escena
+// principal (Memory/Binarios/Scene) por compatibilidad.
+struct EscenaResuelta {
+    bool encontrada = false;
+    std::string id;
+    std::string nombre;
+    std::string prefijoRelativo;
+    std::string prefijoAbsoluto;
+    std::string error;
+};
+
+EscenaResuelta resolverEscenaProyecto(const std::string& nombreProyecto,
+                                      const std::string& escenaNombreOId);
+
+// Ambito RAII que fija la escena seleccionada (--scene / args.scene) durante la
+// ejecucion de una solicitud en el hilo actual.
+class AmbitoEscenaCLI {
+public:
+    explicit AmbitoEscenaCLI(const std::string& escena);
+    ~AmbitoEscenaCLI();
+    AmbitoEscenaCLI(const AmbitoEscenaCLI&) = delete;
+    AmbitoEscenaCLI& operator=(const AmbitoEscenaCLI&) = delete;
+
+    static const std::string& actual() noexcept;
+
+private:
+    std::string anterior_;
+};
+
 // Contexto de escena cargado desde disco, con el mismo armazón que usa el
 // editor (registro, física, eventos, assets, controlador y serializador).
-// Es RAII: al salir destruye todo en orden inverso al de construcción.
-// Centraliza la carga para que todos los comandos de escena compartan una
-// sola vía y no repitan el armazón a mano.
 class ContextoEscena {
 public:
-    // Carga la escena del proyecto indicado. `error` recibe el motivo si la
-    // carga no puede iniciarse.
-    explicit ContextoEscena(const std::string& nombreProyecto);
+    // Carga la escena del proyecto indicado. Si `escenaNombreOId` esta vacio,
+    // usa la fijada por AmbitoEscenaCLI (o la escena principal por defecto).
+    explicit ContextoEscena(const std::string& nombreProyecto,
+                            const std::string& escenaNombreOId = "");
 
     SceneRegistry& registro();
     EditorController& editor();
     SceneSerializer& serializer() { return serializer_; }
 
+    const std::string& prefijoEscena() const noexcept { return prefijoEscena_; }
+    const std::string& idEscena() const noexcept { return idEscena_; }
+    const std::string& nombreEscena() const noexcept { return nombreEscena_; }
+    bool escenaValida() const noexcept { return escenaValida_; }
+    const std::string& errorEscena() const noexcept { return errorEscena_; }
+
 private:
-    // Raíz de assets del proyecto (su src/) mientras dura el contexto, como
-    // la fija el editor: los componentes guardan sus rutas relativas a ella
-    // y al cargarlas las resuelven contra ella. Va primero: se fija antes de
-    // cargar y se restaura después de destruir todo lo demás.
     class RaizAssets {
     public:
         explicit RaizAssets(const std::string& srcProyecto);
@@ -69,6 +99,11 @@ private:
     AssetManager assets_;
     EditorController editor_;
     SceneSerializer serializer_;
+    std::string prefijoEscena_;
+    std::string idEscena_;
+    std::string nombreEscena_;
+    bool escenaValida_ = true;
+    std::string errorEscena_;
 };
 
 }  // namespace funshi

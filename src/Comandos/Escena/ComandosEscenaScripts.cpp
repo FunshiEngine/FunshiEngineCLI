@@ -43,6 +43,7 @@
 #include <filesystem>
 #include <fstream>
 
+#include "Comandos/ComandosScripts.h"
 #include "Comandos/Escena/ComandosEscenaInterno.h"
 namespace funshi {
 // ---------------------------------------------------------------------------
@@ -110,43 +111,7 @@ ResultadoComando escenaScriptCompilar(const nlohmann::json& argumentosIn) {
                                           codigosSalida::kFalloGeneral);
         }
     } else {
-        const std::string scriptsDir = ProjectPaths::directorioScripts(nombreProyecto);
-        std::error_code ec;
-        nlohmann::json results = nlohmann::json::array();
-        int compiled = 0, failed = 0, skipped = 0;
-        if (std::filesystem::exists(scriptsDir, ec) && !ec) {
-            for (const auto& entry : std::filesystem::directory_iterator(scriptsDir, ec)) {
-                if (!entry.is_regular_file(ec)) continue;
-                std::string ext = entry.path().extension().string();
-                std::string sourcePath = entry.path().string();
-                if (ext == ".cpp" || ext == ".java") {
-                    std::string className = AssetPath::basename(sourcePath);
-                    ComportamientoCargado comportamiento;
-                    std::string compileError;
-                    if (ScriptRuntime::compilarYCargar(sourcePath, className, comportamiento,
-                                                       compileError)) {
-                        results.push_back({{"file", entry.path().filename().string()},
-                                           {"language", ext},
-                                           {"status", "ok"},
-                                           {"message", "Compilado y cargado correctamente"}});
-                        compiled++;
-                    } else {
-                        results.push_back({{"file", entry.path().filename().string()},
-                                           {"language", ext},
-                                           {"status", "error"},
-                                           {"message", compileError}});
-                        failed++;
-                    }
-                }
-            }
-        }
-        return ResultadoComando::exito({
-            {"project", nombreProyecto},
-            {"compiled", compiled},
-            {"failed", failed},
-            {"skipped", skipped},
-            {"results", std::move(results)}
-        });
+        return scriptCompilar(argumentos);
     }
 }
 // ---------------------------------------------------------------------------

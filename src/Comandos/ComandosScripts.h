@@ -25,11 +25,14 @@
 
 namespace funshi {
 
-// script.list: lista los scripts (.cpp/.java) del proyecto.
+// script.list: lista los scripts (.cpp/.java/.rs/.kt) del proyecto de forma recursiva.
 ResultadoComando scriptListar(const nlohmann::json& argumentos);
 
-// script.compilar: compila y carga cada script del proyecto.
+// script.compile: compila y carga cada script del proyecto de forma recursiva.
 ResultadoComando scriptCompilar(const nlohmann::json& argumentos);
+
+// script.cache.clear: purga la cache de binarios compilados de scripts (/tmp/funshi_scripts).
+ResultadoComando scriptCacheLimpiar(const nlohmann::json& argumentos);
 
 }  // namespace funshi
 

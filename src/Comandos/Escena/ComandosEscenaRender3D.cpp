@@ -11,6 +11,7 @@
 #include <Objetos/Componentes/Escena/Transform.h>
 #include <Objetos/Componentes/Interfaz/CanvasUI.h>
 #include <Objetos/Componentes/Interfaz/InterfazGrafica.h>
+#include <Scenes/Juego/RecolectorCanvas.h>
 #include <Objetos/Componentes/Render/Color.h>
 #include <Objetos/Componentes/Render/Material.h>
 #include <Objetos/Componentes/Render/Materiales.h>
@@ -347,6 +348,8 @@ void dibujarHudEnFb(SceneRegistry& registro, std::vector<float>& fb, int W, int 
             }
         }
         if (auto* canvas = obj->getComponent<Canvas>()) {
+            RecolectorCanvas::construir(*obj, static_cast<float>(W), static_cast<float>(H),
+                                        canvas->lienzo());
             lienzos.push_back(&canvas->lienzo());
         }
         for (const LienzoUI* lienzo : lienzos)

@@ -39,11 +39,14 @@
 #include "Comandos/Escena/ComandosEscenaCatalogo.h"
 #include "Comandos/ComandosDiagnosticos.h"
 #include "Comandos/Escena/ComandosEscena.h"
+#include "Comandos/Escena/ComandosEscenaCanvas.h"
+#include "Comandos/Escena/ComandosEscenasProyecto.h"
 #include "Comandos/Escena/ComandosPrefabs.h"
 #include "Comandos/Escena/ComandosEscenaInspeccion.h"
 #include "Comandos/ComandosProyecto.h"
 #include "Comandos/ComandosScripts.h"
 #include "Comandos/ComandosInputActions.h"
+#include "Escena/ContextoEscena.h"
 #include "Nucleo/CatalogoComandos.h"
 #include "Nucleo/AyudaComandos.h"
 #include "Nucleo/Registro.h"
@@ -164,6 +167,78 @@ bool esComandoMutadorEscena(ComandoCLI cmd) noexcept {
         case ComandoCLI::EscenaUiWidgetSet:
         case ComandoCLI::EscenaUiWidgetQuitar:
         case ComandoCLI::EscenaUiGrupoSet:
+        case ComandoCLI::EscenaCanvasElementoAgregar:
+        case ComandoCLI::EscenaCanvasElementoConfigurar:
+        case ComandoCLI::EscenasProyectoCrear:
+        case ComandoCLI::EscenasProyectoEliminar:
+        case ComandoCLI::EscenasProyectoRenombrar:
+        case ComandoCLI::EscenasProyectoFijarInicial:
+        case ComandoCLI::PrefabInstanciar:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool esComandoConContextoEscena(ComandoCLI cmd) noexcept {
+    switch (cmd) {
+        case ComandoCLI::EscenaObjetos:
+        case ComandoCLI::EscenaObjetoObtener:
+        case ComandoCLI::EscenaObjetoPosicionGlobal:
+        case ComandoCLI::EscenaObjetoSetTransform:
+        case ComandoCLI::EscenaObjetoSetComponente:
+        case ComandoCLI::EscenaJerarquia:
+        case ComandoCLI::EscenaGuardar:
+        case ComandoCLI::EscenaObjetoSetPadre:
+        case ComandoCLI::EscenaObjetoAddComponente:
+        case ComandoCLI::EscenaObjetoCrear:
+        case ComandoCLI::EscenaObjetosCrear:
+        case ComandoCLI::EscenaObjetoAgregarComponentes:
+        case ComandoCLI::EscenaObjetoQuitarComponentes:
+        case ComandoCLI::EscenaObjetoClonar:
+        case ComandoCLI::EscenaObjetoQuitarComponente:
+        case ComandoCLI::EscenaObjetoDesvincularPadre:
+        case ComandoCLI::EscenaObjetoSetTag:
+        case ComandoCLI::EscenaObjetoSetActivo:
+        case ComandoCLI::EscenaObjetoComponentes:
+        case ComandoCLI::EscenaObjetoBuscarPorTag:
+        case ComandoCLI::EscenaObjetoBuscarPorNombre:
+        case ComandoCLI::EscenaObjetoGetGlobalTransform:
+        case ComandoCLI::EscenaViewport:
+        case ComandoCLI::EscenaBounds:
+        case ComandoCLI::EscenaBounds3D:
+        case ComandoCLI::EscenaRender:
+        case ComandoCLI::EscenaRender3D:
+        case ComandoCLI::EscenaSimular:
+        case ComandoCLI::EscenaMaterialAplicar:
+        case ComandoCLI::EscenaTilemapInfo:
+        case ComandoCLI::EscenaTilemapCapaAgregar:
+        case ComandoCLI::EscenaTilemapCapaQuitar:
+        case ComandoCLI::EscenaTilemapCapaEditar:
+        case ComandoCLI::EscenaTilemapPintar:
+        case ComandoCLI::EscenaTilemapLeerTile:
+        case ComandoCLI::EscenaUiListar:
+        case ComandoCLI::EscenaUiWidgetSet:
+        case ComandoCLI::EscenaUiWidgetQuitar:
+        case ComandoCLI::EscenaUiGrupoSet:
+        case ComandoCLI::EscenaUiLayout:
+        case ComandoCLI::EscenaUiCapaAgregar:
+        case ComandoCLI::EscenaUiCapaEditar:
+        case ComandoCLI::EscenaUiCapaQuitar:
+        case ComandoCLI::EscenaCanvasArbol:
+        case ComandoCLI::EscenaCanvasElementoAgregar:
+        case ComandoCLI::EscenaCanvasElementoConfigurar:
+        case ComandoCLI::EscenaObjetoBorrar:
+        case ComandoCLI::EscenaObjetosBorrar:
+        case ComandoCLI::EscenaScriptCompilar:
+        case ComandoCLI::EscenaScriptRecargar:
+        case ComandoCLI::EscenaUndo:
+        case ComandoCLI::EscenaRedo:
+        case ComandoCLI::EscenaAutoSave:
+        case ComandoCLI::EscenaObjetoSetField:
+        case ComandoCLI::EscenaCamaraActivar:
+        case ComandoCLI::PrefabCrear:
+        case ComandoCLI::PrefabsCrear:
         case ComandoCLI::PrefabInstanciar:
             return true;
         default:
@@ -204,9 +279,32 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
         !argumentos.contains("project")) {
         argumentos["project"] = solicitud.rutaProyecto;
     }
+    if (argumentos.is_object() && !solicitud.escena.empty() &&
+        !argumentos.contains("scene")) {
+        argumentos["scene"] = solicitud.escena;
+    }
 
     try {
         const ComandoCLI cmd = comandoDesdeTexto(solicitud.comando);
+        std::string escenaSeleccionada = solicitud.escena;
+        if (argumentos.is_object() && argumentos.contains("scene") &&
+            argumentos["scene"].is_string()) {
+            escenaSeleccionada = argumentos["scene"].get<std::string>();
+        }
+        if (esComandoConContextoEscena(cmd) && !escenaSeleccionada.empty()) {
+            nlohmann::json copiaArgs = argumentos;
+            std::string proyecto;
+            ResultadoComando resTmp;
+            if (resolverProyectoDesdeArgs(copiaArgs, proyecto, resTmp)) {
+                const EscenaResuelta resEsc = resolverEscenaProyecto(proyecto, escenaSeleccionada);
+                if (!resEsc.encontrada) {
+                    registrarErrorOperacional("scene_not_found", resEsc.error);
+                    return ResultadoComando::fallo("scene_not_found", resEsc.error,
+                                                   codigosSalida::kRecursoNoEncontrado);
+                }
+            }
+        }
+        AmbitoEscenaCLI ambitoEscena(escenaSeleccionada);
         if (esComandoMutadorEscena(cmd) && !argumentos.value("force", false)) {
             nlohmann::json copiaArgs = argumentos;
             std::string proyecto;
@@ -512,6 +610,28 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return androidCaptura(argumentos);
             case ComandoCLI::ExportarInspeccionar:
                 return exportarInspeccionar(argumentos);
+            case ComandoCLI::EscenasProyectoListar:
+                return escenasProyectoListar(argumentos);
+            case ComandoCLI::EscenasProyectoCrear:
+                return escenasProyectoCrear(argumentos);
+            case ComandoCLI::EscenasProyectoEliminar:
+                return escenasProyectoEliminar(argumentos);
+            case ComandoCLI::EscenasProyectoRenombrar:
+                return escenasProyectoRenombrar(argumentos);
+            case ComandoCLI::EscenasProyectoFijarInicial:
+                return escenasProyectoFijarInicial(argumentos);
+            case ComandoCLI::EscenasProyectoValidar:
+                return escenasProyectoValidar(argumentos);
+            case ComandoCLI::EscenaCanvasArbol:
+                return escenaCanvasArbol(argumentos);
+            case ComandoCLI::EscenaCanvasElementoAgregar:
+                return escenaCanvasElementoAgregar(argumentos);
+            case ComandoCLI::EscenaCanvasElementoConfigurar:
+                return escenaCanvasElementoConfigurar(argumentos);
+            case ComandoCLI::ScriptCacheLimpiar:
+                return scriptCacheLimpiar(argumentos);
+            case ComandoCLI::LogsUltimas:
+                return logsUltimas(argumentos);
             case ComandoCLI::Desconocido: {
                 const std::string mensaje = "Comando no encontrado: " + solicitud.comando;
                 registrarErrorUso("unknown_command", mensaje);
@@ -549,10 +669,10 @@ std::string textoAyuda() {
            "  FunshiCLI help | version\n" +
            "  FunshiCLI --tui\n" +
            "  FunshiCLI --chat\n" +
-           "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] <comando> [clave=valor ...]\n" +
-           "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] --request\n" +
-           "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] --request-file ARCHIVO.json\n" +
-           "  FunshiCLI [--project NOMBRE|RUTA] [--data-dir RUTA] --serve-jsonl\n" +
+           "  FunshiCLI [--project NOMBRE|RUTA] [--scene NOMBRE|ID] [--data-dir RUTA] <comando> [clave=valor ...]\n" +
+           "  FunshiCLI [--project NOMBRE|RUTA] [--scene NOMBRE|ID] [--data-dir RUTA] --request\n" +
+           "  FunshiCLI [--project NOMBRE|RUTA] [--scene NOMBRE|ID] [--data-dir RUTA] --request-file ARCHIVO.json\n" +
+           "  FunshiCLI [--project NOMBRE|RUTA] [--scene NOMBRE|ID] [--data-dir RUTA] --serve-jsonl\n" +
            "Puedes invocar cualquier comando directamente (ej. FunshiCLI --project Pong scene.list)\n" +
            "o enviar una solicitud JSON por stdin (--request), archivo (--request-file) o sesion\n" +
            "persistente linea a linea (--serve-jsonl, usada por FunshiEngineMCP). --tui abre\n" +

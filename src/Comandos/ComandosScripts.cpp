@@ -27,11 +27,76 @@
 #include "Proyectos/ResolucionProyectos.h"
 #include "Validacion/ValidacionArgs.h"
 
+#include <algorithm>
 #include <filesystem>
+#include <string>
+#include <vector>
 
 #include "Comandos/ComandosComun.h"
 
 namespace funshi {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+bool esExtensionScript(const std::string& ext) {
+    return ext == ".cpp" || ext == ".java" || ext == ".rs" || ext == ".kt";
+}
+
+const char* lenguajeDesdeExt(const std::string& ext) {
+    if (ext == ".cpp") return "cpp";
+    if (ext == ".java") return "java";
+    if (ext == ".rs") return "rust";
+    return "kotlin";
+}
+
+bool carpetaOmitible(const std::string& nombre) {
+    return nombre.empty() || nombre[0] == '.' || nombre == "build" || nombre == "target" ||
+           nombre == "node_modules";
+}
+
+std::vector<fs::path> recolectarScriptsProyecto(const std::string& nombreProyecto,
+                                                const std::string& filtroRuta = "") {
+    std::vector<fs::path> encontrados;
+    const fs::path raizSrc(ProjectPaths::directorioSrc(nombreProyecto));
+    std::error_code ec;
+    if (!fs::exists(raizSrc, ec) || ec) return encontrados;
+
+    fs::path raizBusqueda = raizSrc;
+    if (!filtroRuta.empty()) {
+        fs::path p(filtroRuta);
+        if (p.is_relative()) {
+            const fs::path enSrc = raizSrc / p;
+            const fs::path enProy = fs::path(ProjectPaths::directorioProyecto(nombreProyecto)) / p;
+            if (fs::exists(enSrc, ec) && !ec) p = enSrc;
+            else if (fs::exists(enProy, ec) && !ec) p = enProy;
+        }
+        if (fs::is_regular_file(p, ec) && !ec) {
+            if (esExtensionScript(p.extension().string())) encontrados.push_back(p);
+            return encontrados;
+        }
+        if (fs::is_directory(p, ec) && !ec) raizBusqueda = p;
+    }
+
+    auto it = fs::recursive_directory_iterator(
+        raizBusqueda, fs::directory_options::skip_permission_denied, ec);
+    for (fs::recursive_directory_iterator fin; !ec && it != fin; it.increment(ec)) {
+        const fs::path p = it->path();
+        if (it->is_directory(ec)) {
+            if (carpetaOmitible(p.filename().string())) it.disable_recursion_pending();
+            continue;
+        }
+        if (!it->is_regular_file(ec)) continue;
+        if (esExtensionScript(p.extension().string())) {
+            encontrados.push_back(p);
+        }
+    }
+    std::sort(encontrados.begin(), encontrados.end());
+    return encontrados;
+}
+
+}  // namespace
 
 ResultadoComando scriptListar(const nlohmann::json& argumentosIn) {
     nlohmann::json argumentos = argumentosIn;
@@ -39,28 +104,18 @@ ResultadoComando scriptListar(const nlohmann::json& argumentosIn) {
     ResultadoComando resultado;
     if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resultado)) return resultado;
 
-    const std::string scriptsDir = ProjectPaths::directorioScripts(nombreProyecto);
+    const std::string filtro = argumentos.value("path", std::string());
+    const fs::path raizProyecto(ProjectPaths::directorioProyecto(nombreProyecto));
     std::error_code ec;
     nlohmann::json scripts = nlohmann::json::array();
-    if (std::filesystem::exists(scriptsDir, ec) && !ec) {
-        for (const auto& entry : std::filesystem::directory_iterator(scriptsDir, ec)) {
-            if (!entry.is_regular_file(ec)) continue;
-            std::string ext = entry.path().extension().string();
-            if (ext == ".cpp" || ext == ".java" || ext == ".rs" || ext == ".kt") {
-                const char* lang = ext == ".cpp" ? "cpp"
-                                   : (ext == ".java" ? "java"
-                                      : (ext == ".rs" ? "rust" : "kotlin"));
-                scripts.push_back({
-                    {"name", entry.path().filename().string()},
-                    {"path", AssetPath::normalize(
-                         std::filesystem::relative(entry.path(),
-                                                   ProjectPaths::directorioProyecto(nombreProyecto))
-                             .string())},
-                    {"language", lang},
-                    {"size", static_cast<long long>(entry.file_size(ec))}
-                });
-            }
-        }
+    for (const fs::path& p : recolectarScriptsProyecto(nombreProyecto, filtro)) {
+        const std::string ext = p.extension().string();
+        scripts.push_back({
+            {"name", p.filename().string()},
+            {"path", AssetPath::normalize(fs::relative(p, raizProyecto, ec).string())},
+            {"language", lenguajeDesdeExt(ext)},
+            {"size", static_cast<long long>(fs::file_size(p, ec))}
+        });
     }
     const long long cantidadScripts = static_cast<long long>(scripts.size());
     return ResultadoComando::exito({{"scripts", std::move(scripts)}, {"count", cantidadScripts}});
@@ -72,34 +127,34 @@ ResultadoComando scriptCompilar(const nlohmann::json& argumentosIn) {
     ResultadoComando resultado;
     if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resultado)) return resultado;
 
-    const std::string scriptsDir = ProjectPaths::directorioScripts(nombreProyecto);
+    const std::string filtro = argumentos.value("path", std::string());
+    const fs::path raizProyecto(ProjectPaths::directorioProyecto(nombreProyecto));
     std::error_code ec;
     nlohmann::json results = nlohmann::json::array();
     int compiled = 0, failed = 0, skipped = 0;
-    if (std::filesystem::exists(scriptsDir, ec) && !ec) {
-        for (const auto& entry : std::filesystem::directory_iterator(scriptsDir, ec)) {
-            if (!entry.is_regular_file(ec)) continue;
-            std::string ext = entry.path().extension().string();
-            std::string sourcePath = entry.path().string();
-            if (ext == ".cpp" || ext == ".java" || ext == ".rs" || ext == ".kt") {
-                std::string className = AssetPath::basename(sourcePath);
-                ComportamientoCargado comportamiento;
-                std::string compileError;
-                if (ScriptRuntime::compilarYCargar(sourcePath, className, comportamiento,
-                                                   compileError)) {
-                    results.push_back({{"file", entry.path().filename().string()},
-                                       {"language", ext},
-                                       {"status", "ok"},
-                                       {"message", "Compilado y cargado correctamente"}});
-                    compiled++;
-                } else {
-                    results.push_back({{"file", entry.path().filename().string()},
-                                       {"language", ext},
-                                       {"status", "error"},
-                                       {"message", compileError}});
-                    failed++;
-                }
-            }
+
+    for (const fs::path& p : recolectarScriptsProyecto(nombreProyecto, filtro)) {
+        const std::string ext = p.extension().string();
+        const std::string sourcePath = p.string();
+        const std::string relPath = AssetPath::normalize(fs::relative(p, raizProyecto, ec).string());
+        const std::string className = AssetPath::basename(sourcePath);
+        ComportamientoCargado comportamiento;
+        std::string compileError;
+        if (ScriptRuntime::compilarYCargar(sourcePath, className, comportamiento, compileError)) {
+            ScriptRuntime::descargar(comportamiento);
+            results.push_back({{"file", p.filename().string()},
+                               {"path", relPath},
+                               {"language", lenguajeDesdeExt(ext)},
+                               {"status", "ok"},
+                               {"message", "Compilado y cargado correctamente"}});
+            compiled++;
+        } else {
+            results.push_back({{"file", p.filename().string()},
+                               {"path", relPath},
+                               {"language", lenguajeDesdeExt(ext)},
+                               {"status", "error"},
+                               {"message", compileError}});
+            failed++;
         }
     }
     return ResultadoComando::exito({
@@ -108,6 +163,40 @@ ResultadoComando scriptCompilar(const nlohmann::json& argumentosIn) {
         {"failed", failed},
         {"skipped", skipped},
         {"results", std::move(results)}
+    });
+}
+
+ResultadoComando scriptCacheLimpiar(const nlohmann::json& argumentos) {
+    std::error_code ec;
+    fs::path cacheDir(ScriptRuntime::estadoHerramientas().cache);
+    if (cacheDir.empty()) {
+        cacheDir = fs::temp_directory_path(ec) / "funshi_scripts";
+    }
+    const std::string filtro = argumentos.value("contains", std::string());
+    std::size_t eliminados = 0;
+    std::uintmax_t bytesLiberados = 0;
+
+    if (fs::exists(cacheDir, ec) && !ec) {
+        std::vector<fs::path> entradas;
+        for (const auto& entry : fs::directory_iterator(cacheDir, ec)) {
+            entradas.push_back(entry.path());
+        }
+        for (const fs::path& p : entradas) {
+            if (!filtro.empty() && p.filename().string().find(filtro) == std::string::npos) {
+                continue;
+            }
+            if (fs::is_regular_file(p, ec)) {
+                bytesLiberados += fs::file_size(p, ec);
+            }
+            const std::uintmax_t n = fs::remove_all(p, ec);
+            if (!ec && n > 0) eliminados += static_cast<std::size_t>(n);
+        }
+    }
+
+    return ResultadoComando::exito({
+        {"cacheDir", AssetPath::normalize(cacheDir.string())},
+        {"removed", static_cast<long long>(eliminados)},
+        {"bytesFreed", static_cast<long long>(bytesLiberados)},
     });
 }
 

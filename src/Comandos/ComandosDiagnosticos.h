@@ -35,11 +35,15 @@ ResultadoComando diagnosticoListar(const nlohmann::json& argumentos);
 // diagnostics.clear: borra el archivo de diagnósticos (del proyecto o el global).
 ResultadoComando diagnosticoLimpiar(const nlohmann::json& argumentos);
 
-// diagnostics.tail source=engine|diagnostics|project|cli lines=50 project=:
+// diagnostics.tail source=engine|diagnostics|project|cli lines=50 module= contains= project=:
 // ultimas lineas del log de texto mas reciente del editor (engine), de los
 // diagnosticos globales del editor (diagnostics), de los del proyecto
 // (project) o de los de la carpeta de datos de la CLI (cli).
 ResultadoComando diagnosticoUltimas(const nlohmann::json& argumentos);
+
+// logs.tail lines=50 module= contains= source=engine:
+// lectura directa del FunshiEngineGL_*.log mas reciente con filtro opcional por modulo.
+ResultadoComando logsUltimas(const nlohmann::json& argumentos);
 
 }  // namespace funshi
 

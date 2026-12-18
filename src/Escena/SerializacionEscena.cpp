@@ -24,6 +24,7 @@
 #include <Objetos/Componentes/Scripting/Script.h>
 #include <Objetos/Componentes/Escena/Transform.h>
 #include <Objetos/Componentes/Audio/AudioSource.h>
+#include <Objetos/Componentes/Interfaz/CanvasUI.h>
 #include <Objetos/Componentes/Interfaz/InterfaceComponent.h>
 #include <Objetos/Componentes/Juego2D/Tilemap.h>
 #include <Objetos/Componentes/Colliders/CubeCollider.h>
@@ -36,6 +37,7 @@
 #include <cmath>
 #include <functional>
 #include <typeinfo>
+#include <unordered_map>
 
 #if defined(__GNUG__)
 #include <cxxabi.h>
@@ -69,6 +71,74 @@ nlohmann::json floats(const float* v, int n) {
     return a;
 }
 
+nlohmann::json valorCampoAJson(const ReflejoScripts::ValorCampo& v) {
+    using Tag = ReflejoScripts::TagTipo;
+    switch (v.tag) {
+        case Tag::Entero:
+            if (auto* p = std::get_if<int>(&v.contenido)) return *p;
+            return 0;
+        case Tag::Flotante:
+            if (auto* p = std::get_if<float>(&v.contenido)) return *p;
+            return 0.0f;
+        case Tag::Doble:
+            if (auto* p = std::get_if<double>(&v.contenido)) return *p;
+            return 0.0;
+        case Tag::Booleano:
+            if (auto* p = std::get_if<bool>(&v.contenido)) return *p;
+            return false;
+        case Tag::Texto:
+        case Tag::Objeto:
+        case Tag::Componente:
+            if (auto* p = std::get_if<std::string>(&v.contenido)) return *p;
+            return "";
+        case Tag::Vec3:
+            if (auto* p = std::get_if<vec3>(&v.contenido)) return nlohmann::json::array({p->x, p->y, p->z});
+            return nlohmann::json::array({0.0f, 0.0f, 0.0f});
+        case Tag::Enteros:
+            if (auto* p = std::get_if<std::vector<int>>(&v.contenido)) return *p;
+            return nlohmann::json::array();
+        case Tag::Flotantes:
+            if (auto* p = std::get_if<std::vector<float>>(&v.contenido)) return *p;
+            return nlohmann::json::array();
+        case Tag::Dobles:
+            if (auto* p = std::get_if<std::vector<double>>(&v.contenido)) return *p;
+            return nlohmann::json::array();
+        case Tag::Booleanos:
+            if (auto* p = std::get_if<std::vector<bool>>(&v.contenido)) return *p;
+            return nlohmann::json::array();
+        case Tag::Textos:
+        case Tag::Objetos:
+            if (auto* p = std::get_if<std::vector<std::string>>(&v.contenido)) return *p;
+            return nlohmann::json::array();
+        case Tag::Vec3s: {
+            nlohmann::json arr = nlohmann::json::array();
+            if (auto* p = std::get_if<std::vector<vec3>>(&v.contenido)) {
+                for (const auto& elem : *p) arr.push_back({elem.x, elem.y, elem.z});
+            }
+            return arr;
+        }
+        case Tag::Grupo: {
+            nlohmann::json obj = nlohmann::json::object();
+            if (auto* p = std::get_if<std::vector<ReflejoScripts::ValorCampo>>(&v.contenido)) {
+                for (const auto& sub : *p) obj[sub.nombre] = valorCampoAJson(sub);
+            }
+            return obj;
+        }
+        case Tag::Grupos: {
+            nlohmann::json arr = nlohmann::json::array();
+            if (auto* p = std::get_if<std::vector<std::vector<ReflejoScripts::ValorCampo>>>(&v.contenido)) {
+                for (const auto& grp : *p) {
+                    nlohmann::json obj = nlohmann::json::object();
+                    for (const auto& sub : grp) obj[sub.nombre] = valorCampoAJson(sub);
+                    arr.push_back(std::move(obj));
+                }
+            }
+            return arr;
+        }
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 nlohmann::json componenteJson(Component* comp) {
@@ -86,14 +156,41 @@ nlohmann::json componenteJson(Component* comp) {
     } else if (auto* script = dynamic_cast<Script*>(comp)) {
         result["scriptPath"] = EditorConfig::relativizarRuta(script->getPath());
         result["className"] = script->getNameClass();
+        std::unordered_map<std::string, const ReflejoScripts::ValorCampo*> porNombre;
+        for (const auto& val : script->obtenerValores()) {
+            porNombre[val.nombre] = &val;
+        }
         nlohmann::json campos = nlohmann::json::array();
-        for (const auto& def : script->obtenerCampos()) {
-            nlohmann::json campo;
-            campo["name"] = def.nombre;
-            campo["type"] = static_cast<int>(def.tag);
-            campos.push_back(std::move(campo));
+        nlohmann::json mapaValores = nlohmann::json::object();
+        const auto& defs = script->obtenerCampos();
+        if (!defs.empty()) {
+            for (const auto& def : defs) {
+                nlohmann::json campo;
+                campo["name"] = def.nombre;
+                campo["type"] = static_cast<int>(def.tag);
+                campo["typeName"] = ReflejoScripts::nombreDeTag(def.tag);
+                auto itVal = porNombre.find(def.nombre);
+                if (itVal != porNombre.end()) {
+                    const nlohmann::json jv = valorCampoAJson(*itVal->second);
+                    campo["value"] = jv;
+                    mapaValores[def.nombre] = jv;
+                }
+                campos.push_back(std::move(campo));
+            }
+        } else {
+            for (const auto& val : script->obtenerValores()) {
+                nlohmann::json campo;
+                campo["name"] = val.nombre;
+                campo["type"] = static_cast<int>(val.tag);
+                campo["typeName"] = ReflejoScripts::nombreDeTag(val.tag);
+                const nlohmann::json jv = valorCampoAJson(val);
+                campo["value"] = jv;
+                mapaValores[val.nombre] = jv;
+                campos.push_back(std::move(campo));
+            }
         }
         result["serializeFields"] = std::move(campos);
+        result["values"] = std::move(mapaValores);
     } else if (auto* model = dynamic_cast<Model*>(comp)) {
         result["modelPath"] = EditorConfig::relativizarRuta(model->getPath());
     } else if (auto* color = dynamic_cast<Color*>(comp)) {
@@ -147,6 +244,39 @@ nlohmann::json componenteJson(Component* comp) {
                                    : "perspective";
         result["orthoSize"] = cam->getOrthoSize();
         result["pintar"] = cam->getPintar();
+    } else if (auto* canvas = dynamic_cast<Canvas*>(comp)) {
+        const auto& d = canvas->datos();
+        result["mode"] = d.modo;
+        result["order"] = d.orden;
+        result["scaleMode"] = d.modoEscalado;
+        result["reference"] = floats(d.referencia, 2);
+        result["match"] = d.mezcla;
+        result["scaleFactor"] = d.factorFijo;
+    } else if (auto* rt = dynamic_cast<RectTransformUI*>(comp)) {
+        const auto& d = rt->datos();
+        result["anchorMin"] = floats(d.anclaMin, 2);
+        result["anchorMax"] = floats(d.anclaMax, 2);
+        result["pivot"] = floats(d.pivote, 2);
+        result["position"] = floats(d.posicion, 2);
+        result["size"] = floats(d.tamano, 2);
+    } else if (auto* panel = dynamic_cast<PanelUI*>(comp)) {
+        result["color"] = floats(panel->datos().color, 4);
+        result["blocksRaycasts"] = panel->datos().bloqueaRaton;
+    } else if (auto* btn = dynamic_cast<BotonUI*>(comp)) {
+        result["interactable"] = btn->datos().interactivo;
+        result["normalColor"] = floats(btn->datos().colorNormal, 4);
+        result["hoverColor"] = floats(btn->datos().colorSobre, 4);
+        result["pressedColor"] = floats(btn->datos().colorPulsado, 4);
+    } else if (auto* txt = dynamic_cast<TextoUI*>(comp)) {
+        result["text"] = txt->datos().texto;
+        result["fontSize"] = txt->datos().tamanoFuente;
+        result["color"] = floats(txt->datos().color, 4);
+        result["alignment"] = txt->datos().alineacion;
+        result["wordWrap"] = txt->datos().ajustarLinea;
+    } else if (auto* img = dynamic_cast<ImagenUI*>(comp)) {
+        result["texture"] = EditorConfig::relativizarRuta(img->datos().rutaTextura);
+        result["color"] = floats(img->datos().color, 4);
+        result["blocksRaycasts"] = img->datos().bloqueaRaton;
     }
     // Todo lo que el catalogo del motor sabe leer, con el nombre y el formato
     // de texto que acepta scene.object.setcomponent (component.schema).
