@@ -3,13 +3,14 @@
     Copyright 2026 Gianfranco Ivan Enrique
     SPDX-License-Identifier: Apache-2.0
 */
-// Renderizador 3D CPU headless (Z-buffer, mallas .obj, materiales/texturas con UV tiling,
+// Renderizador 3D CPU headless (Z-buffer, mallas .obj y, con Assimp, GLB/GLTF/FBX, materiales/texturas con UV tiling,
 // luces, skybox, niebla atmosférica y overlay de UIComponent) + utilidades de detección 3D.
 #ifndef FUNSHI_COMANDOS_ESCENA_RENDER_3D_H
 #define FUNSHI_COMANDOS_ESCENA_RENDER_3D_H
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 class SceneRegistry;
 
@@ -39,6 +40,9 @@ struct ResumenRender3D {
     float fov = 65.0f;
     bool usoSkybox = false;
     bool usoNiebla = false;
+    // Modelos que no se pudieron dibujar (formato no soportado o archivo
+    // ilegible); la imagen sale igual, sin esos objetos.
+    std::vector<std::string> modelosOmitidos;
 };
 
 // true si la escena contiene mallas 3D (Model) y no es puramente 2D (SpriteRenderer).
