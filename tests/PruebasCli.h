@@ -104,5 +104,7 @@ void probarComandosDatos(const fs::path& bin, const fs::path& tmp);
 void probarProductividadYAndroid(const EntornoAislado& env);
 // PruebasCliMultiEscenaCanvas.cpp
 void probarMultiEscenaCanvasYSimulacion(const EntornoAislado& env);
+// PruebasCliControlEditor.cpp
+void probarControlEditor(const EntornoAislado& env);
 
 }  // namespace pruebas_cli

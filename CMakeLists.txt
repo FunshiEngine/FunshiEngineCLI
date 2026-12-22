@@ -146,6 +146,7 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosProyecto.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosDatos.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosMotor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosControlEditor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosDiagnosticosTail.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Proyectos/LanzarMotor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAgente.cpp
@@ -389,6 +390,7 @@ add_executable(cli-tests
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliLotes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliInspeccion.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCli3D.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliControlEditor.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliMallas.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliCarpetaDatos.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/PruebasCliDatos.cpp
@@ -403,8 +405,14 @@ if(NOT EXISTS "${FUNSHI_ENGINE_TESTS_DIR}/TempPruebas.h" AND EXISTS "${FUNSHI_EN
     set(FUNSHI_ENGINE_TESTS_DIR "${FUNSHI_ENGINE_ROOT}/.local/tests")
 endif()
 
+# Socket UDP del motor (sin dependencias): el editor falso de editor.*.
+target_sources(cli-tests PRIVATE ${FUNSHI_ENGINE_ROOT}/FunshiEngineGL/src/Red/SocketUdp.cpp)
+if(WIN32)
+    target_link_libraries(cli-tests PRIVATE ws2_32)
+endif()
 target_include_directories(cli-tests PRIVATE
     ${FUNSHI_ENGINE_ROOT}/FunshiEngineGL
+    ${FUNSHI_ENGINE_ROOT}/FunshiEngineGL/src
     # JSON vendoriado del motor: el test parsea las respuestas del CLI.
     ${FUNSHI_ENGINE_ROOT}/FunshiEngineGL/External
     ${FUNSHI_ENGINE_TESTS_DIR}
