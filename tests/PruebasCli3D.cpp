@@ -321,6 +321,62 @@ void probarHerramientas3D(const EntornoAislado& env) {
         std::error_code ec;
         fs::remove(dirtyPath, ec);
     }
+
+    // 11. scene.render3d con modelos que el lector OBJ no entiende: un .glb
+    // ilegible (antes abortaba todo con "stoi") y un OBJ con una cara corrupta.
+    const std::string projGlb = "Render3DModelosRaros";
+    auto jCrearGlb = env.ejecutar("glb_create_proj",
+                                  solicitudJson("project.create", {{"name", projGlb}, {"dimension", 3}}), rc);
+    CHECK(rc == 0 && esRespuestaOk(jCrearGlb), "project.create para render con modelos raros");
+    auto jGlb = env.ejecutar("glb_write",
+                             solicitudJson("project.src.write",
+                                           {{"project", projGlb},
+                                            {"path", "Modelos/roto.glb"},
+                                            {"content", "glTF\nf abc def ghi\nf 1/x/2 3 4\n"}}),
+                             rc);
+    CHECK(rc == 0 && esRespuestaOk(jGlb), "project.src.write crea un .glb ilegible");
+    auto jObjRoto = env.ejecutar("glb_obj_write",
+                                 solicitudJson("project.src.write",
+                                               {{"project", projGlb},
+                                                {"path", "Modelos/cara_rota.obj"},
+                                                {"content",
+                                                 "v -1 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\nf a/b/c 1 2\n"}}),
+                                 rc);
+    CHECK(rc == 0 && esRespuestaOk(jObjRoto), "project.src.write crea un OBJ con una cara corrupta");
+    auto jObjsGlb = env.ejecutar(
+        "glb_scene_objs",
+        solicitudJson("scene.objects.create",
+                      {{"project", projGlb},
+                       {"objects",
+                        {{{"name", "ModeloRoto"},
+                          {"position", {0.0, 0.0, -4.0}},
+                          {"components", {{{"componentType", "Model"}, {"value", "Modelos/roto.glb"}}}}},
+                         {{"name", "TrianguloObj"},
+                          {"position", {0.0, 0.0, -4.0}},
+                          {"components", {{{"componentType", "Model"}, {"value", "Modelos/cara_rota.obj"}}}}},
+                         {{"name", "CamaraGlb"},
+                          {"tag", "MainCamera"},
+                          {"position", {0.0, 0.5, 2.0}},
+                          {"components", {{{"componentType", "CameraComponent"}, {"fov", 60.0}}}}}}}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jObjsGlb), "scene.objects.create con un .glb ilegible y un OBJ roto");
+    auto jRenderGlb = env.ejecutar("glb_render",
+                                   solicitudJson("scene.render3d",
+                                                 {{"project", projGlb}, {"width", 160}, {"height", 90},
+                                                  {"output", "Memory/render_glb.png"}}),
+                                   rc);
+    bool omitidoOk = false;
+    if (esRespuestaOk(jRenderGlb) && jRenderGlb["result"].contains("skippedModels")) {
+        for (const auto& ruta : jRenderGlb["result"]["skippedModels"]) {
+            if (ruta.is_string() && ruta.get<std::string>().find("roto.glb") != std::string::npos)
+                omitidoOk = true;
+        }
+    }
+    CHECK(rc == 0 && esRespuestaOk(jRenderGlb) && fs::exists(jRenderGlb["result"]["output"].get<std::string>()),
+          "scene.render3d no aborta con un .glb ilegible ni con una cara OBJ corrupta");
+    CHECK(omitidoOk, "scene.render3d informa el .glb que no pudo dibujar en skippedModels");
+    CHECK(esRespuestaOk(jRenderGlb) && jRenderGlb["result"]["objectsDrawn"].get<int>() == 1,
+          "scene.render3d dibuja el OBJ descartando solo la cara corrupta");
 }
 
 }  // namespace pruebas_cli

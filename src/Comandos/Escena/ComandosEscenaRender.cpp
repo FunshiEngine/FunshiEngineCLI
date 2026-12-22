@@ -627,6 +627,7 @@ ResultadoComando escenaRender(const nlohmann::json& argumentosIn) {
             {"hudWidgetsDrawn", res.widgetsHudDibujados},
             {"skybox", res.usoSkybox},
             {"fog", res.usoNiebla},
+            {"skippedModels", res.modelosOmitidos},
             {"camera", {
                 {"pos", {res.camPos[0], res.camPos[1], res.camPos[2]}},
                 {"forward", {res.camForward[0], res.camForward[1], res.camForward[2]}},

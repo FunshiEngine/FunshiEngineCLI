@@ -26,9 +26,20 @@
 
 #include <funshi_assets/ImagenesAsset.h>
 
+// Assimp para los modelos que no son OBJ (GLB, GLTF, FBX...). La CLI lo enlaza
+// siempre; el chequeo evita romper la compilacion si falta el encabezado.
+#if __has_include(<assimp/Importer.hpp>)
+#define FUNSHI_CLI_RENDER_ASSIMP 1
+#include <assimp/Importer.hpp>
+#include <assimp/postprocess.h>
+#include <assimp/scene.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cerrno>
+#include <cstdlib>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -96,6 +107,20 @@ struct MallaObjCpu {
     std::vector<TriObj> tris;
 };
 
+// Lee un indice de cara OBJ sin excepciones: false si el texto no es un entero
+// completo (archivo corrupto o binario leido como texto).
+bool leerIndiceObj(const std::string& texto, int& salida) {
+    if (texto.empty()) return false;
+    errno = 0;
+    char* fin = nullptr;
+    const long valor = std::strtol(texto.c_str(), &fin, 10);
+    if (fin == texto.c_str() || *fin != '\0' || errno == ERANGE ||
+        valor < std::numeric_limits<int>::min() || valor > std::numeric_limits<int>::max())
+        return false;
+    salida = static_cast<int>(valor);
+    return true;
+}
+
 int resolverIndiceObj(int idx, int tam) {
     if (idx > 0) return idx - 1;
     if (idx < 0) return tam + idx;
@@ -139,26 +164,29 @@ const MallaObjCpu* cargarObj(const std::string& ruta,
                 struct Ref { int v = -1, vt = -1, vn = -1; };
                 std::vector<Ref> cara;
                 std::string tok;
+                bool caraValida = true;
                 while (iss >> tok) {
                     Ref r;
+                    // v, v/vt, v//vn o v/vt/vn; un campo vacio queda en -1.
                     const std::size_t s1 = tok.find('/');
-                    if (s1 == std::string::npos) {
-                        r.v = resolverIndiceObj(std::stoi(tok), static_cast<int>(pos.size()));
-                    } else {
-                        r.v = resolverIndiceObj(std::stoi(tok.substr(0, s1)), static_cast<int>(pos.size()));
-                        const std::size_t s2 = tok.find('/', s1 + 1);
-                        if (s2 == std::string::npos) {
-                            const std::string sub = tok.substr(s1 + 1);
-                            if (!sub.empty()) r.vt = resolverIndiceObj(std::stoi(sub), static_cast<int>(uvs.size()));
-                        } else {
-                            const std::string sub1 = tok.substr(s1 + 1, s2 - s1 - 1);
-                            const std::string sub2 = tok.substr(s2 + 1);
-                            if (!sub1.empty()) r.vt = resolverIndiceObj(std::stoi(sub1), static_cast<int>(uvs.size()));
-                            if (!sub2.empty()) r.vn = resolverIndiceObj(std::stoi(sub2), static_cast<int>(norms.size()));
-                        }
+                    const std::size_t s2 = (s1 == std::string::npos) ? std::string::npos : tok.find('/', s1 + 1);
+                    const std::string sv = tok.substr(0, s1);
+                    const std::string svt = (s1 == std::string::npos)
+                                                ? std::string()
+                                                : tok.substr(s1 + 1, s2 == std::string::npos ? std::string::npos : s2 - s1 - 1);
+                    const std::string svn = (s2 == std::string::npos) ? std::string() : tok.substr(s2 + 1);
+                    int iv = 0, ivt = 0, ivn = 0;
+                    if (!leerIndiceObj(sv, iv) || (!svt.empty() && !leerIndiceObj(svt, ivt)) ||
+                        (!svn.empty() && !leerIndiceObj(svn, ivn))) {
+                        caraValida = false;
+                        break;
                     }
+                    r.v = resolverIndiceObj(iv, static_cast<int>(pos.size()));
+                    if (!svt.empty()) r.vt = resolverIndiceObj(ivt, static_cast<int>(uvs.size()));
+                    if (!svn.empty()) r.vn = resolverIndiceObj(ivn, static_cast<int>(norms.size()));
                     if (r.v >= 0 && r.v < static_cast<int>(pos.size())) cara.push_back(r);
                 }
+                if (!caraValida) continue;  // cara mal formada: se descarta
                 for (std::size_t k = 1; k + 1 < cara.size(); ++k) {
                     const Ref refs[3] = {cara[0], cara[k], cara[k + 1]};
                     TriObj t;
@@ -184,6 +212,94 @@ const MallaObjCpu* cargarObj(const std::string& ruta,
     }
     auto [posIt, _] = cache.emplace(ruta, std::move(m));
     return posIt->second.tris.empty() ? nullptr : &posIt->second;
+}
+
+std::string extensionMinuscula(const std::string& ruta) {
+    std::string ext = fs::path(ruta).extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext;
+}
+
+#ifdef FUNSHI_CLI_RENDER_ASSIMP
+// Carga con Assimp a la misma malla de triangulos que el OBJ: posiciones,
+// normales, uv del canal 0 y nombre del material de cada malla. Las
+// transformaciones de los nodos se aplican a los vertices (PreTransformVertices).
+const MallaObjCpu* cargarConAssimp(const std::string& ruta,
+                                   std::unordered_map<std::string, MallaObjCpu>& cache) {
+    auto it = cache.find(ruta);
+    if (it != cache.end()) return it->second.tris.empty() ? nullptr : &it->second;
+
+    MallaObjCpu m;
+    Assimp::Importer importador;
+    const aiScene* escena = importador.ReadFile(
+        ruta, aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_PreTransformVertices);
+    if (escena && escena->mRootNode && !(escena->mFlags & AI_SCENE_FLAGS_INCOMPLETE)) {
+        for (unsigned int mi = 0; mi < escena->mNumMeshes; ++mi) {
+            const aiMesh* malla = escena->mMeshes[mi];
+            if (!malla || !malla->HasPositions()) continue;
+            std::string material;
+            if (malla->mMaterialIndex < escena->mNumMaterials) {
+                aiString nombre;
+                if (escena->mMaterials[malla->mMaterialIndex]->Get(AI_MATKEY_NAME, nombre) == AI_SUCCESS)
+                    material = nombre.C_Str();
+            }
+            for (unsigned int fi = 0; fi < malla->mNumFaces; ++fi) {
+                const aiFace& cara = malla->mFaces[fi];
+                if (cara.mNumIndices != 3) continue;
+                TriObj t;
+                bool valida = true;
+                for (int i = 0; i < 3; ++i) {
+                    const unsigned int idx = cara.mIndices[i];
+                    if (idx >= malla->mNumVertices) {
+                        valida = false;
+                        break;
+                    }
+                    const aiVector3D& p = malla->mVertices[idx];
+                    t.p[i] = {p.x, p.y, p.z};
+                    if (malla->HasNormals()) {
+                        const aiVector3D& n = malla->mNormals[idx];
+                        t.n[i] = {n.x, n.y, n.z};
+                    } else {
+                        t.n[i] = {0.0f, 1.0f, 0.0f};
+                    }
+                    if (malla->HasTextureCoords(0)) {
+                        const aiVector3D& uv = malla->mTextureCoords[0][idx];
+                        t.uv[i] = {uv.x, uv.y};
+                    } else {
+                        t.uv[i] = glm::vec2(0.0f);
+                    }
+                }
+                if (!valida) continue;
+                t.material = material;
+                m.tris.push_back(t);
+            }
+        }
+    }
+    auto [posIt, _] = cache.emplace(ruta, std::move(m));
+    return posIt->second.tris.empty() ? nullptr : &posIt->second;
+}
+#endif
+
+// Malla de un componente Model: OBJ con el lector propio, el resto con Assimp.
+// Si no se puede dibujar, la ruta queda en `omitidos` (una sola vez).
+const MallaObjCpu* cargarMalla(const std::string& ruta,
+                               std::unordered_map<std::string, MallaObjCpu>& cache,
+                               std::vector<std::string>& omitidos) {
+    if (ruta.empty()) return nullptr;
+    const MallaObjCpu* malla = nullptr;
+    if (extensionMinuscula(ruta) == ".obj") {
+        malla = cargarObj(ruta, cache);
+    } else {
+#ifdef FUNSHI_CLI_RENDER_ASSIMP
+        malla = cargarConAssimp(ruta, cache);
+#else
+        cache.emplace(ruta, MallaObjCpu{});
+#endif
+    }
+    if (!malla && std::find(omitidos.begin(), omitidos.end(), ruta) == omitidos.end())
+        omitidos.push_back(ruta);
+    return malla;
 }
 
 struct LuzCpu {
@@ -610,7 +726,7 @@ bool renderizarEscena3DPng(SceneRegistry& registro, const OpcionesRender3D& op,
             if (!obj || !obj->estaActivoEnJerarquia()) continue;
             Model* modelComp = obj->getComponent<Model>();
             if (!modelComp || modelComp->getPath().empty()) continue;
-            const MallaObjCpu* malla = cargarObj(modelComp->getPath(), objCache);
+            const MallaObjCpu* malla = cargarMalla(modelComp->getPath(), objCache, resumen.modelosOmitidos);
             if (!malla) continue;
 
             Transform* gt = obj->getGlobalTransform();
