@@ -142,6 +142,18 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"project.config.set", ComandoCLI::ProyectoConfigEscribir},
         {"scene.camera.setActive", ComandoCLI::EscenaCamaraActivar},
         {"engine.launch", ComandoCLI::MotorLanzar},
+        {"editor.status", ComandoCLI::EditorEstado},
+        {"editor.play", ComandoCLI::EditorPlay},
+        {"editor.debug", ComandoCLI::EditorDepurar},
+        {"editor.pause", ComandoCLI::EditorPausar},
+        {"editor.resume", ComandoCLI::EditorReanudar},
+        {"editor.stop", ComandoCLI::EditorDetener},
+        {"editor.reset", ComandoCLI::EditorReiniciar},
+        {"editor.step", ComandoCLI::EditorAvanzar},
+        {"editor.keys", ComandoCLI::EditorTeclas},
+        {"editor.mouse", ComandoCLI::EditorMouse},
+        {"editor.screenshot", ComandoCLI::EditorCaptura},
+        {"editor.console", ComandoCLI::EditorConsola},
         {"diagnostics.tail", ComandoCLI::DiagnosticoUltimas},
         {"cli.config.get", ComandoCLI::CliConfigLeer},
         {"cli.config.set", ComandoCLI::CliConfigEscribir},
@@ -309,6 +321,18 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::ProyectoConfigEscribir: return "project.config.set";
         case ComandoCLI::EscenaCamaraActivar: return "scene.camera.setActive";
         case ComandoCLI::MotorLanzar: return "engine.launch";
+        case ComandoCLI::EditorEstado: return "editor.status";
+        case ComandoCLI::EditorPlay: return "editor.play";
+        case ComandoCLI::EditorDepurar: return "editor.debug";
+        case ComandoCLI::EditorPausar: return "editor.pause";
+        case ComandoCLI::EditorReanudar: return "editor.resume";
+        case ComandoCLI::EditorDetener: return "editor.stop";
+        case ComandoCLI::EditorReiniciar: return "editor.reset";
+        case ComandoCLI::EditorAvanzar: return "editor.step";
+        case ComandoCLI::EditorTeclas: return "editor.keys";
+        case ComandoCLI::EditorMouse: return "editor.mouse";
+        case ComandoCLI::EditorCaptura: return "editor.screenshot";
+        case ComandoCLI::EditorConsola: return "editor.console";
         case ComandoCLI::DiagnosticoUltimas: return "diagnostics.tail";
         case ComandoCLI::CliConfigLeer: return "cli.config.get";
         case ComandoCLI::CliConfigEscribir: return "cli.config.set";
@@ -469,6 +493,18 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::ProyectoConfigEscribir,
         ComandoCLI::EscenaCamaraActivar,
         ComandoCLI::MotorLanzar,
+        ComandoCLI::EditorEstado,
+        ComandoCLI::EditorPlay,
+        ComandoCLI::EditorDepurar,
+        ComandoCLI::EditorPausar,
+        ComandoCLI::EditorReanudar,
+        ComandoCLI::EditorDetener,
+        ComandoCLI::EditorReiniciar,
+        ComandoCLI::EditorAvanzar,
+        ComandoCLI::EditorTeclas,
+        ComandoCLI::EditorMouse,
+        ComandoCLI::EditorCaptura,
+        ComandoCLI::EditorConsola,
         ComandoCLI::DiagnosticoUltimas,
         ComandoCLI::CliConfigLeer,
         ComandoCLI::CliConfigEscribir,

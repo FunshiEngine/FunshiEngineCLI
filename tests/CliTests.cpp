@@ -81,6 +81,7 @@ int main(int argc, char** argv) {
     probarMallas(env);
     probarProductividadYAndroid(env);
     probarMultiEscenaCanvasYSimulacion(env);
+    probarControlEditor(env);
     probarCarpetaDatos(bin, tmpDir.ruta());
     probarComandosDatos(bin, tmpDir.ruta());
 

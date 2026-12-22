@@ -1434,6 +1434,37 @@ Gestiona el mapa semántico de controles del proyecto (`<Proyecto>/Memory/InputA
 - `input.preset.apply` (`preset`: `fps | platformer2d | topdown`): aplica una plantilla de controles multiplataforma (teclado, mouse, gamepad y táctil virtual).
 - `scene.simulate`: acepta en `inputs` tanto teclas crudas como acciones semánticas `{"frame": 5, "action": "Saltar", "state": "down"|"up"|"pressed", "x"?: 1.0, "y"?: 0.0}`.
 
+## Manejar el editor abierto (`editor.*`)
+
+Los comandos `editor.*` hablan con el editor que está abierto, por su canal de control local (UDP en `127.0.0.1`, con el token que el editor anota en `<FUNSHI_HOME>/registry/engine-control.json`). Sirven para probar un juego en el modo Juego o en la Depuración sin tocar la ventana. Necesitan un editor con canal de control (compilado desde `master` del motor); con un editor anterior o sin editor abierto responden `editor_not_running`.
+
+| `command` | Argumentos | Resultado |
+|---|---|---|
+| `editor.status` | ninguno | Estado (`menu`, `editing`, `debugging`, `playing`), `paused`, proyecto, escena, cuadro y teclas mantenidas. |
+| `editor.play` / `editor.debug` | ninguno | Arranca el modo Juego o la Depuración (como el botón Jugar o F5). Devuelve `changed`. |
+| `editor.pause` / `editor.resume` | ninguno | Pausa (F6) o reanuda la simulación. |
+| `editor.stop` | ninguno | Detiene la simulación y vuelve a editar (F7). |
+| `editor.reset` | ninguno | Reinicia la simulación al estado inicial de la escena. |
+| `editor.step` | `frames` (1 a 10000, default 1) | Corre esos cuadros y vuelve a pausar; responde al terminar. |
+| `editor.keys` | `hold`, `tap`, `release` (lista o `"W,A"`), `releaseAll` (bool) | Teclas para los scripts, con sus mismos nombres (`W`, `SPACE`, `LEFT_SHIFT`…). `tap` se suelta después de un cuadro simulado. |
+| `editor.mouse` | `dx`, `dy` (píxeles), `button` (`left`\|`right`\|`middle`), `action` (`press`\|`release`\|`click`, default `click`) | Movimiento y botones del mouse para los scripts. |
+| `editor.screenshot` | `output` (requerido; relativa al proyecto si se da `project`, si no al directorio actual), `project` (opcional) | PNG de la ventana del editor tal como se ve. |
+| `editor.console` | `limit` (1 a 500, default 50), `module` (default `Script`; vacío = todos), `contains`, `since` (`play` default, `session`, `all`) | Últimas líneas de la consola: desde el último Jugar/Depurar, desde que se abrió el editor o también sesiones anteriores. |
+
+Todos aceptan `timeoutMs` (espera máxima de la respuesta; default 5000, y en `editor.step` al menos `2000 + 50 × frames`).
+
+Errores propios de la CLI: `editor_not_running` (no hay registro del editor o su proceso ya no existe; código de salida 4), `editor_unreachable` (no se pudo enviar el pedido), `editor_protocol_mismatch` (versión de protocolo distinta) y `editor_timeout` (el editor no contestó a tiempo). Los errores que devuelve el editor (`not_simulating`, `busy`, `invalid_key`…) llegan con su mismo código; la lista completa está en `doc/CANAL_CONTROL_EDITOR.md` del motor.
+
+```bash
+FunshiCLI editor.play
+FunshiCLI editor.pause
+FunshiCLI editor.keys hold=W
+FunshiCLI editor.step frames=120
+FunshiCLI editor.screenshot output=/tmp/captura.png
+FunshiCLI editor.console contains="[Prueba]"
+FunshiCLI editor.stop
+```
+
 ## Códigos de salida
 
 | Código | Significado |

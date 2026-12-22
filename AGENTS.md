@@ -97,6 +97,7 @@ src/
 │   ├── ComandosExportar.*  #   project.export
 │   ├── ComandosScripts.*   #   script.list/compile
 │   ├── ComandosDiagnosticos.*  # diagnostics.list/clear
+│   ├── ComandosControlEditor.*  # editor.* (canal de control del editor abierto)
 │   └── ComandosArchivos.*  #   project.src.create/dir.import/fs.create, file.create
 └── Tui/                    # Interfaz interactiva de terminal (FTXUI), flag --tui
     └── InterfazTui.h/.cpp  #   ejecutarTui(): consume ejecutarSolicitud() directamente

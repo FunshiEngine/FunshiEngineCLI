@@ -33,6 +33,7 @@
 #include "Comandos/ComandosPapelera.h"
 #include "Comandos/ComandosConfig.h"
 #include "Comandos/ComandosDatos.h"
+#include "Comandos/ComandosControlEditor.h"
 #include "Comandos/ComandosMotor.h"
 #include "Comandos/Mallas/ComandosMallas.h"
 #include "Comandos/Escena/ComandosEscenaCamara.h"
@@ -577,6 +578,19 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return escenaCamaraActivar(argumentos);
             case ComandoCLI::MotorLanzar:
                 return motorLanzar(argumentos);
+            case ComandoCLI::EditorEstado:
+            case ComandoCLI::EditorPlay:
+            case ComandoCLI::EditorDepurar:
+            case ComandoCLI::EditorPausar:
+            case ComandoCLI::EditorReanudar:
+            case ComandoCLI::EditorDetener:
+            case ComandoCLI::EditorReiniciar:
+            case ComandoCLI::EditorAvanzar:
+            case ComandoCLI::EditorTeclas:
+            case ComandoCLI::EditorMouse:
+            case ComandoCLI::EditorCaptura:
+            case ComandoCLI::EditorConsola:
+                return controlEditor(textoDesdeComando(cmd), argumentos);
             case ComandoCLI::DiagnosticoUltimas:
                 return diagnosticoUltimas(argumentos);
             case ComandoCLI::CliConfigLeer:
