@@ -157,6 +157,12 @@ void probarControlEditor(const EntornoAislado& env) {
               editor.ultimo()["args"]["button"] == "right",
           "editor.mouse manda el delta y el boton");
 
+    auto jConsola = env.ejecutar("editor_console",
+                                 solicitudJson("editor.console", {{"since", "session"}, {"limit", "5"}}), rc);
+    CHECK(rc == 0 && esRespuestaOk(jConsola) && editor.ultimo()["args"]["since"] == "session" &&
+              editor.ultimo()["args"]["limit"] == 5,
+          "editor.console manda since y limit");
+
     auto jPausa = env.ejecutar("editor_pause", solicitudJson("editor.pause", nlohmann::json::object()), rc);
     CHECK(rc != 0 && codigoError(jPausa) == "not_simulating",
           "un error del editor llega con su codigo");

@@ -655,6 +655,7 @@ std::vector<AyudaComando> construirAyuda() {
          {{"limit", "entero", false, "Cantidad de líneas, 1 a 500 (default 50)"},
           {"module", "texto", false, "Módulo del registro (default Script; vacío = todos)"},
           {"contains", "texto", false, "Solo las líneas que contienen este texto"},
+          {"since", "play|session|all", false, "play: desde el último Jugar/Depurar (default); session: desde que se abrió el editor; all: también sesiones anteriores"},
           {"timeoutMs", "entero", false, "Espera máxima de la respuesta en ms (default 5000)"}},
          "editor.console contains=[Prueba]"},
         {"diagnostics.tail", "Últimas líneas del log del editor o de un registro de diagnósticos.", false,
