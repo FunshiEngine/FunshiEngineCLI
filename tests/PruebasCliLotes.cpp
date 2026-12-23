@@ -7,6 +7,8 @@
 // componentes, agregar y quitar varios componentes a varios objetos).
 #include "PruebasCli.h"
 
+#include <set>
+
 namespace pruebas_cli {
 
 namespace {
@@ -132,6 +134,60 @@ void probarLotes(const EntornoAislado& env)
                                         solicitudJson("command.schema", {{"command", "no.existe"}}), rc);
     CHECK(rc == 2 && codigoError(esquemaNo) == "unknown_command",
           "command.schema: comando desconocido -> uso");
+
+    // batch con session:true: la escena se carga y se guarda una sola vez.
+    const auto nombresRaiz = [&](const char* etiqueta) {
+        std::set<std::string> nombres;
+        const auto r = env.ejecutar(etiqueta, solicitudJson("scene.objects", {{"project", P}}), rc);
+        for (const auto& o : r["result"].value("root", nlohmann::json::array()))
+            nombres.insert(o.value("name", ""));
+        return nombres;
+    };
+    const auto sesion = env.ejecutar("lt-sesion", solicitudJson("batch", {
+        {"project", P}, {"session", true},
+        {"requests", {{{"command", "scene.object.create"}, {"args", {{"name", "S1"}}}},
+                      {{"command", "scene.object.create"}, {"args", {{"name", "S2"}}}},
+                      {{"command", "scene.object.findbyname"}, {"args", {{"name", "S1"}}}}}}}), rc);
+    CHECK(rc == 0 && sesion["result"].value("failed", -1) == 0 &&
+              sesion["result"]["session"].value("savedScenes", 0) == 1 &&
+              sesion["result"]["results"][2].value("ok", false),
+          "batch session: crea, consulta en memoria y guarda la escena una vez: " + sesion.dump());
+    const int idS1 = sesion["result"]["results"][0]["result"].value("id", 0);
+    const auto sesionMover = env.ejecutar("lt-sesion-mover", solicitudJson("batch", {
+        {"project", P}, {"session", true},
+        {"requests", {{{"command", "scene.object.settransform"},
+                       {"args", {{"id", idS1}, {"position", {7, 8, 0}}}}},
+                      {{"command", "scene.object.get"}, {"args", {{"id", idS1}}}}}}}), rc);
+    CHECK(sesionMover["result"]["results"][1]["result"]["object"]["transform"]["position"][0] == 7.0,
+          "batch session: el get del mismo lote ve el cambio en memoria");
+    const auto s1 = env.ejecutar("lt-sesion-get", solicitudJson("scene.object.get", {{"project", P}, {"id", idS1}}), rc);
+    auto raiz = nombresRaiz("lt-sesion-raiz");
+    CHECK(raiz.count("S1") && raiz.count("S2") &&
+              s1["result"]["object"]["transform"]["position"][0] == 7.0,
+          "batch session: lo hecho en el lote queda guardado en disco");
+
+    // Un error en sesión descarta lo no guardado; un comando fuera de la sesión
+    // en el medio guarda lo anterior antes de ejecutarse.
+    const auto sesionError = env.ejecutar("lt-sesion-error", solicitudJson("batch", {
+        {"project", P}, {"session", true},
+        {"requests", {{{"command", "scene.object.create"}, {"args", {{"name", "S3"}}}},
+                      {{"command", "project.list"}},
+                      {{"command", "scene.object.create"}, {"args", {{"name", "S4"}}}},
+                      {{"command", "scene.object.settransform"},
+                       {"args", {{"id", 999999}, {"position", {0, 0, 0}}}}},
+                      {{"command", "scene.object.create"}, {"args", {{"name", "S5"}}}}}}}), rc);
+    const int rcSesionError = rc;
+    raiz = nombresRaiz("lt-sesion-raiz2");
+    CHECK(rcSesionError != 0 && sesionError["result"].value("stopped", false) &&
+              sesionError["result"]["results"].size() == 4 &&
+              sesionError["result"]["session"].value("savedScenes", 0) == 1 &&
+              sesionError["result"]["session"].value("discardedScenes", 0) == 1,
+          "batch session: se detiene en el error y descarta la escena pendiente: " + sesionError.dump());
+    CHECK(raiz.count("S3") && !raiz.count("S4") && !raiz.count("S5"),
+          "batch session: S3 (antes de project.list) queda; S4 se descarta y S5 no se ejecuta");
+    const auto sesionTipo = env.ejecutar("lt-sesion-tipo", solicitudJson("batch", {
+        {"project", P}, {"session", "si"}, {"requests", {{{"command", "scene.objects"}}}}}), rc);
+    CHECK(rc == 2 && codigoError(sesionTipo) == "invalid_request", "batch session: debe ser booleano");
 }
 
 }  // namespace pruebas_cli

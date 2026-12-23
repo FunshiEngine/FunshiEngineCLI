@@ -196,19 +196,10 @@ void registrarOperacionUndo(const std::string& nombreProyecto,
     guardarHistorial(ruta, historial);
 }
 
-// Guarda la escena usando la convención del motor: el serializador recibe el
-// prefijo del archivo de índice, escribe los binarios de objetos en la
-// subcarpeta Scene y sincroniza el manifiesto SceneAssets.json para que el
-// editor no pise los cambios al reabrir el proyecto.
+// Guarda la escena (ver ContextoEscena::guardar: dentro de una sesion de batch
+// solo queda pendiente y la sesion la guarda una vez).
 void guardarEscena(ContextoEscena& contexto, const std::string& nombreProyecto) {
-    const std::string prefijo = contexto.prefijoEscena().empty()
-                                    ? ProjectPaths::rutaScenePrefijo(nombreProyecto)
-                                    : contexto.prefijoEscena();
-    std::error_code ec;
-    std::filesystem::create_directories(prefijo, ec);
-    contexto.serializer().save(prefijo);
-    ManifiestoAssets::guardar(prefijo + "SceneAssets.json",
-                              contexto.registro().getGameObjects());
+    contexto.guardar(nombreProyecto);
 }
 
 }  // namespace funshi
