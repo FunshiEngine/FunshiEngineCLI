@@ -377,6 +377,43 @@ void probarHerramientas3D(const EntornoAislado& env) {
     CHECK(omitidoOk, "scene.render3d informa el .glb que no pudo dibujar en skippedModels");
     CHECK(esRespuestaOk(jRenderGlb) && jRenderGlb["result"]["objectsDrawn"].get<int>() == 1,
           "scene.render3d dibuja el OBJ descartando solo la cara corrupta");
+
+    // 12. scene.stats: tres cajas con la misma malla y material forman un grupo
+    // instanciable; el .glb que no se puede leer queda en meshesNotCounted.
+    auto jCajaStats = env.ejecutar("stats_mesh",
+                                   solicitudJson("asset.mesh.create",
+                                                 {{"project", projGlb}, {"path", "Modelos/stats_caja.obj"},
+                                                  {"primitive", "box"}}),
+                                   rc);
+    CHECK(rc == 0 && esRespuestaOk(jCajaStats), "asset.mesh.create para scene.stats");
+    nlohmann::json cajas = nlohmann::json::array();
+    for (int i = 0; i < 3; ++i) {
+        cajas.push_back({{"name", "CajaStats" + std::to_string(i)},
+                         {"position", {i * 2.0, 0.0, 0.0}},
+                         {"components", {{{"componentType", "Model"}, {"value", "Modelos/stats_caja.obj"}}}}});
+    }
+    auto jCajas = env.ejecutar("stats_objects",
+                               solicitudJson("scene.objects.create", {{"project", projGlb}, {"objects", cajas}}), rc);
+    CHECK(rc == 0 && esRespuestaOk(jCajas), "scene.objects.create con tres cajas");
+    auto jStats = env.ejecutar("scene_stats", solicitudJson("scene.stats", {{"project", projGlb}}), rc);
+    bool grupoOk = false;
+    if (esRespuestaOk(jStats)) {
+        for (const auto& g : jStats["result"]["instancing"]["groups"]) {
+            if (g.value("mesh", std::string()) == "Modelos/stats_caja.obj" && g.value("objects", 0) == 3 &&
+                g.value("trianglesEach", 0) == 12)
+                grupoOk = true;
+        }
+    }
+    CHECK(rc == 0 && esRespuestaOk(jStats) && jStats["result"]["models"].get<int>() == 5 &&
+              jStats["result"]["triangles"].get<std::uint64_t>() >= 36,
+          "scene.stats cuenta modelos y triangulos");
+    CHECK(grupoOk, "scene.stats agrupa los objetos con la misma malla y material");
+    bool glbOk = false;
+    if (esRespuestaOk(jStats)) {
+        for (const auto& r : jStats["result"]["meshesNotCounted"])
+            if (r.is_string() && r.get<std::string>().find("roto.glb") != std::string::npos) glbOk = true;
+    }
+    CHECK(glbOk, "scene.stats informa la malla que no pudo leer");
 }
 
 }  // namespace pruebas_cli

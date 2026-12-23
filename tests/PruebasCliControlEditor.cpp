@@ -163,6 +163,11 @@ void probarControlEditor(const EntornoAislado& env) {
               editor.ultimo()["args"]["limit"] == 5,
           "editor.console manda since y limit");
 
+    auto jStats = env.ejecutar("editor_stats", solicitudJson("editor.stats", nlohmann::json::object()), rc);
+    CHECK(rc == 0 && esRespuestaOk(jStats) && editor.ultimo()["cmd"] == "stats" &&
+              jStats["result"]["command"] == "editor.stats",
+          "editor.stats pide stats al editor");
+
     auto jPausa = env.ejecutar("editor_pause", solicitudJson("editor.pause", nlohmann::json::object()), rc);
     CHECK(rc != 0 && codigoError(jPausa) == "not_simulating",
           "un error del editor llega con su codigo");

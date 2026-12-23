@@ -590,7 +590,10 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
             case ComandoCLI::EditorMouse:
             case ComandoCLI::EditorCaptura:
             case ComandoCLI::EditorConsola:
+            case ComandoCLI::EditorEstadisticas:
                 return controlEditor(textoDesdeComando(cmd), argumentos);
+            case ComandoCLI::EscenaEstadisticas:
+                return escenaEstadisticas(argumentos);
             case ComandoCLI::DiagnosticoUltimas:
                 return diagnosticoUltimas(argumentos);
             case ComandoCLI::CliConfigLeer:

@@ -843,6 +843,7 @@ agregar funcionalidad; los campos nuevos se agregan al final.
 | `scene.objects` | `args.project` (string, requerido) | Devuelve la jerarquía completa de objetos de la escena con sus componentes. |
 | `scene.object.get` | `args.project` (string, requerido), `args.id` (int) **o** `args.tag` (string) | Obtiene un objeto específico por id o tag (búsqueda recursiva). Cada componente que el motor cataloga trae `properties` con todos sus valores, en el formato que acepta `scene.object.setcomponent`. |
 | `scene.hierarchy` | `args.project` (string, requerido) | Devuelve la jerarquía completa de objetos (mismo contenido que `scene.objects`). |
+| `scene.stats` | `args.project` (string, requerido) | Peso de la escena sin abrir el editor: `objects`, `activeObjects`, `models`, `uniqueMeshes`, `triangles` (de los `.obj`; las otras mallas van en `meshesNotCounted`), `materials`, `lights`, `rigidBodies`, `colliders` e `instancing` (grupos de 2 o más objetos con la misma malla y material, sin esqueleto). |
 | `scene.viewport` | `args.project` (string, requerido), `args.width` / `args.height` (enteros opcionales, default `1280×720`) | Límites visibles exactos de la cámara activa en mundo y píxeles (`minX`, `maxX`, `minY`, `maxY`, `pixelsPerUnit`). |
 | `scene.bounds` | `args.project` (string, requerido), opcionales `id`, `width`, `height`, `onlyWarnings`, `includeInactive` | Mide tamaño efectivo en mundo, AABB global, píxeles en pantalla, ratio texel/píxel y alertas (`out_of_viewport`, `blurry_upscale`, `aspect_distortion`, `zero_scale`). En proyectos 3D es un alias de `scene.bounds3d` (AABB de modelos y colliders). |
 | `scene.render` | `args.project` (string, requerido), opcionales `output` (ruta PNG), `width` (640), `height` (360), `background`, `camera` (id de un objeto con cámara o `editor`), `orthoSize` (> 0) | Renderiza la escena a un PNG por software sin abrir ventana gráfica. `camera=editor` usa la cámara activa del proyecto (desde la que mira el editor); `orthoSize` acerca o aleja la vista sin cambiar la escena guardada. |
@@ -1450,6 +1451,7 @@ Los comandos `editor.*` hablan con el editor que está abierto, por su canal de 
 | `editor.mouse` | `dx`, `dy` (píxeles), `button` (`left`\|`right`\|`middle`), `action` (`press`\|`release`\|`click`, default `click`) | Movimiento y botones del mouse para los scripts. |
 | `editor.screenshot` | `output` (requerido; relativa al proyecto si se da `project`, si no al directorio actual), `project` (opcional) | PNG de la ventana del editor tal como se ve. |
 | `editor.console` | `limit` (1 a 500, default 50), `module` (default `Script`; vacío = todos), `contains`, `since` (`play` default, `session`, `all`) | Últimas líneas de la consola: desde el último Jugar/Depurar, desde que se abrió el editor o también sesiones anteriores. |
+| `editor.stats` | — | Contadores de rendimiento del editor: `frame` (último cuadro) y `average` (promedio de hasta 60) con llamadas de dibujo, triángulos, objetos dibujados y descartados, pasadas y mallas de sombra, ms de cuadro, dibujo y física, y cuerpos activos, dormidos y pares de la fase ancha. |
 
 Todos aceptan `timeoutMs` (espera máxima de la respuesta; default 5000, y en `editor.step` al menos `2000 + 50 × frames`).
 
@@ -1462,6 +1464,7 @@ FunshiCLI editor.keys hold=W
 FunshiCLI editor.step frames=120
 FunshiCLI editor.screenshot output=/tmp/captura.png
 FunshiCLI editor.console contains="[Prueba]"
+FunshiCLI editor.stats
 FunshiCLI editor.stop
 ```
 
