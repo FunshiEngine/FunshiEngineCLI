@@ -1,0 +1,9 @@
+// Generado por CMake desde src/VersionCLI.h.in: no editar el de build/.
+//
+// La version de la CLI vive en esta cabecera y no en una definicion de
+// compilacion: asi, al cambiar de version, solo se recompilan los archivos que
+// la incluyen y no toda la CLI (en la maquina de desarrollo y en la cache de
+// compilacion del CI).
+#pragma once
+
+#define FUNSHI_VERSION "@PROJECT_VERSION@"

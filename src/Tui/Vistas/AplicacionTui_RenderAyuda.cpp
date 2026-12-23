@@ -5,6 +5,7 @@
 */
 // AplicacionTui — dibujo del panel de ayuda navegable (?).
 #include "Tui/AplicacionTui.h"
+#include "VersionCLI.h"
 
 #include "Tui/Terminal/TemaTui.h"
 #include "Tui/Terminal/UtilTui.h"

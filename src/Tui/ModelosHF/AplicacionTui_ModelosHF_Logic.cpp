@@ -5,6 +5,7 @@
 */
 // AplicacionTui — Modelos HF: búsqueda, variantes y descarga+configuración.
 #include "Tui/AplicacionTui.h"
+#include "VersionCLI.h"
 
 #include "Tui/Terminal/TemaTui.h"
 #include "Tui/Terminal/UtilTui.h"

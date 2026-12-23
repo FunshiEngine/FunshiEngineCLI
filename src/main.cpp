@@ -23,6 +23,7 @@
 // src/Nucleo, de modo que una UI de escritorio puede llamar al núcleo sin
 // pasar por este archivo.
 #include "Agente/LLM/Config/LlmConfig.h"
+#include "VersionCLI.h"
 #include "Agente/LLM/Cliente/HttpDescarga.h"
 #include "Nucleo/CatalogoComandos.h"
 #include "Nucleo/LineaComando.h"

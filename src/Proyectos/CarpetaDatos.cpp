@@ -17,6 +17,7 @@
     SPDX-License-Identifier: Apache-2.0
 */
 #include "Proyectos/CarpetaDatos.h"
+#include "VersionCLI.h"
 
 #include <Configuracion/ProjectManager.h>
 #include <Configuracion/ProjectPaths.h>

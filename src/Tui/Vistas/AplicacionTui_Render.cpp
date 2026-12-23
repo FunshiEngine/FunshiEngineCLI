@@ -5,6 +5,7 @@
 */
 // AplicacionTui — dibujo de barras, panel lateral, panel central y filas.
 #include "Tui/AplicacionTui.h"
+#include "VersionCLI.h"
 
 #include "Tui/Terminal/TemaTui.h"
 #include "Tui/Terminal/UtilTui.h"

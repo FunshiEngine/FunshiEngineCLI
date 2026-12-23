@@ -17,6 +17,7 @@
     SPDX-License-Identifier: Apache-2.0
 */
 #include "Nucleo/NucleoCLI.h"
+#include "VersionCLI.h"
 
 #include <unordered_set>
 
