@@ -153,6 +153,8 @@ enum class ComandoCLI {
     EditorMouse,
     EditorCaptura,
     EditorConsola,
+    EditorEstadisticas,
+    EscenaEstadisticas,
     DiagnosticoUltimas,
     CliConfigLeer,
     CliConfigEscribir,

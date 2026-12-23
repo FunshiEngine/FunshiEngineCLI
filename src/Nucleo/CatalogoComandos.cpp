@@ -50,6 +50,7 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"file.create", ComandoCLI::ArchivoCrear},
         {"scene.list", ComandoCLI::EscenaListar},
         {"scene.objects", ComandoCLI::EscenaObjetos},
+        {"scene.stats", ComandoCLI::EscenaEstadisticas},
         {"scene.object.get", ComandoCLI::EscenaObjetoObtener},
         {"scene.object.getglobalpos", ComandoCLI::EscenaObjetoPosicionGlobal},
         {"scene.object.settransform", ComandoCLI::EscenaObjetoSetTransform},
@@ -154,6 +155,7 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"editor.mouse", ComandoCLI::EditorMouse},
         {"editor.screenshot", ComandoCLI::EditorCaptura},
         {"editor.console", ComandoCLI::EditorConsola},
+        {"editor.stats", ComandoCLI::EditorEstadisticas},
         {"diagnostics.tail", ComandoCLI::DiagnosticoUltimas},
         {"cli.config.get", ComandoCLI::CliConfigLeer},
         {"cli.config.set", ComandoCLI::CliConfigEscribir},
@@ -333,6 +335,8 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::EditorMouse: return "editor.mouse";
         case ComandoCLI::EditorCaptura: return "editor.screenshot";
         case ComandoCLI::EditorConsola: return "editor.console";
+        case ComandoCLI::EditorEstadisticas: return "editor.stats";
+        case ComandoCLI::EscenaEstadisticas: return "scene.stats";
         case ComandoCLI::DiagnosticoUltimas: return "diagnostics.tail";
         case ComandoCLI::CliConfigLeer: return "cli.config.get";
         case ComandoCLI::CliConfigEscribir: return "cli.config.set";
@@ -505,6 +509,8 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::EditorMouse,
         ComandoCLI::EditorCaptura,
         ComandoCLI::EditorConsola,
+        ComandoCLI::EditorEstadisticas,
+        ComandoCLI::EscenaEstadisticas,
         ComandoCLI::DiagnosticoUltimas,
         ComandoCLI::CliConfigLeer,
         ComandoCLI::CliConfigEscribir,

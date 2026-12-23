@@ -250,7 +250,7 @@ ResultadoComando controlEditor(const std::string& comandoCli, const nlohmann::js
         if (argumentos.contains("module")) args["module"] = argumentos["module"];
         if (argumentos.contains("contains")) args["contains"] = argumentos["contains"];
         if (argumentos.contains("since")) args["since"] = argumentos["since"];
-    } else if (cmd != "status" && cmd != "play" && cmd != "debug" && cmd != "pause" &&
+    } else if (cmd != "status" && cmd != "stats" && cmd != "play" && cmd != "debug" && cmd != "pause" &&
                cmd != "resume" && cmd != "stop" && cmd != "reset") {
         return falloUso("comando de editor desconocido: " + comandoCli);
     }

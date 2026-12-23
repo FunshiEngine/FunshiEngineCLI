@@ -31,6 +31,10 @@ ResultadoComando escenaListar(const nlohmann::json& argumentos);
 // scene.objects: carga la escena y devuelve la jerarquía completa.
 ResultadoComando escenaObjetos(const nlohmann::json& argumentos);
 
+// scene.stats: objetos, mallas unicas, triangulos, materiales, luces, cuerpos
+// y grupos de objetos que se podrian instanciar.
+ResultadoComando escenaEstadisticas(const nlohmann::json& argumentos);
+
 // scene.object.get: carga la escena y busca un objeto por id o tag.
 ResultadoComando escenaObjetoObtener(const nlohmann::json& argumentos);
 

@@ -31,6 +31,7 @@
 //   editor.mouse dx=10 dy=-5 button=left action=press|release|click
 //   editor.screenshot output=captura.png   PNG de la ventana tal como se ve
 //   editor.console limit=50 module=Script contains="[Prueba]" since=play|session|all
+//   editor.stats                       contadores de rendimiento (ultimo cuadro y promedio)
 //
 // Todos aceptan timeoutMs (por defecto 5000; step y screenshot esperan mas).
 
