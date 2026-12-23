@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.18)
 
-project(FunshiEngineCLI VERSION 0.6.08 LANGUAGES C CXX)
+project(FunshiEngineCLI VERSION 0.6.09 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -310,7 +310,7 @@ if(WIN32)
 endif()
 
 target_compile_definitions(funshi_cli_core PUBLIC
-    FUNSHI_VERSION="0.6.08"
+    FUNSHI_VERSION="0.6.09"
 )
 if(EXISTS "${FUNSHI_ENGINE_ROOT}/FunshiEngineGL/src/Configuracion/Proyecto/RegistroProyectos.cpp")
     target_compile_definitions(funshi_cli_core PUBLIC FUNSHI_CLI_TIENE_REGISTRO_PROYECTOS=1)
