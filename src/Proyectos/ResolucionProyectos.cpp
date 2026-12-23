@@ -29,6 +29,19 @@ namespace funshi {
 
 namespace fs = std::filesystem;
 
+namespace {
+
+// Estructura minima de un proyecto: sus carpetas Memory y src. El motor ya no
+// expone esta comprobacion (la hace sobre la ruta registrada), asi que la CLI
+// la resuelve con las mismas rutas que usa para leer y escribir el proyecto.
+bool estructuraProyectoValida(const std::string& nombre) {
+    std::error_code ec;
+    return fs::is_directory(ProjectPaths::directorioMemory(nombre), ec) &&
+           fs::is_directory(ProjectPaths::directorioSrc(nombre), ec);
+}
+
+}  // namespace
+
 bool resolverProyecto(const std::string& ruta,
                       ProjectManager::Proyecto& proyecto,
                       std::string& error) {
@@ -48,7 +61,7 @@ bool resolverProyecto(const std::string& ruta,
     // 1) Coincidencia directa en el registro persistente proyectos.json
     //    (soporta proyectos en cualquier ubicacion del disco).
     if (auto entrada = RegistroProyectos::buscarPorRuta(recibida.string())) {
-        if (!ProjectManager::esProyectoValido(entrada->nombre)) {
+        if (!estructuraProyectoValida(entrada->nombre)) {
             error = "El directorio no contiene la estructura de un proyecto Funshi";
             return false;
         }
@@ -82,7 +95,7 @@ bool resolverProyecto(const std::string& ruta,
         error = "El directorio no corresponde a un proyecto registrado del motor";
         return false;
     }
-    if (!ProjectManager::esProyectoValido(nombre)) {
+    if (!estructuraProyectoValida(nombre)) {
         error = "El directorio no contiene la estructura de un proyecto Funshi";
         return false;
     }
@@ -103,7 +116,7 @@ bool resolverProyectoPorNombre(const std::string& nombre,
         error = "El nombre del proyecto no es valido";
         return false;
     }
-    if (!ProjectManager::esProyectoValido(nombre)) {
+    if (!estructuraProyectoValida(nombre)) {
         error = "El proyecto no existe o no tiene estructura valida";
         return false;
     }
