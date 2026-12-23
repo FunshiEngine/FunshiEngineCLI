@@ -260,6 +260,29 @@ void probarEscenaYArchivos(const EntornoAislado& env) {
         }
         CHECK(posicionX == 1.0,
               "scene.object.settransform: la posicion debe persistirse");
+
+        // rotation es [angulo en grados, x, y, z]: con 3 valores el error lo dice.
+        j = ejecutar("objeto-rotar-3", solicitudJson("scene.object.settransform", {
+            {"project", "Aislado"}, {"id", id}, {"rotation", {0.0, 45.0, 0.0}}
+        }), rc);
+        CHECK(rc == 2 && codigoError(j) == "invalid_request" &&
+                  j["error"].value("message", "").find("angulo") != std::string::npos,
+              "scene.object.settransform: rotation de 3 valores explica el formato: " + j.dump());
+        j = ejecutar("objeto-mover-texto", solicitudJson("scene.object.settransform", {
+            {"project", "Aislado"}, {"id", id}, {"position", {1.0, "dos", 3.0}}
+        }), rc);
+        CHECK(rc == 2 && codigoError(j) == "invalid_request",
+              "scene.object.settransform: position con texto -> invalid_request");
+        j = ejecutar("objeto-setcomponent-rot", solicitudJson("scene.object.setcomponent", {
+            {"project", "Aislado"}, {"id", id}, {"componentType", "Transform"},
+            {"field", "rotation"}, {"value", {0.0, 45.0, 0.0}}
+        }), rc);
+        CHECK(rc == 2 && codigoError(j) == "invalid_request",
+              "scene.object.setcomponent: rotation de 3 valores -> invalid_request");
+        j = ejecutar("objeto-rotar-4", solicitudJson("scene.object.settransform", {
+            {"project", "Aislado"}, {"id", id}, {"rotation", {90.0, 0.0, 1.0, 0.0}}
+        }), rc);
+        CHECK(rc == 0 && esRespuestaOk(j), "scene.object.settransform: rotation [angulo, x, y, z] sigue andando");
     }
 
     j = ejecutar("src-crear", solicitudJson("project.src.create", {
