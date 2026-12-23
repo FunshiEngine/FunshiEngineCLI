@@ -37,8 +37,19 @@
 #include <Objetos/Componentes/RigidBody/RigidBody.h>
 #include <Scenes/Registro/SceneRegistry.h>
 
+// Assimp cuenta los triangulos de los modelos que no son OBJ (GLB, GLTF,
+// FBX...). La CLI lo enlaza siempre; el chequeo evita romper la compilacion
+// si falta el encabezado.
+#if __has_include(<assimp/Importer.hpp>)
+#define FUNSHI_CLI_STATS_ASSIMP 1
+#include <assimp/Importer.hpp>
+#include <assimp/postprocess.h>
+#include <assimp/scene.h>
+#endif
+
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -57,6 +68,30 @@ std::string extensionMinuscula(const std::string& ruta) {
     std::transform(ext.begin(), ext.end(), ext.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return ext;
+}
+
+// Triangulos de un modelo con Assimp, con los mismos pasos con que el motor
+// arma los modelos estaticos (triangular y aplicar las transformaciones de
+// los nodos, que repiten las mallas instanciadas). false si no se pudo leer.
+bool contarTriangulosAssimp(const std::string& ruta, std::uint64_t& triangulos) {
+#ifdef FUNSHI_CLI_STATS_ASSIMP
+    Assimp::Importer importador;
+    const aiScene* escena =
+        importador.ReadFile(ruta, aiProcess_Triangulate | aiProcess_PreTransformVertices);
+    if (!escena || !escena->mRootNode || (escena->mFlags & AI_SCENE_FLAGS_INCOMPLETE)) return false;
+    triangulos = 0;
+    for (unsigned int mi = 0; mi < escena->mNumMeshes; ++mi) {
+        const aiMesh* malla = escena->mMeshes[mi];
+        if (!malla) continue;
+        for (unsigned int fi = 0; fi < malla->mNumFaces; ++fi)
+            if (malla->mFaces[fi].mNumIndices == 3) ++triangulos;
+    }
+    return true;
+#else
+    (void)ruta;
+    (void)triangulos;
+    return false;
+#endif
 }
 
 // Firma del material de un objeto: dos objetos con la misma firma se dibujan
@@ -110,9 +145,10 @@ ResultadoComando escenaEstadisticas(const nlohmann::json& argumentosIn) {
                 std::uint64_t t = 0;
                 std::string error;
                 mallas::MallaObj malla;
-                if (extensionMinuscula(ruta) == ".obj" && mallas::leerObj(ruta, malla, error))
+                const bool esObj = extensionMinuscula(ruta) == ".obj";
+                if (esObj && mallas::leerObj(ruta, malla, error))
                     t = mallas::analizarMalla(malla).triangulos;
-                else
+                else if (esObj || !contarTriangulosAssimp(ruta, t))
                     sinContar.insert(ruta);
                 it = trianglesPorMalla.emplace(ruta, t).first;
             }

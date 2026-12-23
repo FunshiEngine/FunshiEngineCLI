@@ -414,6 +414,39 @@ void probarHerramientas3D(const EntornoAislado& env) {
             if (r.is_string() && r.get<std::string>().find("roto.glb") != std::string::npos) glbOk = true;
     }
     CHECK(glbOk, "scene.stats informa la malla que no pudo leer");
+
+    // 13. scene.stats cuenta con Assimp los modelos que no son OBJ: un .gltf
+    // valido de dos triangulos (buffer embebido) suma 2 y no queda sin contar.
+    const std::string gltf = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],)"
+        R"("nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],)"
+        R"("buffers":[{"byteLength":72,"uri":"data:application/octet-stream;base64,)"
+        R"(AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAACAPwAAAAAAAAAAAACAPwAAgD8AAAAAAAAAAAAAgD8AAAAA"}],)"
+        R"("bufferViews":[{"buffer":0,"byteLength":72}],)"
+        R"("accessors":[{"bufferView":0,"componentType":5126,"count":6,"type":"VEC3",)"
+        R"("min":[0,0,0],"max":[1,1,0]}]})";
+    auto jGltf = env.ejecutar("stats_gltf_write",
+                              solicitudJson("project.src.write",
+                                            {{"project", projGlb}, {"path", "Modelos/dos_tris.gltf"}, {"content", gltf}}),
+                              rc);
+    CHECK(rc == 0 && esRespuestaOk(jGltf), "project.src.write crea un .gltf valido");
+    auto jObjGltf = env.ejecutar(
+        "stats_gltf_obj",
+        solicitudJson("scene.object.create",
+                      {{"project", projGlb},
+                       {"name", "DosTris"},
+                       {"components", {{{"componentType", "Model"}, {"value", "Modelos/dos_tris.gltf"}}}}}),
+        rc);
+    CHECK(rc == 0 && esRespuestaOk(jObjGltf), "scene.object.create con el .gltf");
+    auto jStats2 = env.ejecutar("scene_stats_gltf", solicitudJson("scene.stats", {{"project", projGlb}}), rc);
+    bool gltfSinContar = false;
+    if (esRespuestaOk(jStats2)) {
+        for (const auto& r : jStats2["result"]["meshesNotCounted"])
+            if (r.is_string() && r.get<std::string>().find("dos_tris.gltf") != std::string::npos) gltfSinContar = true;
+    }
+    CHECK(esRespuestaOk(jStats) && esRespuestaOk(jStats2) && !gltfSinContar &&
+              jStats2["result"]["triangles"].get<std::uint64_t>() ==
+                  jStats["result"]["triangles"].get<std::uint64_t>() + 2,
+          "scene.stats cuenta los triangulos de un .gltf con Assimp: " + jStats2.dump());
 }
 
 }  // namespace pruebas_cli
