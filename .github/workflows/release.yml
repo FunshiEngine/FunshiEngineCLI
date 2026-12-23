@@ -9,11 +9,25 @@ name: Release
 #
 #   Uso: git tag v0.1.0 && git push --tags   (o Run workflow para probar sin publicar).
 #   En un pull request que cambie este archivo corre igual, sin publicar.
+#   En cada push a main compila y prueba lo mergeado (sin publicar): asi se
+#   prueba la combinacion de los PRs y queda la cache de compilacion de main,
+#   que es la que leen las ramas nuevas.
+#
+# Cache de compilacion: ccache (Ninja, CMAKE_<LANG>_COMPILER_LAUNCHER) guardado
+# con actions/cache. La clave es unica por corrida porque una cache no se puede
+# sobrescribir; se restaura por prefijo (la mas nueva de la rama o de main).
+# limpiar-caches.yml deja una sola por rama.
 
 on:
   push:
     tags:
       - 'v*'
+    branches:
+      - main
+    # No se evalua en los tags: un tag siempre corre.
+    paths-ignore:
+      - '**.md'
+      - 'doc/**'
   pull_request:
     paths:
       - '.github/workflows/release.yml'
@@ -23,6 +37,9 @@ jobs:
   linux:
     name: Linux x64
     runs-on: ubuntu-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,16 +51,28 @@ jobs:
           sudo apt-get install -y ninja-build patchelf \
             libglfw3-dev libgl1-mesa-dev libglu1-mesa-dev libglm-dev \
             libassimp-dev libbullet-dev libasound2-dev libxrandr-dev libxi-dev \
-            libncurses-dev libssl-dev libcurl4-openssl-dev
+            libncurses-dev libssl-dev libcurl4-openssl-dev ccache
+
+      - name: Cache de ccache
+        uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-linux-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-linux-
 
       - name: Configurar
-        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Compilar
         run: cmake --build build --target FunshiCLI cli-tests agente-tests
 
       - name: Pruebas
         run: ctest --test-dir build --output-on-failure
+
+      - name: Estadisticas de ccache
+        if: always()
+        run: |
+          { echo '### ccache (Linux)'; echo '```'; ccache -s || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       # Las bibliotecas de terceros viajan en lib/ junto al binario (RUNPATH
       # $ORIGIN/lib), asi funciona sin instalar paquetes. Las del sistema base
@@ -80,6 +109,9 @@ jobs:
     defaults:
       run:
         shell: msys2 {0}
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@v7
         with:
@@ -101,9 +133,17 @@ jobs:
             bullet:p
             curl:p
             openssl:p
+            ccache:p
+
+      - name: Cache de ccache
+        uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-msys2-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccache-msys2-
 
       - name: Configurar
-        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       # -k 0: ante un error sigue compilando y los muestra todos juntos.
       - name: Compilar
@@ -111,6 +151,11 @@ jobs:
 
       - name: Pruebas
         run: ctest --test-dir build --output-on-failure
+
+      - name: Estadisticas de ccache
+        if: always()
+        run: |
+          { echo '### ccache (MSYS2)'; echo '```'; ccache -s || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       # Todas las DLL que FunshiCLI.exe carga fuera de Windows (toolchain,
       # motor, curl, openssl y sus dependencias) van junto al ejecutable. Las
@@ -140,7 +185,8 @@ jobs:
   publicar:
     name: Publicar GitHub Release
     needs: [linux, windows]
-    if: github.event_name == 'push'
+    # Solo los tags publican: el push a main solo compila y prueba.
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write

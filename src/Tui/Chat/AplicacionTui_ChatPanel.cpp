@@ -5,6 +5,7 @@
 */
 // AplicacionTui — Chat Silvy: partido de líneas y dibujo del panel.
 #include "Tui/AplicacionTui.h"
+#include "VersionCLI.h"
 
 #include "Tui/Terminal/TemaTui.h"
 #include "Tui/Terminal/UtilTui.h"

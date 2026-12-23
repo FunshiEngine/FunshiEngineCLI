@@ -4,6 +4,7 @@
     SPDX-License-Identifier: Apache-2.0
 */
 #include "Util/LogCrash.h"
+#include "VersionCLI.h"
 
 #include <atomic>
 #include <chrono>

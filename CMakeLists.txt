@@ -309,9 +309,28 @@ if(WIN32)
     target_link_libraries(funshi_cli_core PUBLIC ws2_32)
 endif()
 
-target_compile_definitions(funshi_cli_core PUBLIC
-    FUNSHI_VERSION="0.6.09"
-)
+# Version de la CLI: sale de project(... VERSION) y va en una cabecera generada
+# (FUNSHI_VERSION en VersionCLI.h), no en una definicion de compilacion: una
+# definicion entra en la linea de todos los archivos y cada cambio de version
+# recompilaba la CLI entera. configure_file no reescribe la cabecera si no cambio.
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/src/VersionCLI.h.in"
+               "${CMAKE_CURRENT_BINARY_DIR}/generado/VersionCLI.h" @ONLY)
+target_include_directories(funshi_cli_core PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/generado")
+# Guardia: un archivo que usa FUNSHI_VERSION sin incluir la cabecera caeria en
+# silencio a su valor de reserva ("0.0.0").
+file(GLOB_RECURSE _cli_fuentes_version
+     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h"
+     "${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp")
+foreach(_fuente IN LISTS _cli_fuentes_version)
+    # Uso en codigo: la macro sin "/" antes en la linea (excluye comentarios).
+    file(STRINGS "${_fuente}" _usa REGEX "^[^/]*FUNSHI_VERSION([^_A-Za-z0-9]|$)")
+    if(_usa)
+        file(STRINGS "${_fuente}" _incluye REGEX "#include \"VersionCLI.h\"")
+        if(NOT _incluye)
+            message(FATAL_ERROR "${_fuente} usa FUNSHI_VERSION sin #include \"VersionCLI.h\"")
+        endif()
+    endif()
+endforeach()
 if(EXISTS "${FUNSHI_ENGINE_ROOT}/FunshiEngineGL/src/Configuracion/Proyecto/RegistroProyectos.cpp")
     target_compile_definitions(funshi_cli_core PUBLIC FUNSHI_CLI_TIENE_REGISTRO_PROYECTOS=1)
 endif()
