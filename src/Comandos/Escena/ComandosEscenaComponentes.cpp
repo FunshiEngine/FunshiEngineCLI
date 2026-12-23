@@ -17,6 +17,7 @@
     SPDX-License-Identifier: Apache-2.0
 */
 // Alta, baja y listado de componentes de un objeto.
+#include "Escena/ParametrosEfecto.h"
 #include "Comandos/Escena/ComandosEscena.h"
 
 #include <Configuracion/ProjectManager.h>
@@ -58,6 +59,7 @@
 #include <Objetos/Componentes/Juego2D/Tilemap.h>
 #include <Objetos/Componentes/Efectos/AnimadorEsqueletico.h>
 #include <Objetos/Componentes/Efectos/AnimadorTransform.h>
+#include <Objetos/Componentes/Efectos/EfectoPantalla.h>
 #include <Objetos/Componentes/Efectos/EmisorParticulas.h>
 #include <Objetos/Componentes/Render/SpriteRenderer.h>
 
@@ -326,6 +328,31 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
             emisor->setActiva(argumentos["active"].get<bool>());
         }
         if (!existente) obj->addComponent(std::unique_ptr<Component>(emisor));
+    } else if (componentType == "EfectoPantalla") {
+        // value: el shader del proyecto. params: reemplaza los parametros del
+        // shader. Los demas campos van por setcomponent (component.schema).
+        std::vector<funshi::escena::ParametroEfecto> parametros;
+        if (argumentos.contains("params")) {
+            std::string error;
+            const auto resolver = [&](const std::string& ruta) {
+                return rutaAssetDeComponente(ruta, nombreProyecto);
+            };
+            if (!leerParametrosEfecto(argumentos["params"], resolver, parametros, error)) {
+                registrarErrorUso("invalid_request", error);
+                return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+            }
+        }
+        EfectoPantalla* existente = obj->getComponent<EfectoPantalla>();
+        actualizado = existente != nullptr;
+        auto* efecto = existente ? existente : new EfectoPantalla();
+        if (argumentos.contains("value") && argumentos["value"].is_string()) {
+            const std::string ruta = rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto);
+            if (!std::filesystem::exists(ruta))
+                registrarErrorOperacional("asset_not_found", "El shader no existe: " + ruta);
+            efecto->datos().shader = ruta;
+        }
+        if (argumentos.contains("params")) efecto->datos().parametros = std::move(parametros);
+        if (!existente) obj->addComponent(std::unique_ptr<Component>(efecto));
     } else if (componentType == "Animador2D") {
         Animador2D* existente = obj->getComponent<Animador2D>();
         actualizado = existente != nullptr;

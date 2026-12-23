@@ -54,6 +54,7 @@
 #include <Objetos/Componentes/Juego2D/Tilemap.h>
 #include <Objetos/Componentes/Efectos/AnimadorEsqueletico.h>
 #include <Objetos/Componentes/Efectos/AnimadorTransform.h>
+#include <Objetos/Componentes/Efectos/EfectoPantalla.h>
 #include <Objetos/Componentes/Efectos/EmisorParticulas.h>
 #include <Objetos/Componentes/Render/Material.h>
 #include <Objetos/Componentes/Render/Materiales.h>
@@ -93,6 +94,7 @@ std::string tipoComponenteNombre(Component* comp) {
     if (dynamic_cast<Terreno*>(comp)) return "Terreno";
     if (dynamic_cast<Sombras*>(comp)) return "Sombras";
     if (dynamic_cast<EmisorParticulas*>(comp)) return "EmisorParticulas";
+    if (dynamic_cast<EfectoPantalla*>(comp)) return "EfectoPantalla";
     if (dynamic_cast<Animador2D*>(comp)) return "Animador2D";
     if (dynamic_cast<AnimadorTransform*>(comp)) return "AnimadorTransform";
     if (dynamic_cast<AnimadorEsqueletico*>(comp)) return "AnimadorEsqueletico";

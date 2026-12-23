@@ -1078,6 +1078,22 @@ sprite: un segundo `addcomponent` de `SpriteRenderer` actualiza el que ya tiene
 {"command": "scene.object.addcomponent", "args": {"project": "MiProyecto", "id": 6, "componentType": "SpriteRenderer", "value": "Texturas/hoja.png", "uvRect": [0, 0, 0.25, 1], "flipX": true}}
 ```
 
+**Efectos de pantalla.** `addcomponent` de `EfectoPantalla` recibe en `value`
+el shader del proyecto y en `params` los parámetros del shader (reemplaza la
+lista; un segundo `addcomponent` actualiza el componente). Cada parámetro es
+`{name, type, value}` con `type` `float`, `vec2`, `vec3`, `vec4` o `color`
+(tantos números como pide el tipo), o `{name, "type": "texture", path}`. El
+resto (`mode`: `Camara` o `Zona`, `camera`, `shape`, `size`, `blendDistance`,
+`priority`, `order`, `intensity`, `fadeIn`, `fadeOut`, `previewInEditor`) va
+por `setcomponent` (ver `component.schema type=EfectoPantalla`).
+`scene.object.get` muestra los valores en `properties` y los parámetros en
+`params`.
+
+```json
+{"command": "scene.object.addcomponent", "args": {"project": "MiProyecto", "id": 6, "componentType": "EfectoPantalla", "value": "Efectos/tinte.frag", "params": [{"name": "uTinte", "type": "color", "value": [1, 0.2, 0.2, 1]}]}}
+{"command": "scene.object.setcomponent", "args": {"project": "MiProyecto", "id": 6, "componentType": "EfectoPantalla", "field": "mode", "value": "Zona"}}
+```
+
 En `scene.object.get` el sprite se ve con `texture`, `tint` y `size` (y
 `properties.uvRect`), y cada componente trae `typeName` legible
 (`SpriteRenderer`, `Transform`…).
