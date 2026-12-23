@@ -812,7 +812,7 @@ std::vector<AyudaComando> construirAyuda() {
         {"asset.audio.info", "Inspecciona un archivo WAV en src/: formato, canales, sampleRate, bitsPerSample, duración, peak/RMS en dBFS y clipping.", true,
          {{"path", "ruta", true, "Ruta del archivo WAV dentro de src/ (ej. Sonidos/rebote.wav)"}},
          "asset.audio.info path=Sonidos/rebote.wav"},
-        {"scene.ui.group.set", "Modifica en lote visibilidad, desplazamiento (deltaPosition) o colores de varios widgets por prefijo o lista de IDs.", true,
+        {"scene.ui.group.set", "Modifica en lote visibilidad, desplazamiento (deltaPosition) o colores de varios widgets por prefijo o lista de IDs. En un Canvas cambia sus objetos hijos, elegidos por nombre.", true,
          {kArgId,
           {"prefix", "texto", false, "Prefijo de widgetId (ej. shop_)"},
           {"widgetIds", "[textos]", false, "Lista explícita de widgetIds"},

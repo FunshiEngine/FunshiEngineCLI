@@ -21,7 +21,13 @@
 
 #include <nlohmann/json.hpp>
 
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+
 #include "Nucleo/Respuesta.h"
+
+class GameObject;
 
 namespace funshi {
 
@@ -33,6 +39,28 @@ ResultadoComando escenaCanvasElementoAgregar(const nlohmann::json& argumentos);
 
 // scene.canvas.element.set: modifica propiedades de Canvas, RectTransformUI o widgets UI.
 ResultadoComando escenaCanvasElementoConfigurar(const nlohmann::json& argumentos);
+
+// Cambios de scene.ui.group.set sobre los elementos de un Canvas.
+struct CambiosGrupoCanvas {
+    bool conVisible = false;
+    bool visible = true;
+    bool conDelta = false;
+    float delta[2] = {0.0f, 0.0f};
+    bool conColor = false;
+    float color[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    bool conColorTexto = false;
+    float colorTexto[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+};
+
+// Aplica los cambios a los objetos hijos del Canvas (recursivo) cuyo nombre
+// empieza con prefijo o esta en nombres. Devuelve [{id, name}] de los
+// modificados; no guarda la escena.
+nlohmann::json aplicarGrupoCanvas(GameObject& canvas, const std::string& prefijo,
+                                  const std::unordered_set<std::string>& nombres,
+                                  const CambiosGrupoCanvas& cambios);
+
+// Nombre -> id de los elementos (hijos con RectTransformUI) de un Canvas.
+std::unordered_map<std::string, int> idsElementosCanvas(GameObject& canvas);
 
 }  // namespace funshi
 

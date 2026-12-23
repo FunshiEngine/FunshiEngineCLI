@@ -20,9 +20,11 @@
 #include <cctype>
 #include <filesystem>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
+#include "Comandos/Escena/ComandosEscenaCanvas.h"
 #include "Comandos/Escena/ComandosEscenaInterno.h"
 #include "Escena/ContextoEscena.h"
 #include "Escena/SerializacionEscena.h"
@@ -744,6 +746,37 @@ ResultadoComando escenaUiGrupoSet(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("not_found", "Objeto no encontrado: " + std::to_string(id),
                                        codigosSalida::kRecursoNoEncontrado);
     }
+    // Con un Canvas (sin InterfazGrafica) el lienzo se arma desde los objetos
+    // hijos en cada llamada: los cambios van a esos objetos, que son los que se
+    // guardan. widgetIds es el nombre de cada elemento (como en scene.ui.list).
+    if (!obj->getComponent<InterfazGrafica>() && obj->getComponent<Canvas>()) {
+        CambiosGrupoCanvas cambios;
+        cambios.conVisible = tieneVisible;
+        cambios.visible = nuevaVisible;
+        cambios.conDelta = tieneDelta;
+        cambios.delta[0] = deltaPos.x;
+        cambios.delta[1] = deltaPos.y;
+        cambios.conColor = tieneColor;
+        const float color[4] = {nuevoColor.r, nuevoColor.g, nuevoColor.b, nuevoColor.a};
+        std::copy(color, color + 4, cambios.color);
+        cambios.conColorTexto = tieneTextColor;
+        const float colorTexto[4] = {nuevoColorTexto.r, nuevoColorTexto.g, nuevoColorTexto.b,
+                                     nuevoColorTexto.a};
+        std::copy(colorTexto, colorTexto + 4, cambios.colorTexto);
+
+        nlohmann::json elementos = aplicarGrupoCanvas(*obj, prefijo, conjuntoIds, cambios);
+        nlohmann::json nombres = nlohmann::json::array();
+        for (const auto& e : elementos) nombres.push_back(e["name"]);
+        if (!elementos.empty()) guardarEscena(contexto, proyecto);
+        return ResultadoComando::exito({
+            {"project", proyecto},
+            {"id", obj->getId()},
+            {"count", elementos.size()},
+            {"modified", std::move(nombres)},
+            {"elements", std::move(elementos)},
+        });
+    }
+
     const VistaUiNativa ui = obtenerUiNativa(obj);
     if (!ui.lienzo) {
         return ResultadoComando::fallo("component_not_found",
@@ -862,10 +895,15 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
         int objectId = 0;
         std::string widgetId;
         RectUI rect;
+        int elementId = 0;
     };
     std::vector<BotonLayout> botones;
 
     for (const auto& [obj, lienzo] : objetivos) {
+        // En un Canvas cada widget sale de un objeto hijo: su id va como elementId.
+        std::unordered_map<std::string, int> idsElementos;
+        if (!obj->getComponent<InterfazGrafica>() && obj->getComponent<Canvas>())
+            idsElementos = idsElementosCanvas(*obj);
         const auto& lista = lienzo->widgets();
         const auto& rects = lienzo->layout(fW, fH);
         const std::size_t n = std::min(lista.size(), rects.size());
@@ -875,6 +913,8 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
             const RectUI& r = rects[i];
             const float right = r.x + r.ancho;
             const float bottom = r.y + r.alto;
+            const auto itElemento = idsElementos.find(w.id);
+            const int elementId = itElemento != idsElementos.end() ? itElemento->second : 0;
 
             widgetsJson.push_back({
                 {"objectId", obj->getId()},
@@ -890,6 +930,7 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
                 {"right", right},
                 {"bottom", bottom},
             });
+            if (elementId > 0) widgetsJson.back()["elementId"] = elementId;
 
             if (r.x < -0.5f || r.y < -0.5f || right > fW + 0.5f || bottom > fH + 0.5f) {
                 warnings.push_back({
@@ -898,10 +939,11 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
                     {"widgetId", w.id},
                     {"rect", {r.x, r.y, r.ancho, r.alto}},
                 });
+                if (elementId > 0) warnings.back()["elementId"] = elementId;
             }
 
             if (w.visible && w.tipo == TipoWidgetUI::Boton) {
-                botones.push_back({obj->getId(), w.id, r});
+                botones.push_back({obj->getId(), w.id, r, elementId});
             }
         }
     }
@@ -922,6 +964,8 @@ ResultadoComando escenaUiLayout(const nlohmann::json& argumentosIn) {
                     {"overlapWidth", ox},
                     {"overlapHeight", oy},
                 });
+                if (botones[i].elementId > 0) warnings.back()["elementIdA"] = botones[i].elementId;
+                if (botones[j].elementId > 0) warnings.back()["elementIdB"] = botones[j].elementId;
             }
         }
     }

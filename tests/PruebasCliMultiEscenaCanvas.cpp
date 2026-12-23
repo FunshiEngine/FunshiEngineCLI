@@ -21,7 +21,9 @@
 // script.cache.clear, logs.tail y scene.simulate avanzado.
 #include "PruebasCli.h"
 
+#include <cmath>
 #include <fstream>
+#include <map>
 
 namespace pruebas_cli {
 
@@ -470,6 +472,65 @@ extern "C" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAM
     }
     CHECK(vioOverlap && vioOob && vioMissingTex,
           "ms: scene.ui.audit reporto overlap, out_of_bounds y missing_texture: " + r.dump());
+
+    // 8c2. scene.ui.layout da el id de cada elemento del Canvas y scene.ui.group.set
+    // cambia de verdad los objetos hijos (antes respondia ok sobre un lienzo temporal).
+    r = env.ejecutar("ms_ui_tree_ids",
+                     solicitudJson("scene.canvas.tree",
+                                   {{"project", proy}, {"width", 1280}, {"height", 720}}),
+                     rc);
+    CHECK(esRespuestaOk(r), "ms: scene.canvas.tree para ids ok");
+    const int canvasHudId = r["result"]["canvases"][0]["id"].get<int>();
+    std::map<std::string, nlohmann::json> antesGrupo;
+    for (const auto& h : r["result"]["canvases"][0]["children"])
+        antesGrupo[h.value("name", "")] = h;
+    CHECK(antesGrupo.count("btn_jugar_2p") && antesGrupo.count("btn_solapado"),
+          "ms: los dos botones estan en el Canvas: " + r.dump());
+
+    r = env.ejecutar("ms_ui_layout_ids",
+                     solicitudJson("scene.ui.layout",
+                                   {{"project", proy}, {"id", canvasHudId}, {"width", 1280}, {"height", 720}}),
+                     rc);
+    bool overlapConIds = false;
+    for (const auto& w : r["result"]["warnings"]) {
+        if (w.value("type", "") == "button_overlap" && w.value("elementIdA", 0) > 0 &&
+            w.value("elementIdB", 0) > 0 && w.value("elementIdA", 0) != w.value("elementIdB", 0))
+            overlapConIds = true;
+    }
+    CHECK(esRespuestaOk(r) && overlapConIds,
+          "ms: scene.ui.layout informa elementIdA/elementIdB en button_overlap: " + r.dump());
+
+    r = env.ejecutar("ms_ui_group_canvas",
+                     solicitudJson("scene.ui.group.set",
+                                   {{"project", proy},
+                                    {"id", canvasHudId},
+                                    {"prefix", "btn_"},
+                                    {"visible", false},
+                                    {"deltaPosition", {5, 0}},
+                                    {"color", {1.0, 0.0, 0.0, 1.0}}}),
+                     rc);
+    CHECK(esRespuestaOk(r) && r["result"].value("count", 0) == 2 &&
+              r["result"]["modified"].size() == 2,
+          "ms: scene.ui.group.set modifica 2 elementos btn_ sin repetir: " + r.dump());
+
+    r = env.ejecutar("ms_ui_tree_despues",
+                     solicitudJson("scene.canvas.tree",
+                                   {{"project", proy}, {"width", 1280}, {"height", 720}}),
+                     rc);
+    CHECK(esRespuestaOk(r), "ms: scene.canvas.tree despues del grupo ok");
+    int cambiadosBien = 0;
+    for (const auto& h : r["result"]["canvases"][0]["children"]) {
+        const std::string n = h.value("name", "");
+        if (n.rfind("btn_", 0) != 0 || !antesGrupo.count(n)) continue;
+        const float x0 = antesGrupo[n]["rectTransform"]["position"][0].get<float>();
+        const float x1 = h["rectTransform"]["position"][0].get<float>();
+        const bool oculto = !h.value("active", true);
+        const bool rojo = h.contains("button") && h["button"]["normalColor"][0].get<float>() > 0.99f &&
+                          h["button"]["normalColor"][1].get<float>() < 0.01f;
+        if (oculto && std::abs(x1 - (x0 + 5.0f)) < 0.01f && rojo) ++cambiadosBien;
+    }
+    CHECK(cambiadosBien == 2,
+          "ms: los hijos btn_ quedaron ocultos, desplazados y en rojo en la escena: " + r.dump());
 
     // 8d. C4: asset.audio.audit (WAV sano, WAV corto y archivos corruptos).
     r = env.ejecutar("ms_audio_ok",
