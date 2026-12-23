@@ -64,22 +64,31 @@ private:
 
 // Contexto de escena cargado desde disco, con el mismo armazón que usa el
 // editor (registro, física, eventos, assets, controlador y serializador).
+// Escena cargada de un proyecto para un comando. Sin sesion, cada
+// ContextoEscena carga su propia copia de la escena. Dentro de una
+// SesionEscenas (batch con session:true) los contextos de la misma escena
+// comparten el estado cargado, y guardarEscena solo la marca como pendiente:
+// la sesion la guarda una vez.
 class ContextoEscena {
 public:
-    // Carga la escena del proyecto indicado. Si `escenaNombreOId` esta vacio,
-    // usa la fijada por AmbitoEscenaCLI (o la escena principal por defecto).
     explicit ContextoEscena(const std::string& nombreProyecto,
                             const std::string& escenaNombreOId = "");
+    ContextoEscena(const ContextoEscena&) = delete;
+    ContextoEscena& operator=(const ContextoEscena&) = delete;
 
     SceneRegistry& registro();
     EditorController& editor();
-    SceneSerializer& serializer() { return serializer_; }
+    SceneSerializer& serializer() { return estado_->serializer; }
 
-    const std::string& prefijoEscena() const noexcept { return prefijoEscena_; }
-    const std::string& idEscena() const noexcept { return idEscena_; }
-    const std::string& nombreEscena() const noexcept { return nombreEscena_; }
-    bool escenaValida() const noexcept { return escenaValida_; }
-    const std::string& errorEscena() const noexcept { return errorEscena_; }
+    const std::string& prefijoEscena() const noexcept { return estado_->prefijoEscena; }
+    const std::string& idEscena() const noexcept { return estado_->idEscena; }
+    const std::string& nombreEscena() const noexcept { return estado_->nombreEscena; }
+    bool escenaValida() const noexcept { return estado_->escenaValida; }
+    const std::string& errorEscena() const noexcept { return estado_->errorEscena; }
+
+    // Guarda la escena en disco o, si es compartida en una sesion, la deja
+    // pendiente para el guardado de la sesion.
+    void guardar(const std::string& nombreProyecto);
 
 private:
     class RaizAssets {
@@ -92,18 +101,75 @@ private:
     private:
         std::string anterior_;
     };
+
+    struct Estado {
+        Estado();
+        Estado(const Estado&) = delete;
+        Estado& operator=(const Estado&) = delete;
+
+        SceneRegistry registry;
+        PhysicsEngine physics;
+        EventBus events;
+        AssetManager assets;
+        EditorController editor;
+        SceneSerializer serializer;
+        std::string proyecto;
+        std::string prefijoEscena;
+        std::string idEscena;
+        std::string nombreEscena;
+        bool escenaValida = true;
+        std::string errorEscena;
+        bool compartido = false;
+        bool pendiente = false;
+    };
+
+    static void guardarEstado(Estado& estado, const std::string& nombreProyecto);
+
     RaizAssets raiz_;
-    SceneRegistry registry_;
-    PhysicsEngine physics_;
-    EventBus events_;
-    AssetManager assets_;
-    EditorController editor_;
-    SceneSerializer serializer_;
-    std::string prefijoEscena_;
-    std::string idEscena_;
-    std::string nombreEscena_;
-    bool escenaValida_ = true;
-    std::string errorEscena_;
+    std::shared_ptr<Estado> estado_;
+
+    friend class SesionEscenas;
+};
+
+// Sesion de escenas compartidas para un batch (RAII). Solo una a la vez por
+// hilo: una sesion abierta dentro de otra no hace nada y usa la de afuera.
+class SesionEscenas {
+public:
+    struct Guardado {
+        std::size_t guardadas = 0;
+        std::string error;
+    };
+
+    SesionEscenas();
+    ~SesionEscenas();  // descarta lo que no se haya guardado
+    SesionEscenas(const SesionEscenas&) = delete;
+    SesionEscenas& operator=(const SesionEscenas&) = delete;
+
+    bool duenia() const noexcept { return duenia_; }
+
+    static bool activa() noexcept;
+    // Guarda las escenas pendientes; la cache sigue cargada.
+    static Guardado guardarPendientes();
+    // Guarda las pendientes y vacia la cache (para que el siguiente comando
+    // lea del disco).
+    static Guardado guardarYVaciar();
+    // Vacia la cache sin guardar; devuelve cuantas escenas pendientes se descartaron.
+    static std::size_t descartar();
+
+    // Mientras exista, los ContextoEscena nuevos no se comparten.
+    class Suspension {
+    public:
+        explicit Suspension(bool suspender);
+        ~Suspension();
+        Suspension(const Suspension&) = delete;
+        Suspension& operator=(const Suspension&) = delete;
+
+    private:
+        bool anterior_;
+    };
+
+private:
+    bool duenia_ = false;
 };
 
 }  // namespace funshi

@@ -21,12 +21,21 @@
 #include <Configuracion/EditorConfig.h>
 #include <Configuracion/ProjectPaths.h>
 #include <Scenes/Indice/IndiceEscenas.h>
+#include <Scenes/Serializacion/ManifiestoAssets.h>
+
+#include <filesystem>
+#include <map>
+#include <system_error>
 
 namespace funshi {
 
 namespace {
 
 thread_local std::string g_escenaActualCLI;
+
+// Estado de la sesion de escenas compartidas (ver SesionEscenas).
+thread_local bool g_sesionActiva = false;
+thread_local bool g_sesionSuspendida = false;
 
 }  // namespace
 
@@ -103,37 +112,160 @@ ContextoEscena::RaizAssets::~RaizAssets() {
     else EditorConfig::fijarRaizAssets(anterior_);
 }
 
+ContextoEscena::Estado::Estado()
+    : assets(std::make_unique<AssimpMeshLoader>()),
+      editor(&registry, &physics, &events, &assets),
+      serializer(&registry, &editor, &assets) {
+    editor.setAssetManager(&assets);
+}
+
+namespace {
+
+// Clave: proyecto + prefijo absoluto de la escena.
+template <class E>
+std::map<std::string, std::shared_ptr<E>>& cacheSesion() {
+    thread_local std::map<std::string, std::shared_ptr<E>> cache;
+    return cache;
+}
+
+}  // namespace
+
 ContextoEscena::ContextoEscena(const std::string& nombreProyecto,
                                const std::string& escenaNombreOId)
-    : raiz_(ProjectPaths::directorioSrc(nombreProyecto)),
-      assets_(std::make_unique<AssimpMeshLoader>()),
-      editor_(&registry_, &physics_, &events_, &assets_),
-      serializer_(&registry_, &editor_, &assets_) {
-    editor_.setAssetManager(&assets_);
+    : raiz_(ProjectPaths::directorioSrc(nombreProyecto)) {
     const std::string objetivo =
         escenaNombreOId.empty() ? AmbitoEscenaCLI::actual() : escenaNombreOId;
     const EscenaResuelta res = resolverEscenaProyecto(nombreProyecto, objetivo);
-    escenaValida_ = res.encontrada;
-    errorEscena_ = res.error;
+
+    const bool compartir = res.encontrada && g_sesionActiva && !g_sesionSuspendida;
+    const std::string clave = nombreProyecto + '\n' + res.prefijoAbsoluto;
+    if (compartir) {
+        auto& cache = cacheSesion<Estado>();
+        auto it = cache.find(clave);
+        if (it != cache.end()) {
+            estado_ = it->second;
+            return;
+        }
+    }
+
+    estado_ = std::make_shared<Estado>();
+    Estado& e = *estado_;
+    e.proyecto = nombreProyecto;
+    e.escenaValida = res.encontrada;
+    e.errorEscena = res.error;
     if (!res.encontrada) {
-        prefijoEscena_ = ProjectPaths::rutaScenePrefijo(nombreProyecto);
+        e.prefijoEscena = ProjectPaths::rutaScenePrefijo(nombreProyecto);
         return;
     }
-    prefijoEscena_ = res.prefijoAbsoluto;
-    idEscena_ = res.id;
-    nombreEscena_ = res.nombre;
-    const std::string pathTxt = prefijoEscena_ + "BBDDObjetos.txt";
-    const std::string semiPath = prefijoEscena_ + "/";
-    serializer_.load(pathTxt, semiPath);
-    editor_.registerSceneRigidBodies();
+    e.prefijoEscena = res.prefijoAbsoluto;
+    e.idEscena = res.id;
+    e.nombreEscena = res.nombre;
+    const std::string pathTxt = e.prefijoEscena + "BBDDObjetos.txt";
+    const std::string semiPath = e.prefijoEscena + "/";
+    e.serializer.load(pathTxt, semiPath);
+    e.editor.registerSceneRigidBodies();
+
+    if (compartir) {
+        e.compartido = true;
+        cacheSesion<Estado>()[clave] = estado_;
+    }
 }
 
 SceneRegistry& ContextoEscena::registro() {
-    return registry_;
+    return estado_->registry;
 }
 
 EditorController& ContextoEscena::editor() {
-    return editor_;
+    return estado_->editor;
+}
+
+// Convencion del motor: el serializador recibe el prefijo del archivo de
+// indice, escribe los binarios de objetos en la subcarpeta Scene y sincroniza
+// el manifiesto SceneAssets.json para que el editor no pise los cambios al
+// reabrir el proyecto.
+void ContextoEscena::guardarEstado(Estado& estado, const std::string& nombreProyecto) {
+    const std::string prefijo = estado.prefijoEscena.empty()
+                                    ? ProjectPaths::rutaScenePrefijo(nombreProyecto)
+                                    : estado.prefijoEscena;
+    std::error_code ec;
+    std::filesystem::create_directories(prefijo, ec);
+    estado.serializer.save(prefijo);
+    ManifiestoAssets::guardar(prefijo + "SceneAssets.json", estado.registry.getGameObjects());
+    estado.pendiente = false;
+}
+
+void ContextoEscena::guardar(const std::string& nombreProyecto) {
+    if (estado_->compartido && g_sesionActiva) {
+        estado_->pendiente = true;
+        return;
+    }
+    guardarEstado(*estado_, nombreProyecto);
+}
+
+// ---------------------------------------------------------------------------
+// SesionEscenas
+// ---------------------------------------------------------------------------
+
+SesionEscenas::SesionEscenas() {
+    if (g_sesionActiva) return;
+    g_sesionActiva = true;
+    g_sesionSuspendida = false;
+    duenia_ = true;
+}
+
+SesionEscenas::~SesionEscenas() {
+    if (!duenia_) return;
+    descartar();
+    g_sesionActiva = false;
+    g_sesionSuspendida = false;
+}
+
+bool SesionEscenas::activa() noexcept {
+    return g_sesionActiva;
+}
+
+SesionEscenas::Guardado SesionEscenas::guardarPendientes() {
+    Guardado out;
+    for (auto& [clave, estado] : cacheSesion<ContextoEscena::Estado>()) {
+        if (!estado || !estado->pendiente) continue;
+        try {
+            ContextoEscena::RaizAssets raiz(ProjectPaths::directorioSrc(estado->proyecto));
+            ContextoEscena::guardarEstado(*estado, estado->proyecto);
+            ++out.guardadas;
+        } catch (const std::exception& ex) {
+            out.error = "No se pudo guardar la escena " + estado->prefijoEscena + ": " + ex.what();
+            return out;
+        }
+    }
+    return out;
+}
+
+SesionEscenas::Guardado SesionEscenas::guardarYVaciar() {
+    Guardado out = guardarPendientes();
+    if (out.error.empty()) cacheSesion<ContextoEscena::Estado>().clear();
+    return out;
+}
+
+std::size_t SesionEscenas::descartar() {
+    auto& cache = cacheSesion<ContextoEscena::Estado>();
+    std::size_t pendientes = 0;
+    for (auto& [clave, estado] : cache) {
+        if (!estado) continue;
+        if (estado->pendiente) ++pendientes;
+        // Un contexto que siga vivo con este estado ya no se comparte.
+        estado->compartido = false;
+        estado->pendiente = false;
+    }
+    cache.clear();
+    return pendientes;
+}
+
+SesionEscenas::Suspension::Suspension(bool suspender) : anterior_(g_sesionSuspendida) {
+    if (suspender) g_sesionSuspendida = true;
+}
+
+SesionEscenas::Suspension::~Suspension() {
+    g_sesionSuspendida = anterior_;
 }
 
 }  // namespace funshi

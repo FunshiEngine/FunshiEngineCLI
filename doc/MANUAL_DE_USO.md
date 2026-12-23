@@ -775,6 +775,28 @@ El código de salida es 0 solo si todos los pedidos terminaron bien. Un archivo
 que sea directamente un array de solicitudes se envuelve en `batch`
 automáticamente.
 
+#### Escena compartida (`session: true`)
+
+Sin `session`, cada comando de escena carga la escena del disco y la vuelve a
+guardar, y un lote grande tarda cada vez más (1000 `scene.object.create`:
+unos 28 s). Con `"session": true` la escena se carga una sola vez, los comandos
+trabajan sobre ella en memoria y se guarda una sola vez al final (el mismo lote:
+alrededor de 1 s). El resultado en disco es el mismo.
+
+- Comparten la escena los comandos que editan o consultan objetos,
+  componentes, transformaciones, jerarquía, tags, `setfield`, `material.apply`,
+  `scene.tilemap.*`, `scene.ui.*`, `scene.canvas.*`, `scene.camera.setActive` y
+  `prefab.instantiate`.
+- Cualquier otro comando (por ejemplo `scene.simulate`, `scene.render`,
+  `scene.object.delete`, `scene.undo` o uno que no sea de escena) se ejecuta como
+  siempre, pero antes se guarda lo pendiente para que lea el disco al día.
+- Si un pedido falla, el lote se detiene y descarta los cambios de escena desde
+  el último guardado (y el historial de `scene.undo` vuelve a ese punto), porque
+  el comando pudo dejar la escena a medio cambiar.
+- La respuesta agrega `session` con `savedScenes`, `discardedScenes` y, si no se
+  pudo guardar, `saveError`.
+- Un `batch` dentro de otro usa la sesión del de afuera.
+
 ### Selección del proyecto
 
 Los comandos que trabajan sobre un proyecto lo identifican **por nombre**, en
@@ -830,7 +852,7 @@ agregar funcionalidad; los campos nuevos se agregan al final.
 |---|---|---|
 | `help` | ninguno | Lista los comandos disponibles. |
 | `version` | ninguno | Devuelve la versión de la CLI. |
-| `batch` | `args.requests` (array de `{command, args?, id?}`), `args.project` (opcional, compartido), `args.stopOnError` (bool, default `false`) | Ejecuta varias solicitudes dentro del mismo proceso y devuelve `results` con `ok`, `exitCode`, `index` y `command` por pedido. `stopOnError` corta en el primer fallo. |
+| `batch` | `args.requests` (array de `{command, args?, id?}`), `args.project` (opcional, compartido), `args.stopOnError` (bool, default `false`), `args.session` (bool, default `false`) | Ejecuta varias solicitudes dentro del mismo proceso y devuelve `results` con `ok`, `exitCode`, `index` y `command` por pedido. `stopOnError` corta en el primer fallo. `session` carga y guarda la escena una sola vez (ver «Escena compartida»). |
 | `project.create` | `args.name` (string), `args.dimension` (opcional: entero `2`/`3` o string `"2d"`/`"3d"`/`"DosD"`/`"TresD"`; default `3`) | Crea el proyecto y devuelve su nombre, ruta y dimensión. |
 | `project.list` | ninguno | Lista todos los proyectos descubiertos con su dimensión y validez. |
 | `project.config.get` | `args.project` (string, requerido) | Devuelve la configuración persistida del proyecto (dimensión, versión, gizmo, ventanas, cámara activa). |
