@@ -81,6 +81,7 @@ void probarCarpetaDatos(const fs::path& bin, const fs::path& tmp) {
     CHECK(rc == 0 && resultado(j).value("dataRootOrigin", "") == "engine" &&
               mismaRuta(resultado(j).value("dataRoot", ""), motor),
           "carpeta de datos: usa la que anoto el editor");
+    CHECK(!resultado(j).contains("warning"), "carpeta de datos: con la del editor no hay aviso");
     CHECK(fs::is_directory(motor / "Proyects" / "DelMotor"),
           "carpeta de datos: el proyecto queda en la carpeta del editor");
     j = env.ejecutar("datos-config-get", solicitudJson("cli.config.get"), rc);
@@ -94,6 +95,15 @@ void probarCarpetaDatos(const fs::path& bin, const fs::path& tmp) {
     CHECK(rc == 0 && resultado(j).value("dataRootOrigin", "") == "env" &&
               mismaRuta(resultado(j).value("dataRoot", ""), entorno),
           "carpeta de datos: FUNSHI_DATA_DIR del usuario se respeta");
+    CHECK(resultado(j).value("warning", "").find(motor.string()) != std::string::npos &&
+              resultado(j).value("warning", "").find("FUNSHI_DATA_DIR") != std::string::npos,
+          "carpeta de datos: FUNSHI_DATA_DIR vacia avisa que el editor tiene proyectos: " + j.dump());
+    j = env.ejecutar("datos-entorno-sin-proyecto",
+                     solicitudJson("project.config.get", {{"project", "DelMotor"}}), rc);
+    CHECK(codigoError(j) == "invalid_project" &&
+              j["error"].value("message", "").find(motor.string()) != std::string::npos &&
+              j["error"].value("message", "").find("origen: env") != std::string::npos,
+          "carpeta de datos: invalid_project dice la carpeta usada y donde esta el proyecto: " + j.dump());
     fijarVariable("FUNSHI_DATA_DIR", "");
 
     // La configuracion manda sobre todo.
@@ -106,6 +116,12 @@ void probarCarpetaDatos(const fs::path& bin, const fs::path& tmp) {
     CHECK(rc == 0 && resultado(j).value("dataRootOrigin", "") == "config" &&
               mismaRuta(resultado(j).value("dataRoot", ""), config),
           "carpeta de datos: la configuracion manda");
+    CHECK(resultado(j).value("warning", "").find("projectsDataDir") != std::string::npos &&
+              resultado(j).value("warning", "").find(motor.string()) != std::string::npos,
+          "carpeta de datos: projectsDataDir vacia avisa que el editor tiene proyectos: " + j.dump());
+    j = env.ejecutar("datos-config-rutas", solicitudJson("data.paths"), rc);
+    CHECK(rc == 0 && resultado(j).value("warning", "").find("projectsDataDir") != std::string::npos,
+          "data.paths: incluye el aviso de carpeta sin proyectos");
 
     // Una ruta de otro sistema no se guarda.
 #ifdef _WIN32

@@ -19,6 +19,7 @@
 #ifndef FUNSHI_PROYECTOS_CARPETADATOS_H
 #define FUNSHI_PROYECTOS_CARPETADATOS_H
 
+#include <cstddef>
 #include <string>
 
 namespace funshi {
@@ -81,6 +82,18 @@ const CarpetaDatos& carpetaDatosActual();
 
 // Carpeta de datos anotada por el editor (vacia si no hay o ya no existe).
 std::string carpetaDatosDelMotor();
+
+// Carpetas de proyecto (con Memory/) en <raiz>/Proyects.
+std::size_t contarProyectosEnRaiz(const std::string& raiz);
+
+// Aviso cuando la carpeta elegida por projectsDataDir o FUNSHI_DATA_DIR no
+// tiene proyectos y la del editor o la del ecosistema si: con las dos rutas,
+// de donde sale cada una y como corregirlo. Vacio si no hace falta avisar.
+std::string avisoCarpetaSinProyectos();
+
+// Agrega a un mensaje de proyecto invalido la carpeta de datos usada, su
+// origen y, si corresponde, avisoCarpetaSinProyectos().
+std::string conCarpetaDatos(const std::string& mensaje);
 
 }  // namespace funshi
 

@@ -234,7 +234,10 @@ ResultadoComando datosRutas(const nlohmann::json&) {
         {"same", hayMotor && mismaCarpeta(cli, motorRaiz)},
         {"funshiHome", directorioFunshiHome()},
     };
-    if (!carpetaDatosActual().aviso.empty()) resultado["warning"] = carpetaDatosActual().aviso;
+    std::string aviso = carpetaDatosActual().aviso;
+    const std::string sinProyectos = avisoCarpetaSinProyectos();
+    if (!sinProyectos.empty()) aviso += (aviso.empty() ? "" : " ") + sinProyectos;
+    if (!aviso.empty()) resultado["warning"] = aviso;
     return ResultadoComando::exito(std::move(resultado));
 }
 

@@ -578,6 +578,12 @@ La CLI elige la carpeta `FunshiEngine-DATA` en este orden:
 `/home/...` copiada a Windows) se rechaza en `cli.config.set` y se ignora con
 aviso si ya estaba guardada.
 
+Si la carpeta elegida por `projectsDataDir` o `FUNSHI_DATA_DIR` no tiene
+proyectos y la del editor (o la del ecosistema, `FUNSHI_HOME`) sí tiene,
+`project.list` y `data.paths` agregan un `warning` con las dos rutas y cómo
+corregirlo. Los errores `invalid_project` dicen además qué carpeta de datos se
+usó y su origen.
+
 Para ver y mover cosas entre las dos carpetas (por ejemplo, un proyecto que
 quedó en la de la CLI antes de este cambio):
 

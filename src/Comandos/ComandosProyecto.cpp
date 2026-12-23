@@ -121,11 +121,13 @@ ResultadoComando proyectoListar(const nlohmann::json&) {
             {"dimension", dimensionProyectoAEntero(config.dimension)}
         });
     }
-    return ResultadoComando::exito(
-        {{"projects", std::move(resultado)},
-         {"count", proyectos.size()},
-         {"dataRoot", ProjectPaths::directorioBase()},
-         {"dataRootOrigin", nombreOrigen(carpetaDatosActual().origen)}});
+    nlohmann::json salida = {{"projects", std::move(resultado)},
+                             {"count", proyectos.size()},
+                             {"dataRoot", ProjectPaths::directorioBase()},
+                             {"dataRootOrigin", nombreOrigen(carpetaDatosActual().origen)}};
+    const std::string aviso = avisoCarpetaSinProyectos();
+    if (!aviso.empty()) salida["warning"] = aviso;
+    return ResultadoComando::exito(std::move(salida));
 }
 
 ResultadoComando proyectoConfigLeer(const nlohmann::json& argumentosIn) {
