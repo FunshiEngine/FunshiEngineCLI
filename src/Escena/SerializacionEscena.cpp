@@ -16,8 +16,10 @@
 
     SPDX-License-Identifier: Apache-2.0
 */
+#include "Escena/ParametrosEfecto.h"
 #include "Escena/SerializacionEscena.h"
 
+#include <Objetos/Componentes/Efectos/EfectoPantalla.h>
 #include <Configuracion/EditorConfig.h>
 #include <Objetos/Componentes/Render/Color.h>
 #include <Objetos/Componentes/Render/Model.h>
@@ -277,6 +279,9 @@ nlohmann::json componenteJson(Component* comp) {
         result["texture"] = EditorConfig::relativizarRuta(img->datos().rutaTextura);
         result["color"] = floats(img->datos().color, 4);
         result["blocksRaycasts"] = img->datos().bloqueaRaton;
+    } else if (auto* efecto = dynamic_cast<EfectoPantalla*>(comp)) {
+        // Los valores escalares salen en properties (catalogo del motor).
+        result["params"] = parametrosEfectoAJson(efecto->datos().parametros);
     }
     // Todo lo que el catalogo del motor sabe leer, con el nombre y el formato
     // de texto que acepta scene.object.setcomponent (component.schema).

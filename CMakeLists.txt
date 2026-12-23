@@ -143,6 +143,7 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Proyectos/CarpetaDatos.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Escena/ContextoEscena.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Escena/SerializacionEscena.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Escena/ParametrosEfecto.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosProyecto.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosRendimiento.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosDatos.cpp

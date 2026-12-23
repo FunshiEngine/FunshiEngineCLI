@@ -355,6 +355,51 @@ void probarEscenaMotor(const EntornoAislado& env) {
           "scene.simulate: evalua el Animador2D y reporta el fotograma 3");
 
     probarDiagnosticosTail(env, P);
+
+    // EfectoPantalla: addcomponent con shader y parametros, setcomponent por el
+    // catalogo del motor y scene.object.get con properties y params.
+    env.ejecutar("em-fx-frag", solicitudJson("project.src.write", {{"project", P},
+                                                                {"path", "Efectos/tinte.frag"},
+                                                                {"content", "uniform vec4 uTinte;"}}),
+                 rc);
+    j = env.ejecutar("em-fx-obj", solicitudJson("scene.object.create", {{"project", P}, {"name", "Fx"}}), rc);
+    const int fx = res(j).value("id", -1);
+    j = env.ejecutar("em-fx-add",
+                     solicitudJson("scene.object.addcomponent",
+                                   {{"project", P}, {"id", fx}, {"componentType", "EfectoPantalla"},
+                                    {"value", "Efectos/tinte.frag"},
+                                    {"params", {{{"name", "uTinte"}, {"type", "color"}, {"value", {1, 0, 0, 1}}},
+                                                {{"name", "uFuerza"}, {"value", 0.5}}}}}),
+                     rc);
+    CHECK(rc == 0 && res(j).value("added", false), "EfectoPantalla: addcomponent con shader y params");
+    j = env.ejecutar("em-fx-modo",
+                     solicitudJson("scene.object.setcomponent", {{"project", P}, {"id", fx},
+                                                                 {"componentType", "EfectoPantalla"},
+                                                                 {"field", "mode"}, {"value", "Zona"}}),
+                     rc);
+    CHECK(rc == 0 && res(j).value("value", "") == "Zona", "EfectoPantalla: setcomponent mode=Zona");
+    j = env.ejecutar("em-fx-get", solicitudJson("scene.object.get", {{"project", P}, {"id", fx}}), rc);
+    bool fxOk = false;
+    for (const auto& c : res(j)["object"].value("components", nlohmann::json::array())) {
+        if (c.value("typeName", "") != "EfectoPantalla") continue;
+        const auto& params = c.value("params", nlohmann::json::array());
+        fxOk = c["properties"].value("shader", "") == "Efectos/tinte.frag" &&
+               c["properties"].value("mode", "") == "Zona" && params.size() == 2 &&
+               params[0].value("type", "") == "color" && params[0]["value"].size() == 4 &&
+               params[1].value("type", "") == "float";
+    }
+    CHECK(fxOk, "EfectoPantalla: scene.object.get muestra shader, mode y params: " + j.dump());
+    j = env.ejecutar("em-fx-mal",
+                     solicitudJson("scene.object.addcomponent",
+                                   {{"project", P}, {"id", fx}, {"componentType", "EfectoPantalla"},
+                                    {"params", {{{"name", "x"}, {"type", "vec3"}, {"value", {1, 2}}}}}}),
+                     rc);
+    CHECK(rc == 2 && codigoError(j) == "invalid_request", "EfectoPantalla: params mal formados -> invalid_request");
+    j = env.ejecutar("em-fx-comps", solicitudJson("scene.object.components", {{"project", P}, {"id", fx}}), rc);
+    bool listado = false;
+    for (const auto& c : res(j).value("components", nlohmann::json::array()))
+        if (c.value("type", "") == "EfectoPantalla") listado = true;
+    CHECK(listado, "EfectoPantalla: scene.object.components lo nombra");
 }
 
 }  // namespace pruebas_cli
