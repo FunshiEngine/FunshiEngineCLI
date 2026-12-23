@@ -18,6 +18,7 @@
 */
 #include "Proyectos/CarpetaDatos.h"
 
+#include <Configuracion/ProjectManager.h>
 #include <Configuracion/ProjectPaths.h>
 #include <Configuracion/UbicacionMotor.h>
 #include <nlohmann/json.hpp>
@@ -280,5 +281,67 @@ CarpetaDatos aplicarCarpetaDatos(const std::string& config) {
 }
 
 const CarpetaDatos& carpetaDatosActual() { return actual(); }
+
+std::size_t contarProyectosEnRaiz(const std::string& raiz) {
+    if (raiz.empty()) return 0;
+    std::error_code ec;
+    const fs::path proyects = fs::path(raiz) / "Proyects";
+    std::size_t total = 0;
+    for (const auto& entrada : fs::directory_iterator(proyects, ec)) {
+        if (ec) break;
+        std::error_code ec2;
+        if (entrada.is_directory(ec2) && fs::is_directory(entrada.path() / "Memory", ec2)) ++total;
+    }
+    return total;
+}
+
+namespace {
+
+bool mismaRaiz(const std::string& a, const std::string& b) {
+    std::error_code ec;
+    if (fs::equivalent(fs::path(a), fs::path(b), ec)) return true;
+    return fs::path(a).lexically_normal() == fs::path(b).lexically_normal();
+}
+
+}  // namespace
+
+std::string avisoCarpetaSinProyectos() {
+    const CarpetaDatos& eleccion = actual();
+    // Solo las elecciones explicitas que pueden quedar viejas: --data-dir se
+    // pide en cada llamada y las otras son las carpetas por defecto.
+    if (eleccion.origen != OrigenCarpetaDatos::Config && eleccion.origen != OrigenCarpetaDatos::Entorno)
+        return std::string();
+    if (!ProjectManager::descubrirProyectos().empty()) return std::string();
+    const std::string elegida = ProjectPaths::directorioBase();
+
+    std::string ecosistema;
+    const std::string home = directorioFunshiHome();
+    if (!home.empty()) ecosistema = (fs::path(home) / "FunshiEngine-DATA").lexically_normal().string();
+    const std::pair<std::string, const char*> otras[] = {
+        {carpetaDatosDelMotor(), "la que anoto el editor"},
+        {ecosistema, "la del ecosistema, FUNSHI_HOME"},
+    };
+    for (const auto& [raiz, deDonde] : otras) {
+        if (raiz.empty() || mismaRaiz(raiz, elegida)) continue;
+        const std::size_t n = contarProyectosEnRaiz(raiz);
+        if (n == 0) continue;
+        const bool porConfig = eleccion.origen == OrigenCarpetaDatos::Config;
+        return "La carpeta de datos elegida (" + elegida + ", por " +
+               (porConfig ? "projectsDataDir de la configuracion de la CLI" : "FUNSHI_DATA_DIR") +
+               ") no tiene proyectos, pero " + raiz + " (" + deDonde + ") tiene " + std::to_string(n) +
+               ". " +
+               (porConfig ? "Cambia projectsDataDir con cli.config.set" : "Cambia FUNSHI_DATA_DIR") +
+               " o usa --data-dir.";
+    }
+    return std::string();
+}
+
+std::string conCarpetaDatos(const std::string& mensaje) {
+    std::string out = mensaje + " (carpeta de datos: " + ProjectPaths::directorioBase() +
+                      ", origen: " + nombreOrigen(actual().origen) + ")";
+    const std::string aviso = avisoCarpetaSinProyectos();
+    if (!aviso.empty()) out += ". " + aviso;
+    return out;
+}
 
 }  // namespace funshi

@@ -18,6 +18,8 @@
 */
 #include "Proyectos/ResolucionProyectos.h"
 
+#include "Proyectos/CarpetaDatos.h"
+
 #include <Configuracion/ProjectPaths.h>
 #ifdef FUNSHI_CLI_TIENE_REGISTRO_PROYECTOS
 #include <Configuracion/Proyecto/RegistroProyectos.h>
@@ -145,6 +147,8 @@ bool resolverProyectoPorNombreODirectorio(std::string& nombre,
     }
     // La ruta da el motivo más concreto cuando el valor la parece.
     if (!errorRuta.empty()) error = errorRuta;
+    // Qué carpeta de datos se usó y, si está vacía y otra tiene proyectos, el aviso.
+    error = conCarpetaDatos(error);
     return false;
 }
 
