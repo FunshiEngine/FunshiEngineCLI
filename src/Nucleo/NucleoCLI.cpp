@@ -45,6 +45,7 @@
 #include "Comandos/Escena/ComandosPrefabs.h"
 #include "Comandos/Escena/ComandosEscenaInspeccion.h"
 #include "Comandos/ComandosProyecto.h"
+#include "Comandos/ComandosRendimiento.h"
 #include "Comandos/ComandosScripts.h"
 #include "Comandos/ComandosInputActions.h"
 #include "Escena/ContextoEscena.h"
@@ -368,6 +369,10 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return proyectoSaveEscribir(argumentos);
             case ComandoCLI::ProyectoSaveLimpiar:
                 return proyectoSaveLimpiar(argumentos);
+            case ComandoCLI::ProyectoRendimientoLeer:
+                return proyectoRendimientoLeer(argumentos);
+            case ComandoCLI::ProyectoRendimientoEscribir:
+                return proyectoRendimientoEscribir(argumentos);
             case ComandoCLI::ProyectoDirImportar:
                 return proyectoDirImportar(argumentos);
             case ComandoCLI::ProyectoFsCrear:

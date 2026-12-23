@@ -43,6 +43,8 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"project.src.delete", ComandoCLI::ProyectoSrcBorrar},
         {"project.src.rename", ComandoCLI::ProyectoSrcRenombrar},
         {"project.save.get", ComandoCLI::ProyectoSaveLeer},
+        {"project.performance.get", ComandoCLI::ProyectoRendimientoLeer},
+        {"project.performance.set", ComandoCLI::ProyectoRendimientoEscribir},
         {"project.save.set", ComandoCLI::ProyectoSaveEscribir},
         {"project.save.clear", ComandoCLI::ProyectoSaveLimpiar},
         {"project.dir.import", ComandoCLI::ProyectoDirImportar},
@@ -224,6 +226,8 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::ProyectoSrcBorrar: return "project.src.delete";
         case ComandoCLI::ProyectoSrcRenombrar: return "project.src.rename";
         case ComandoCLI::ProyectoSaveLeer: return "project.save.get";
+        case ComandoCLI::ProyectoRendimientoLeer: return "project.performance.get";
+        case ComandoCLI::ProyectoRendimientoEscribir: return "project.performance.set";
         case ComandoCLI::ProyectoSaveEscribir: return "project.save.set";
         case ComandoCLI::ProyectoSaveLimpiar: return "project.save.clear";
         case ComandoCLI::ProyectoDirImportar: return "project.dir.import";
@@ -400,6 +404,8 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::ProyectoSaveLeer,
         ComandoCLI::ProyectoSaveEscribir,
         ComandoCLI::ProyectoSaveLimpiar,
+        ComandoCLI::ProyectoRendimientoLeer,
+        ComandoCLI::ProyectoRendimientoEscribir,
         ComandoCLI::ProyectoDirImportar,
         ComandoCLI::ProyectoFsCrear,
         ComandoCLI::ArchivoCrear,

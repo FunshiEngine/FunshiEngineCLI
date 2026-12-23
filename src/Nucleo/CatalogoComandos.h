@@ -44,6 +44,8 @@ enum class ComandoCLI {
     ProyectoSaveLeer,
     ProyectoSaveEscribir,
     ProyectoSaveLimpiar,
+    ProyectoRendimientoLeer,
+    ProyectoRendimientoEscribir,
     ProyectoDirImportar,
     ProyectoFsCrear,
     ArchivoCrear,

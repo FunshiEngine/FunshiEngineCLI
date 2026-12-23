@@ -405,6 +405,56 @@ void probarProductividadYAndroid(const EntornoAislado& env) {
         CHECK(rc == 2 && codigoError(r) == "invalid_arguments",
               "prod: argumento desconocido sigue devolviendo invalid_arguments (exit 2)");
     }
+
+    // project.performance.get / set (Memory/Rendimiento.json).
+    {
+        r = env.ejecutar("prod_perf_get", solicitudJson("project.performance.get", {{"project", proyecto}}), rc);
+        CHECK(rc == 0 && esRespuestaOk(r) && !r["result"].value("exists", true) &&
+                  r["result"]["settings"]["fisica"].value("hz", 0) == 60,
+              "prod: project.performance.get sin archivo da los valores por defecto: " + r.dump());
+        const fs::path ruta = r["result"].value("path", std::string());
+
+        r = env.ejecutar("prod_perf_perfil",
+                         solicitudJson("project.performance.set", {{"project", proyecto}, {"profile", "bajo"}}), rc);
+        CHECK(rc == 0 && r["result"].value("profile", "") == "bajo" &&
+                  r["result"]["settings"]["sombras"].value("resolucionMaxima", 0) == 1024 && fs::exists(ruta),
+              "prod: project.performance.set profile=bajo aplica el perfil y guarda");
+
+        // Una clave que este motor no conoce se conserva al guardar.
+        {
+            nlohmann::json j = leerJson(ruta);
+            j["futuro"] = {{"algo", 1}};
+            std::ofstream(ruta) << j.dump(2);
+        }
+        r = env.ejecutar("prod_perf_valores",
+                         solicitudJson("project.performance.set",
+                                       {{"project", proyecto},
+                                        {"values", {{"fisica.hz", 1000}, {"dibujado", {{"instanciado", false}}}}}}),
+                         rc);
+        CHECK(rc == 0 && r["result"].value("profile", "") == "personalizado" &&
+                  r["result"]["settings"]["fisica"].value("hz", 0) == 240 &&
+                  !r["result"]["settings"]["dibujado"].value("instanciado", true) &&
+                  r["result"]["clamped"].value("fisica.hz", 0) == 240,
+              "prod: project.performance.set con values deja personalizado y acota hz: " + r.dump());
+        CHECK(leerJson(ruta).contains("futuro"), "prod: project.performance.set conserva claves desconocidas");
+
+        r = env.ejecutar("prod_perf_clave",
+                         solicitudJson("project.performance.set",
+                                       {{"project", proyecto}, {"values", {{"fisica.nope", 1}}}}),
+                         rc);
+        CHECK(rc == 2 && codigoError(r) == "invalid_request" &&
+                  r["error"].value("message", "").find("fisica.hz") != std::string::npos,
+              "prod: project.performance.set clave desconocida lista las validas");
+        r = env.ejecutar("prod_perf_tipo",
+                         solicitudJson("project.performance.set",
+                                       {{"project", proyecto}, {"values", {{"fisica.hz", "rapido"}}}}),
+                         rc);
+        CHECK(rc == 2 && codigoError(r) == "invalid_request", "prod: project.performance.set tipo incorrecto");
+        r = env.ejecutar("prod_perf_get2", solicitudJson("project.performance.get", {{"project", proyecto}}), rc);
+        CHECK(rc == 0 && r["result"].value("exists", false) &&
+                  r["result"]["settings"]["fisica"].value("hz", 0) == 240,
+              "prod: project.performance.get lee lo guardado");
+    }
 }
 
 }  // namespace pruebas_cli
