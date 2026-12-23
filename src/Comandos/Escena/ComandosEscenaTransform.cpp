@@ -48,11 +48,42 @@
 #include "Comandos/Escena/ComandosEscenaInterno.h"
 namespace funshi {
 
+namespace {
+
+// Vectores del Transform, como en scene.object.create: position y scale con
+// 3 numeros y rotation con 4 ([angulo en grados, x, y, z]: el eje de giro).
+// Devuelve el mensaje de error o vacio si el valor sirve.
+std::string errorVectorTransform(const std::string& campo, const nlohmann::json& v) {
+    const bool esRotacion = campo == "rotation";
+    const std::size_t n = esRotacion ? 4 : 3;
+    bool valido = v.is_array() && v.size() == n;
+    if (valido) {
+        for (const auto& e : v) valido = valido && e.is_number();
+    }
+    if (valido) return std::string();
+    if (esRotacion) {
+        return "rotation debe ser [angulo en grados, x, y, z]: el angulo y el eje de giro "
+               "(por ejemplo [90, 0, 1, 0] gira 90 grados sobre Y)";
+    }
+    return campo + " debe ser [x, y, z] (3 numeros)";
+}
+
+}  // namespace
+
 ResultadoComando escenaObjetoSetTransform(const nlohmann::json& argumentosIn) {
     nlohmann::json argumentos = argumentosIn;
     std::string nombreProyecto;
     ResultadoComando resultado;
     if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resultado)) return resultado;
+
+    for (const char* campo : {"position", "rotation", "scale"}) {
+        if (!argumentos.contains(campo)) continue;
+        const std::string mensaje = errorVectorTransform(campo, argumentos[campo]);
+        if (!mensaje.empty()) {
+            registrarErrorUso("invalid_request", mensaje);
+            return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
+        }
+    }
 
     ContextoEscena contexto(nombreProyecto);
 
@@ -154,6 +185,15 @@ ResultadoComando escenaObjetoSetComponente(const nlohmann::json& argumentosIn) {
 
     const std::string componentType = argumentos["componentType"].get<std::string>();
     const std::string field = argumentos["field"].get<std::string>();
+
+    if (componentType == "Transform" && (field == "position" || field == "rotation" || field == "scale")) {
+        const std::string mensaje =
+            errorVectorTransform(field, argumentos.value("value", nlohmann::json()));
+        if (!mensaje.empty()) {
+            registrarErrorUso("invalid_request", mensaje);
+            return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
+        }
+    }
 
     ContextoEscena contexto(nombreProyecto);
 

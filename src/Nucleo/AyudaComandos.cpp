@@ -84,7 +84,7 @@ std::vector<AyudaComando> construirAyuda() {
          {{"id", "entero", false, "Id del objeto (o usa tag)"},
           {"tag", "texto", false, "Tag del objeto (o usa id)"},
           {"position", "[x,y,z]", false, "Posición local"},
-          {"rotation", "[x,y,z]", false, "Rotación local"},
+          {"rotation", "[ángulo,x,y,z]", false, "Rotación local: ángulo en grados y eje de giro, p. ej. [90,0,1,0]"},
           {"scale", "[x,y,z]", false, "Escala local"}},
          "scene.object.settransform id=6 position=[0,1.5,0] scale=[2,2,2]"},
         {"scene.object.setcomponent", "Modifica un campo de un componente.", true,

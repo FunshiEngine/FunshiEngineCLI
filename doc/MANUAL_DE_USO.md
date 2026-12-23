@@ -1024,7 +1024,10 @@ Respuesta: `{"id": 9, "name": "Enemigo", "parentId": 0, "created": true}`.
 **Por conjuntos.** Para armar una escena con menos llamadas:
 
 - `scene.object.create` acepta `position` (y `rotation`, `scale`) y
-  `components`: una lista de componentes, cada uno con los argumentos de
+  `components`. En toda la CLI `rotation` es `[ángulo, x, y, z]`: el ángulo en
+  grados y el eje de giro (por ejemplo `[90, 0, 1, 0]` gira 90° sobre Y);
+  `scene.object.settransform` y `scene.object.setcomponent` rechazan otro largo
+  con un error que lo explica. `components` es una lista de componentes, cada uno con los argumentos de
   `scene.object.addcomponent` (`componentType`, `value`, `tint`, `size`…).
 - `scene.objects.create` crea muchos objetos de una vez, cada uno como en
   `scene.object.create`.
