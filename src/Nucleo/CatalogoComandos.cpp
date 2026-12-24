@@ -127,6 +127,7 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"asset.extensions", ComandoCLI::AssetListarExtensiones},
         {"asset.sprite.slice", ComandoCLI::AssetSpriteSlice},
         {"asset.tileset.validate", ComandoCLI::AssetTilesetValidar},
+        {"asset.shader.validate", ComandoCLI::AssetShaderValidar},
         {"script.list", ComandoCLI::ScriptListar},
         {"script.compile", ComandoCLI::ScriptCompilar},
         {"scene.script.compile", ComandoCLI::EscenaScriptCompilar},
@@ -309,6 +310,7 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::AssetListarExtensiones: return "asset.extensions";
         case ComandoCLI::AssetSpriteSlice: return "asset.sprite.slice";
         case ComandoCLI::AssetTilesetValidar: return "asset.tileset.validate";
+        case ComandoCLI::AssetShaderValidar: return "asset.shader.validate";
         case ComandoCLI::ScriptListar: return "script.list";
         case ComandoCLI::ScriptCompilar: return "script.compile";
         case ComandoCLI::EscenaScriptCompilar: return "scene.script.compile";
@@ -485,6 +487,7 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::AssetListarExtensiones,
         ComandoCLI::AssetSpriteSlice,
         ComandoCLI::AssetTilesetValidar,
+        ComandoCLI::AssetShaderValidar,
         ComandoCLI::ScriptListar,
         ComandoCLI::ScriptCompilar,
         ComandoCLI::EscenaScriptCompilar,

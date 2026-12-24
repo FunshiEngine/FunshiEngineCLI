@@ -132,6 +132,24 @@ set(FTXUI_BUILD_DOCS OFF CACHE BOOL "" FORCE)
 set(FTXUI_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(ftxui)
 
+# glslang (Khronos; BSD-3, con partes MIT/Apache-2.0 y el analizador generado
+# GPL-3 con la excepcion de Bison): valida GLSL en asset.shader.validate sin
+# GPU. Va compilado dentro de la CLI, asi el Hub no tiene que instalar nada.
+# Solo la biblioteca: sin binarios, pruebas, HLSL ni optimizador SPIR-V.
+FetchContent_Declare(glslang
+    GIT_REPOSITORY https://github.com/KhronosGroup/glslang.git
+    GIT_TAG d1af4663be4afac702c852479b233a93272165b9 # 16.7.0
+)
+set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
+set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
+set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
+set(ENABLE_SPVREMAPPER OFF CACHE BOOL "" FORCE)
+set(ENABLE_CTEST OFF CACHE BOOL "" FORCE)
+set(BUILD_EXTERNAL OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(glslang)
+
 add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Nucleo/Respuesta.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Nucleo/Registro.cpp
@@ -175,6 +193,7 @@ add_library(funshi_cli_core STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosEscenaUI.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/Escena/ComandosPrefabs.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAssets.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosShaders.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosBorrado.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosAssetsVista.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/Comandos/ComandosPixelArt.cpp
@@ -349,6 +368,8 @@ target_link_libraries(funshi_cli_core PUBLIC
 # El motor llega como target `funshi_engine` que construye el submódulo: es
 # la única forma de que las cabeceras y la biblioteca sean del mismo commit.
 target_link_libraries(funshi_cli_core PUBLIC funshi_engine)
+# glslang: asset.shader.validate.
+target_link_libraries(funshi_cli_core PRIVATE glslang::glslang glslang::glslang-default-resource-limits)
 # miniz (del submódulo): codifica los PNG que genera asset.create.
 target_link_libraries(funshi_cli_core PUBLIC funshi_miniz)
 # Generadores de assets provenientes de FunshiEngineAssets.

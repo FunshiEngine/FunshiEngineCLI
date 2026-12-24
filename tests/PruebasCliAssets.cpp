@@ -191,6 +191,60 @@ void probarAssets(const EntornoAislado& env)
               pxVal["result"].value("expectedTileCount", 0) == 16,
           "asset.tileset.validate aprueba el tileset generado por asset.pixel.tileset");
 
+    // asset.shader.validate: glslang va dentro de la CLI (sin GPU).
+    {
+        auto escribir = [&](const char* id, const std::string& ruta, const std::string& codigo) {
+            env.ejecutar(id, solicitudJson("project.src.write",
+                                           {{"project", P}, {"path", ruta}, {"content", codigo}}),
+                         rc);
+        };
+        // Igual a la plantilla que crea el editor para un efecto nuevo.
+        escribir("sh-ok", "Efectos/plantilla.frag",
+                 "#version 330 core\n#include \"efecto_comun\"\n"
+                 "uniform vec4 uTinte;  // color del tinte\nuniform float uVineta;\n"
+                 "void main() {\n    vec3 original = muestra(vUv);\n"
+                 "    vec3 conEfecto = original * uTinte.rgb;\n"
+                 "    conEfecto *= vineta(vUv, uVineta);\n"
+                 "    FragColor = vec4(mix(original, conEfecto, uIntensidad * uTinte.a), 1.0);\n}\n");
+        escribir("sh-mal", "Efectos/roto.frag",
+                 "#version 330 core\n#include \"efecto_comun\"\nvoid main() {\n"
+                 "    FragColor = vec4(noExiste, 1.0);\n}\n");
+        escribir("sh-inc", "Efectos/sin_include.frag",
+                 "#version 330 core\n#include \"no_existe\"\nvoid main() {}\n");
+
+        auto ok = env.ejecutar("sh-val-ok", solicitudJson("asset.shader.validate",
+                                                          {{"project", P}, {"path", "Efectos/plantilla.frag"}}),
+                               rc);
+        CHECK(rc == 0 && esRespuestaOk(ok) && ok["result"].value("valid", false) &&
+                  ok["result"]["shaders"][0].value("stage", "") == "fragment",
+              "asset.shader.validate aprueba la plantilla de efectos del motor: " + ok.dump());
+
+        auto mal = env.ejecutar("sh-val-mal", solicitudJson("asset.shader.validate",
+                                                            {{"project", P}, {"path", "Efectos/roto.frag"}}),
+                                rc);
+        const auto errores = mal["result"]["shaders"][0].value("errors", nlohmann::json::array());
+        CHECK(rc == 0 && esRespuestaOk(mal) && !mal["result"].value("valid", true) && !errores.empty() &&
+                  errores[0].value("line", 0) == 4 &&
+                  errores[0].value("source", "") == "Efectos/roto.frag",
+              "asset.shader.validate marca el error en la linea 4 del archivo: " + mal.dump());
+
+        auto inc = env.ejecutar("sh-val-inc", solicitudJson("asset.shader.validate",
+                                                            {{"project", P}, {"path", "Efectos/sin_include.frag"}}),
+                                rc);
+        CHECK(rc == 0 && !inc["result"].value("valid", true),
+              "asset.shader.validate avisa un #include que no existe");
+
+        auto todos = env.ejecutar("sh-val-all", solicitudJson("asset.shader.validate",
+                                                              {{"project", P}, {"all", true}}),
+                                  rc);
+        CHECK(rc == 0 && todos["result"].value("checked", 0) >= 3 &&
+                  todos["result"].value("invalid", 0) == 2,
+              "asset.shader.validate all revisa todos los shaders de src/: " + todos.dump());
+
+        env.ejecutar("sh-val-ambos", solicitudJson("asset.shader.validate", {{"project", P}}), rc);
+        CHECK(rc == 2, "asset.shader.validate sin path ni all es invalid_request");
+    }
+
     // Terrenos procedurales (.ftern): generate, info y resize.
     const auto terGen = env.ejecutar(
         "ter-gen",

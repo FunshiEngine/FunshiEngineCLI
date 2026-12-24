@@ -1122,6 +1122,18 @@ por `setcomponent` (ver `component.schema type=EfectoPantalla`).
 `scene.object.get` muestra los valores en `properties` y los parámetros en
 `params`.
 
+Para revisar el shader antes de abrir el editor, `asset.shader.validate`
+(`path` o `all=true`) lo compila con glslang, que viene dentro de la CLI: no
+hace falta GPU ni instalar nada. Resuelve `#include "efecto_comun"` como el
+motor, enlaza el fragmento con el vértice de los efectos y devuelve `valid` y,
+por shader, `errors`/`warnings` con `source` (el archivo o el fragmento del
+motor), `line` y `message`. Un shader con errores no es un fallo del comando:
+responde `ok` con `valid: false`.
+
+```json
+{"command": "asset.shader.validate", "args": {"project": "MiProyecto", "path": "Efectos/tinte.frag"}}
+```
+
 ```json
 {"command": "scene.object.addcomponent", "args": {"project": "MiProyecto", "id": 6, "componentType": "EfectoPantalla", "value": "Efectos/tinte.frag", "params": [{"name": "uTinte", "type": "color", "value": [1, 0.2, 0.2, 1]}]}}
 {"command": "scene.object.setcomponent", "args": {"project": "MiProyecto", "id": 6, "componentType": "EfectoPantalla", "field": "mode", "value": "Zona"}}
@@ -1471,6 +1483,10 @@ Delegados en `FunshiEngineAssets`:
 
 - `asset.sprite.slice` (`path`, `cols`/`rows` o `cellWidth`/`cellHeight`, `margin?`, `spacing?`, `skipEmpty?`, `writeFiles?`, `outputDir?`, `prefix?`): calcula los `uvRect` exactos de cada fotograma (y opcionalmente exporta cada celda como PNG individual).
 - `asset.tileset.validate` (`path`): verifica que un tileset JSON estilo Tiled tenga dimensiones, columnas, `tilecount` e imagen referenciada consistentes.
+
+Con glslang (compilado dentro de la CLI):
+
+- `asset.shader.validate` (`path` o `all`): compila los shaders `.frag`/`.vert` del proyecto sin GPU y da los errores con archivo y línea (ver *Efectos de pantalla*).
 
 ## Acciones de entrada del juego (Input Actions)
 

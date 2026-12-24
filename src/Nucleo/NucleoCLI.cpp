@@ -25,6 +25,7 @@
 #include "Comandos/ComandosAndroid.h"
 #include "Comandos/Archivos/ComandosArchivos.h"
 #include "Comandos/ComandosAssets.h"
+#include "Comandos/ComandosShaders.h"
 #include "Comandos/ComandosAssetsVista.h"
 #include "Comandos/ComandosPixelArt.h"
 #include "Comandos/ComandosBatch.h"
@@ -532,6 +533,8 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return assetSpriteSlice(argumentos);
             case ComandoCLI::AssetTilesetValidar:
                 return assetTilesetValidar(argumentos);
+            case ComandoCLI::AssetShaderValidar:
+                return assetShaderValidar(argumentos);
             case ComandoCLI::AssetPixelRender:
                 return assetPixelRender(argumentos);
             case ComandoCLI::AssetPixelQuantize:

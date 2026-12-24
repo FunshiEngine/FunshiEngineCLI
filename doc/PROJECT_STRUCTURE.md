@@ -46,7 +46,7 @@ FunshiEngineCLI/
     ├── Escena/               # ContextoEscena (RAII) y serialización a JSON
     ├── Comandos/             # Un manejador por dominio de comando
     │   ├── ComandosComun.*   #   resolverProyectoDesdeArgs / rutaSegura
-    │   ├── ComandosProyecto.*·ComandosConfig.*·ComandosAssets.*
+    │   ├── ComandosProyecto.*·ComandosConfig.*·ComandosAssets.*·ComandosShaders.*
     │   ├── ComandosScripts.*·ComandosDiagnosticos.*·ComandosAgente.*
     │   ├── ComandosBorrado.* #   scene.object.delete/objects.delete / script.delete / asset.list / asset.delete
     │   ├── ComandosPapelera.* #  trash.list / trash.restore / trash.empty (<proyecto>/Memory/papelera)
@@ -144,6 +144,8 @@ stdin/stdout es un front-end más sobre el mismo núcleo.
    (`Tui/InterfazTui.cpp`) construye sus `Solicitud` y presenta sus
    `ResultadoComando` sin pasar por stdin/stdout. FTXUI (v7.0.3, MIT) llega
    como dependencia con `FetchContent` y tag fijo en `CMakeLists.txt`.
+   glslang (16.7.0, BSD-3 en su mayor parte) llega igual y va compilado dentro
+   de la CLI para `asset.shader.validate`: el Hub no instala nada aparte.
 - **La TUI se organiza en cinco piezas.** Barra superior, panel lateral de
    dominios, panel central con los datos de la sección, caja de comandos y
    barra de estado. La caja de comandos es un `ftxui::Input` que la propia
