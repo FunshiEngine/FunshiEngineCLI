@@ -125,6 +125,7 @@ enum class ComandoCLI {
     AssetListarExtensiones,
     AssetSpriteSlice,
     AssetTilesetValidar,
+    AssetShaderValidar,
     ScriptListar,
     ScriptCompilar,
     EscenaScriptCompilar,
