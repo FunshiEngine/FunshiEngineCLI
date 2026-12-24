@@ -88,7 +88,7 @@ ResultadoComando motorLanzar(const nlohmann::json& argumentosIn) {
         registrarErrorOperacional("launch_failed", error);
         return ResultadoComando::fallo("launch_failed", error, codigosSalida::kFalloGeneral);
     }
-    registrarEvento("Editor lanzado", nombre + " (pid " + std::to_string(pid) + ")");
+    registrarEvento("Editor lanzado (pid " + std::to_string(pid) + ")", nombre);
     resultado["launched"] = true;
     resultado["pid"] = pid;
     return ResultadoComando::exito(std::move(resultado));

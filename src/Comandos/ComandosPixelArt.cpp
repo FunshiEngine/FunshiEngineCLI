@@ -105,7 +105,7 @@ ResultadoComando assetPixelRender(const nlohmann::json& argumentos) {
     out["project"] = proyecto;
     out["path"] = rel;
     if (!relPreview.empty()) out["previewPath"] = relPreview;
-    registrarEvento("asset.pixel.render", "Renderizado pixel art " + rel);
+    registrarEvento("Renderizado pixel art " + rel, proyecto);
     return ResultadoComando::exito(std::move(out));
 }
 
@@ -193,7 +193,7 @@ ResultadoComando assetPixelQuantize(const nlohmann::json& argumentos) {
     out["project"] = proyecto;
     out["input"] = relIn;
     out["path"] = relOut;
-    registrarEvento("asset.pixel.quantize", "Cuantizado pixel art " + relOut);
+    registrarEvento("Cuantizado pixel art " + relOut, proyecto);
     return ResultadoComando::exito(std::move(out));
 }
 
@@ -295,7 +295,7 @@ ResultadoComando assetPixelTileset(const nlohmann::json& argumentos) {
     if (!relSheet.empty()) out["spritesheet"] = relSheet;
     if (!relJson.empty()) out["tilesetJson"] = relJson;
     if (!relDir.empty()) out["outputDir"] = relDir;
-    registrarEvento("asset.pixel.tileset", "Generado autotile 16 desde " + relIn);
+    registrarEvento("Generado autotile 16 desde " + relIn, proyecto);
     return ResultadoComando::exito(std::move(out));
 }
 
@@ -325,7 +325,7 @@ ResultadoComando assetPixelGenerate(const nlohmann::json& argumentos) {
     nlohmann::json out = res;
     out["project"] = proyecto;
     out["path"] = rel;
-    registrarEvento("asset.pixel.generate", "Generado pixel art con IA en " + rel);
+    registrarEvento("Generado pixel art con IA en " + rel, proyecto);
     return ResultadoComando::exito(std::move(out));
 }
 
@@ -377,7 +377,7 @@ ResultadoComando assetTerrainGenerate(const nlohmann::json& argumentos) {
         }
         out["previewPath"] = relPrev;
     }
-    registrarEvento("asset.terrain.generate", "Generado terreno " + rel);
+    registrarEvento("Generado terreno " + rel, proyecto);
     return ResultadoComando::exito(std::move(out));
 }
 
@@ -437,7 +437,7 @@ ResultadoComando assetTerrainResize(const nlohmann::json& argumentos) {
         !funshi::assets::guardarTerrenoFtern(absOut, destino, errorAssets)) {
         return ResultadoComando::fallo("create_failed", errorAssets, codigosSalida::kFalloEscritura);
     }
-    registrarEvento("asset.terrain.resize", "Redimensionado terreno " + relOut);
+    registrarEvento("Redimensionado terreno " + relOut, proyecto);
     return ResultadoComando::exito({
         {"project", proyecto},
         {"input", relIn},

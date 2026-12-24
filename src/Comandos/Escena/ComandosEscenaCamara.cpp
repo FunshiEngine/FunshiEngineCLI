@@ -130,7 +130,7 @@ ResultadoComando escenaCamaraActivar(const nlohmann::json& argumentosIn) {
         config.escenas[escenaId].camaraActivaId = id;
     }
     ConfigPersistence::guardarProyecto(config, proyecto);
-    registrarEvento("Camara activa", proyecto + " (" + escenaId + "): " + std::to_string(id));
+    registrarEvento("Camara activa (" + escenaId + "): " + std::to_string(id), proyecto);
     return ResultadoComando::exito({{"project", proyecto},
                                     {"sceneId", escenaId},
                                     {"camaraActivaId", id},

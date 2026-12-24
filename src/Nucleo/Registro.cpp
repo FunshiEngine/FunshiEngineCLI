@@ -19,6 +19,10 @@
 #include "Nucleo/Registro.h"
 
 #include "Diagnosticos/RegistroDiagnosticos.h"
+#include "Configuracion/ProjectPaths.h"
+
+#include <filesystem>
+#include <system_error>
 
 namespace funshi {
 
@@ -52,7 +56,12 @@ void registrarEvento(const std::string& mensaje,
     // Cada proyecto tiene su propio historial: el evento de un proyecto no
     // va al global (salvo que el global ya esté apuntando a ese proyecto).
     RegistroDiagnosticos& global = RegistroDiagnosticos::global();
-    if (proyecto.empty() || global.proyecto() == proyecto) {
+    // Solo un proyecto que existe tiene historial propio: un nombre que no
+    // es de un proyecto no debe crear una carpeta en Proyects/.
+    std::error_code ec;
+    const bool existe = !proyecto.empty() &&
+                        std::filesystem::is_directory(ProjectPaths::directorioProyecto(proyecto), ec);
+    if (proyecto.empty() || !existe || global.proyecto() == proyecto) {
         global.registrar(std::move(evento));
         return;
     }
