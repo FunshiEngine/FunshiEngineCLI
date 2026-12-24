@@ -409,9 +409,12 @@ void probarProductividadYAndroid(const EntornoAislado& env) {
     // project.performance.get / set (Memory/Rendimiento.json).
     {
         r = env.ejecutar("prod_perf_get", solicitudJson("project.performance.get", {{"project", proyecto}}), rc);
-        CHECK(rc == 0 && esRespuestaOk(r) && !r["result"].value("exists", true) &&
+        // El motor escribe Rendimiento.json al crear un proyecto, con los
+        // valores de un proyecto nuevo (por ejemplo, caras traseras prendidas).
+        CHECK(rc == 0 && esRespuestaOk(r) && r["result"].value("exists", false) &&
+                  r["result"]["settings"]["dibujado"].value("descarteCarasTraseras", false) &&
                   r["result"]["settings"]["fisica"].value("hz", 0) == 60,
-              "prod: project.performance.get sin archivo da los valores por defecto: " + r.dump());
+              "prod: project.performance.get de un proyecto nuevo da sus valores: " + r.dump());
         const fs::path ruta = r["result"].value("path", std::string());
 
         r = env.ejecutar("prod_perf_perfil",
@@ -450,6 +453,25 @@ void probarProductividadYAndroid(const EntornoAislado& env) {
                                        {{"project", proyecto}, {"values", {{"fisica.hz", "rapido"}}}}),
                          rc);
         CHECK(rc == 2 && codigoError(r) == "invalid_request", "prod: project.performance.set tipo incorrecto");
+        // Capas de colision: nombres y pares que no chocan (el par se guarda
+        // ordenado, y el cambio se informa en clamped).
+        r = env.ejecutar("prod_perf_capas",
+                         solicitudJson("project.performance.set",
+                                       {{"project", proyecto},
+                                        {"values",
+                                         {{"fisica.capas", {"Defecto", "Jugador", "Enemigos"}},
+                                          {"fisica.noChocan", {{2, 1}}}}}}),
+                         rc);
+        CHECK(rc == 0 && r["result"]["settings"]["fisica"]["capas"].size() == 3 &&
+                  r["result"]["settings"]["fisica"]["noChocan"] == nlohmann::json::array({{1, 2}}) &&
+                  r["result"]["clamped"].contains("fisica.noChocan"),
+              "prod: project.performance.set guarda capas y pares que no chocan: " + r.dump());
+        r = env.ejecutar("prod_perf_capas_tipo",
+                         solicitudJson("project.performance.set",
+                                       {{"project", proyecto}, {"values", {{"fisica.noChocan", 5}}}}),
+                         rc);
+        CHECK(rc == 2 && codigoError(r) == "invalid_request",
+              "prod: project.performance.set rechaza noChocan que no es una lista");
         r = env.ejecutar("prod_perf_get2", solicitudJson("project.performance.get", {{"project", proyecto}}), rc);
         CHECK(rc == 0 && r["result"].value("exists", false) &&
                   r["result"]["settings"]["fisica"].value("hz", 0) == 240,
