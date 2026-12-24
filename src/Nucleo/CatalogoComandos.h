@@ -64,6 +64,7 @@ enum class ComandoCLI {
     EscenaObjetoAgregarComponentes,
     EscenaObjetoQuitarComponentes,
     EscenaObjetoClonar,
+    EscenaObjetoCopiarAEscena,
     EscenaObjetoQuitarComponente,
     EscenaObjetoDesvincularPadre,
     EscenaObjetoSetTag,

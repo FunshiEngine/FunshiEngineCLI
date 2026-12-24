@@ -59,6 +59,7 @@ bool esComandoDeSesion(const std::string& nombre) {
         case ComandoCLI::EscenaObjetoAgregarComponentes:
         case ComandoCLI::EscenaObjetoQuitarComponentes:
         case ComandoCLI::EscenaObjetoClonar:
+        case ComandoCLI::EscenaObjetoCopiarAEscena:
         case ComandoCLI::EscenaObjetoQuitarComponente:
         case ComandoCLI::EscenaObjetoDesvincularPadre:
         case ComandoCLI::EscenaObjetoSetTag:

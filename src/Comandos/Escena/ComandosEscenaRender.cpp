@@ -10,6 +10,7 @@
 
 #include <Assets/AssetPath.h>
 #include <Audio/AudioEngine.h>
+#include <Behaviour/AvisosEscenaScript.h>
 #include <Behaviour/DatosPartida.h>
 #include <Behaviour/IScriptBehaviour.h>
 #include <Behaviour/Reflection/BehaviourReflection.h>
@@ -41,8 +42,10 @@
 #include "Validacion/ValidacionArgs.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -211,9 +214,74 @@ struct TransicionEscenaSim {
     std::string type;
 };
 
+struct GuardSaveSimulacion {
+    bool restaurarEnv = false;
+    bool habiaEnv = false;
+    std::string valorPrevio;
+    fs::path dirTemporal;
+
+    GuardSaveSimulacion(const std::string& proyecto, const std::string& saveDirExplicito,
+                        bool aislar) {
+        ProjectPaths::fijarNombreJuegoActual(proyecto);
+        if (const char* prev = std::getenv("FUNSHI_SAVE_DIR")) {
+            habiaEnv = true;
+            valorPrevio = prev;
+        }
+        std::string objetivo;
+        if (!saveDirExplicito.empty()) {
+            objetivo = saveDirExplicito;
+        } else if (aislar) {
+            static std::atomic<std::uint64_t> seq{1};
+            std::error_code ec;
+            dirTemporal = fs::temp_directory_path(ec) /
+                          ("funshi_sim_save_" + std::to_string(seq.fetch_add(1)));
+            fs::create_directories(dirTemporal, ec);
+            objetivo = dirTemporal.u8string();
+        }
+        if (!objetivo.empty()) {
+            restaurarEnv = true;
+#ifdef _WIN32
+            _putenv_s("FUNSHI_SAVE_DIR", objetivo.c_str());
+#else
+            setenv("FUNSHI_SAVE_DIR", objetivo.c_str(), 1);
+#endif
+        }
+    }
+
+    ~GuardSaveSimulacion() {
+        ProjectPaths::fijarNombreJuegoActual("");
+        if (restaurarEnv) {
+#ifdef _WIN32
+            _putenv_s("FUNSHI_SAVE_DIR", habiaEnv ? valorPrevio.c_str() : "");
+#else
+            if (habiaEnv) setenv("FUNSHI_SAVE_DIR", valorPrevio.c_str(), 1);
+            else unsetenv("FUNSHI_SAVE_DIR");
+#endif
+        }
+        if (!dirTemporal.empty()) {
+            std::error_code ec;
+            fs::remove_all(dirTemporal, ec);
+        }
+    }
+
+    GuardSaveSimulacion(const GuardSaveSimulacion&) = delete;
+    GuardSaveSimulacion& operator=(const GuardSaveSimulacion&) = delete;
+};
+
+struct PersistenteUnicoSim {
+    std::string clave;
+    GameObject* objeto = nullptr;
+    std::string escenaOrigenId;
+    int idOriginal = -1;
+    std::string nombreOriginal;
+    bool reemplazarCopiasPorNombre = false;
+};
+
 struct SimuladorEscenasHeadless {
     std::string proyecto;
     IndiceEscenas::Indice indice;
+    SceneRegistry* registroActual = nullptr;
+    EditorController* editorActual = nullptr;
     std::string actualId;
     std::string actualNombre;
     int actualIndice = -1;
@@ -221,6 +289,9 @@ struct SimuladorEscenasHeadless {
     bool recargarPendiente = false;
     std::vector<std::string> transiciones;
     std::vector<TransicionEscenaSim> historial;
+    std::vector<GameObject*> objetosALlevar;
+    std::vector<GameObject*> objetosPersistentes;
+    std::vector<PersistenteUnicoSim> persistentesUnicos;
 
     void actualizarActual(const std::string& id) {
         actualId = id;
@@ -241,7 +312,161 @@ struct SimuladorEscenasHeadless {
         if (const auto* e = IndiceEscenas::buscarPorId(indice, clave)) return e;
         return IndiceEscenas::buscarPorNombre(indice, clave);
     }
+
+    bool llevarObjeto(GameObject* obj) {
+        if (!registroActual || !obj || obj == registroActual->getRoot() ||
+            !registroActual->contains(obj))
+            return false;
+        if (std::find(objetosALlevar.begin(), objetosALlevar.end(), obj) ==
+            objetosALlevar.end()) {
+            objetosALlevar.push_back(obj);
+        }
+        return true;
+    }
+
+    bool mantenerObjeto(GameObject* obj, bool mantener) {
+        if (!registroActual || !obj || obj == registroActual->getRoot() ||
+            !registroActual->contains(obj))
+            return false;
+        auto it = std::find(objetosPersistentes.begin(), objetosPersistentes.end(), obj);
+        if (mantener) {
+            if (it == objetosPersistentes.end()) objetosPersistentes.push_back(obj);
+        } else if (it != objetosPersistentes.end()) {
+            objetosPersistentes.erase(it);
+        }
+        return true;
+    }
+
+    bool esPersistente(const GameObject* obj) const {
+        return obj &&
+               std::find(objetosPersistentes.begin(), objetosPersistentes.end(), obj) !=
+                   objetosPersistentes.end();
+    }
+
+    bool mantenerUnico(GameObject* obj, const char* clave, bool reemplazarPorNombre) {
+        if (!registroActual || !obj || obj == registroActual->getRoot() ||
+            !registroActual->contains(obj) || !clave || !*clave)
+            return false;
+        persistentesUnicos.erase(
+            std::remove_if(persistentesUnicos.begin(), persistentesUnicos.end(),
+                           [this](const PersistenteUnicoSim& u) {
+                               return !u.objeto || !registroActual->contains(u.objeto);
+                           }),
+            persistentesUnicos.end());
+        for (PersistenteUnicoSim& u : persistentesUnicos) {
+            if (u.clave == clave) {
+                if (u.objeto == obj) {
+                    mantenerObjeto(obj, true);
+                    if (reemplazarPorNombre) {
+                        u.reemplazarCopiasPorNombre = true;
+                        if (u.nombreOriginal.empty()) u.nombreOriginal = obj->getName();
+                    }
+                    return true;
+                }
+                obj->setState(false);
+                if (const auto* srv = MotorScript::tablaServicios()) {
+                    srv->destruirObjeto(obj);
+                }
+                return false;
+            }
+        }
+        if (!mantenerObjeto(obj, true)) return false;
+        PersistenteUnicoSim reg;
+        reg.clave = clave;
+        reg.objeto = obj;
+        reg.escenaOrigenId = actualId;
+        reg.idOriginal = obj->getId();
+        reg.nombreOriginal = obj->getName();
+        reg.reemplazarCopiasPorNombre = reemplazarPorNombre;
+        persistentesUnicos.push_back(std::move(reg));
+        return true;
+    }
 };
+
+struct EstadoWidgetSim {
+    bool encontrado = false;
+    bool visible = false;
+    std::string texto;
+};
+
+TextoUI* textoDeElementoSim(GameObject& elemento, int profundidad = 0) {
+    if (auto* t = elemento.getComponent<TextoUI>()) return t;
+    if (profundidad > 8) return nullptr;
+    for (Entity* e : elemento.getChildEntities()) {
+        if (auto* hijo = dynamic_cast<GameObject*>(e)) {
+            if (TextoUI* t = textoDeElementoSim(*hijo, profundidad + 1)) return t;
+        }
+    }
+    return nullptr;
+}
+
+EstadoWidgetSim consultarWidgetEnEscena(SceneRegistry& reg, const std::string& widgetId) {
+    EstadoWidgetSim res;
+    auto* objs = reg.getGameObjects();
+    if (!objs || objs->isEmpty() || widgetId.empty()) return res;
+
+    // 1. Buscar en jerarquias Canvas (RecolectorCanvas::elementoPorNombre visita inactivos).
+    EstadoWidgetSim respaldoInactivo;
+    for (auto* p = objs->first(); p != nullptr;
+         p = (p != objs->last()) ? objs->next(p) : nullptr) {
+        GameObject* obj = p->getElement();
+        if (!obj || !obj->getComponent<Canvas>()) continue;
+        GameObject* elem = RecolectorCanvas::elementoPorNombre(*obj, widgetId.c_str());
+        if (!elem) continue;
+        EstadoWidgetSim cand;
+        cand.encontrado = true;
+        cand.visible = elem->estaActivoEnJerarquia();
+        if (TextoUI* t = textoDeElementoSim(*elem)) cand.texto = t->datos().texto;
+        if (cand.visible) return cand;
+        if (!respaldoInactivo.encontrado) respaldoInactivo = std::move(cand);
+    }
+    if (respaldoInactivo.encontrado) return respaldoInactivo;
+
+    // 2. Respaldo en capas nativas de InterfazGrafica.
+    for (auto* p = objs->first(); p != nullptr;
+         p = (p != objs->last()) ? objs->next(p) : nullptr) {
+        GameObject* obj = p->getElement();
+        if (!obj) continue;
+        auto* ig = obj->getComponent<InterfazGrafica>();
+        if (!ig) continue;
+        const bool objActivo = obj->estaActivoEnJerarquia() && ig->estaActiva();
+        for (const CapaInterfaz& capa : ig->capas()) {
+            if (capa.tipo != TipoCapaInterfaz::Nativa) continue;
+            for (const WidgetUI& w : capa.lienzoNativo.widgets()) {
+                if (w.id != widgetId) continue;
+                EstadoWidgetSim cand;
+                cand.encontrado = true;
+                cand.visible = objActivo && capa.activa && w.visible;
+                cand.texto = w.texto;
+                if (cand.visible) return cand;
+                if (!respaldoInactivo.encontrado) respaldoInactivo = std::move(cand);
+            }
+        }
+    }
+    return respaldoInactivo;
+}
+
+void recolectarObjetosSubarbolSim(GameObject* nodo, std::unordered_set<GameObject*>& out) {
+    if (!nodo) return;
+    out.insert(nodo);
+    for (Entity* e : nodo->getChildEntities()) {
+        if (auto* hijo = dynamic_cast<GameObject*>(e)) {
+            recolectarObjetosSubarbolSim(hijo, out);
+        }
+    }
+}
+
+bool esDescendienteDeAlgunoSim(const GameObject* candidato,
+                               const std::vector<GameObject*>& raices) {
+    const Entity* padre = candidato ? candidato->getParentEntity() : nullptr;
+    while (padre) {
+        for (const GameObject* r : raices) {
+            if (padre == r) return true;
+        }
+        padre = padre->getParentEntity();
+    }
+    return false;
+}
 
 nlohmann::json datosPartidaAJson() {
     nlohmann::json out = nlohmann::json::object();
@@ -684,7 +909,9 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
                             {"flags", false, nlohmann::json::value_t::object},
                             {"renderOutput", false, nlohmann::json::value_t::string},
                             {"renderWidth", false, nlohmann::json::value_t::number_unsigned},
-                            {"renderHeight", false, nlohmann::json::value_t::number_unsigned}},
+                            {"renderHeight", false, nlohmann::json::value_t::number_unsigned},
+                            {"saveDir", false, nlohmann::json::value_t::string},
+                            {"isolateSaveDir", false, nlohmann::json::value_t::boolean}},
                            error)) {
         registrarErrorUso("invalid_request", error);
         return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
@@ -940,6 +1167,10 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
         }
     }
 
+    const std::string saveDirExplicito = argumentos.value("saveDir", std::string());
+    const bool aislarSave = flagBooleana("isolateSaveDir", true);
+    GuardSaveSimulacion guardSave(proyecto, saveDirExplicito, aislarSave);
+
     auto contexto = std::make_unique<ContextoEscena>(proyecto);
     AudioEngine audioHeadless;
     InputScripts input;
@@ -950,9 +1181,13 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
         input.mapaAcciones().cargarDesdeArchivo(rutaAcciones, true);
     }
 
+    DatosPartida::global().quitarOyentesDe(nullptr);
+    AvisosEscenaScript::global().quitarDe(nullptr);
     DatosPartida::global().limpiar();
     SimuladorEscenasHeadless simEscenas;
     simEscenas.proyecto = proyecto;
+    simEscenas.registroActual = &contexto->registro();
+    simEscenas.editorActual = &contexto->editor();
     {
         std::string errIdx;
         if (!IndiceEscenas::leer(ProjectPaths::rutaIndiceEscenas(proyecto), simEscenas.indice, errIdx)) {
@@ -1009,14 +1244,39 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
         auto* s = static_cast<SimuladorEscenasHeadless*>(ctx);
         return s && s->buscar(nombre) != nullptr;
     };
+    servEscenas.llevarObjeto = [](void* ctx, void* objeto) -> bool {
+        auto* s = static_cast<SimuladorEscenasHeadless*>(ctx);
+        return s && s->llevarObjeto(static_cast<GameObject*>(objeto));
+    };
+    servEscenas.mantenerObjeto = [](void* ctx, void* objeto, bool mantener) -> bool {
+        auto* s = static_cast<SimuladorEscenasHeadless*>(ctx);
+        return s && s->mantenerObjeto(static_cast<GameObject*>(objeto), mantener);
+    };
+    servEscenas.esPersistente = [](void* ctx, const void* objeto) -> bool {
+        auto* s = static_cast<SimuladorEscenasHeadless*>(ctx);
+        return s && s->esPersistente(static_cast<const GameObject*>(objeto));
+    };
+    servEscenas.mantenerUnico = [](void* ctx, void* objeto, const char* clave) -> bool {
+        auto* s = static_cast<SimuladorEscenasHeadless*>(ctx);
+        return s && s->mantenerUnico(static_cast<GameObject*>(objeto), clave, false);
+    };
+    servEscenas.mantenerUnicoOpciones = [](void* ctx, void* objeto, const char* clave,
+                                           bool reemplazarCopiasPorNombre) -> bool {
+        auto* s = static_cast<SimuladorEscenasHeadless*>(ctx);
+        return s && s->mantenerUnico(static_cast<GameObject*>(objeto), clave,
+                                     reemplazarCopiasPorNombre);
+    };
 
-    MotorScript::inyectarServiciosScript(&audioHeadless, &contexto->registro(), &input);
+    MotorScript::inyectarServiciosScript(&audioHeadless, &contexto->registro(), &input,
+                                         &contexto->fisica(), &contexto->editor());
     MotorScript::inyectarEscenasScript(&servEscenas);
 
     struct InstanciaScript {
         GameObject* owner = nullptr;
         Script* componente = nullptr;
         ComportamientoCargado comp;
+        bool arrancado = false;
+        bool activoEnPlay = false;
         bool errorRuntimeReportado = false;
     };
     std::vector<InstanciaScript> activos;
@@ -1057,6 +1317,13 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
         }
     };
 
+    auto yaCargado = [&](const GameObject* obj, const Script* sc) -> bool {
+        for (const auto& inst : activos) {
+            if (inst.owner == obj && inst.componente == sc) return true;
+        }
+        return false;
+    };
+
     auto cargarScriptsEscena = [&](SceneRegistry& reg) {
         auto* objsLocal = reg.getGameObjects();
         if (!runScripts || !objsLocal || objsLocal->isEmpty()) return;
@@ -1069,7 +1336,7 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
             for (auto* cp = comps->first(); cp != nullptr;
                  cp = (cp != comps->last()) ? comps->next(cp) : nullptr) {
                 auto* sc = dynamic_cast<Script*>(cp->getElement());
-                if (!sc || sc->getPath().empty()) continue;
+                if (!sc || sc->getPath().empty() || yaCargado(obj, sc)) continue;
                 InstanciaScript inst;
                 inst.owner = obj;
                 inst.componente = sc;
@@ -1096,15 +1363,91 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
         }
     };
 
-    auto detenerYDescargarScripts = [&](int frameActual) {
+    auto iniciarScriptsPendientes = [&](SceneRegistry& reg, int frameActual) {
+        for (std::size_t i = 0; i < activos.size(); ++i) {
+            auto& inst = activos[i];
+            if (inst.arrancado || !inst.owner || !reg.contains(inst.owner) ||
+                !inst.owner->estaActivoEnJerarquia()) {
+                continue;
+            }
+            inst.arrancado = true;
+            invocarCallbackSeguro(frameActual, inst, "onStart", [&]() {
+                ScriptRuntime::llamarInicio(inst.comp, inst.owner);
+            });
+            if (!inst.errorRuntimeReportado && inst.owner && reg.contains(inst.owner) &&
+                inst.owner->estaActivoEnJerarquia()) {
+                inst.activoEnPlay = true;
+                invocarCallbackSeguro(frameActual, inst, "onEnable", [&]() {
+                    ScriptRuntime::llamarActivar(inst.comp, inst.owner);
+                });
+            }
+        }
+    };
+
+    auto purgarScriptsDestruidos = [&](SceneRegistry& reg, int frameActual) {
+        std::vector<InstanciaScript> vivos;
+        vivos.reserve(activos.size());
         for (auto& inst : activos) {
+            if (!inst.owner || !reg.contains(inst.owner)) {
+                if (inst.activoEnPlay) {
+                    inst.activoEnPlay = false;
+                    invocarCallbackSeguro(frameActual, inst, "onDisable", [&]() {
+                        ScriptRuntime::llamarDesactivar(inst.comp, nullptr);
+                    });
+                }
+                ScriptRuntime::descargar(inst.comp, nullptr);
+            } else {
+                vivos.push_back(std::move(inst));
+            }
+        }
+        activos = std::move(vivos);
+    };
+
+    auto sincronizarScriptsActivos = [&](SceneRegistry& reg, int frameActual) {
+        purgarScriptsDestruidos(reg, frameActual);
+        cargarScriptsEscena(reg);
+        iniciarScriptsPendientes(reg, frameActual);
+        for (std::size_t i = 0; i < activos.size(); ++i) {
+            auto& inst = activos[i];
+            if (!inst.arrancado || !inst.owner || !reg.contains(inst.owner)) continue;
+            const bool activoAhora = inst.owner->estaActivoEnJerarquia();
+            if (activoAhora == inst.activoEnPlay) continue;
+            inst.activoEnPlay = activoAhora;
+            if (activoAhora) {
+                invocarCallbackSeguro(frameActual, inst, "onEnable", [&]() {
+                    ScriptRuntime::llamarActivar(inst.comp, inst.owner);
+                });
+            } else {
+                invocarCallbackSeguro(frameActual, inst, "onDisable", [&]() {
+                    ScriptRuntime::llamarDesactivar(inst.comp, inst.owner);
+                });
+            }
+        }
+    };
+
+    auto detenerYDescargarScripts = [&](int frameActual, bool finPartida,
+                                        const std::unordered_set<GameObject*>& conservar) {
+        std::vector<InstanciaScript> retenidos;
+        for (auto& inst : activos) {
+            if (!finPartida && inst.owner && conservar.count(inst.owner) > 0) {
+                retenidos.push_back(std::move(inst));
+                continue;
+            }
+            if (inst.activoEnPlay) {
+                inst.activoEnPlay = false;
+                invocarCallbackSeguro(frameActual, inst, "onDisable", [&]() {
+                    ScriptRuntime::llamarDesactivar(inst.comp, inst.owner);
+                });
+            }
             invocarCallbackSeguro(frameActual, inst, "onStop", [&]() {
                 ScriptRuntime::llamarDetener(inst.comp, inst.owner);
             });
             ScriptRuntime::descargar(inst.comp, inst.owner);
         }
-        activos.clear();
-        ScriptRuntime::tareas().detenerTodo();
+        activos = std::move(retenidos);
+        if (finPartida) {
+            ScriptRuntime::tareas().detenerTodo();
+        }
     };
 
     cargarScriptsEscena(contexto->registro());
@@ -1155,11 +1498,12 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
 
     {
         CapturaCoutGuard captura;
-        for (auto& inst : activos) {
-            invocarCallbackSeguro(0, inst, "onStart", [&]() {
-                ScriptRuntime::llamarInicio(inst.comp, inst.owner);
-            });
-        }
+        iniciarScriptsPendientes(contexto->registro(), 0);
+        MotorScript::procesarPeticionesObjetos();
+        AvisosEscenaScript::global().emitir(
+            {AvisosEscenaScript::Aviso::CargarEscena, simEscenas.actualNombre, ""});
+        MotorScript::procesarPeticionesObjetos();
+        sincronizarScriptsActivos(contexto->registro(), 0);
         MotorScript::procesarPeticionesObjetos();
         const std::size_t trasInicio = ScriptRuntime::tareas().activas();
         if (trasInicio > tareasPrevias) {
@@ -1230,14 +1574,18 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
             actualizarUiSimulada(contexto->registro(), static_cast<float>(rw),
                                  static_cast<float>(rh), punterosFrame);
 
-            for (auto& inst : activos) {
-                if (inst.owner && inst.owner->estaActivoEnJerarquia()) {
+            sincronizarScriptsActivos(contexto->registro(), f);
+            for (std::size_t i = 0; i < activos.size(); ++i) {
+                auto& inst = activos[i];
+                if (inst.arrancado && inst.owner && contexto->registro().contains(inst.owner) &&
+                    inst.owner->estaActivoEnJerarquia()) {
                     invocarCallbackSeguro(f, inst, "onUpdate", [&]() {
                         ScriptRuntime::llamarActualizar(inst.comp, inst.owner, dt);
                     });
                 }
             }
             MotorScript::procesarPeticionesObjetos();
+            purgarScriptsDestruidos(contexto->registro(), f);
             registrarMetricasTareas(dt);
             audioHeadless.actualizarMusica(dt);
 
@@ -1267,23 +1615,124 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
                 const std::string origenId = simEscenas.actualId;
                 const std::string origenNombre = simEscenas.actualNombre;
                 const std::string destinoId = esRecarga ? simEscenas.actualId : simEscenas.pendienteId;
+                const auto* entradaDest = IndiceEscenas::buscarPorId(simEscenas.indice, destinoId);
+                const std::string destinoNombre = entradaDest ? entradaDest->nombre : destinoId;
                 simEscenas.pendienteId.clear();
                 simEscenas.recargarPendiente = false;
-                detenerYDescargarScripts(f);
+
+                AvisosEscenaScript::global().emitir(
+                    {AvisosEscenaScript::Aviso::DescargarEscena, origenNombre, destinoNombre});
+                MotorScript::procesarPeticionesObjetos();
+
+                // Recolectar y extraer subarboles persistentes/unicos/llevados antes de
+                // detener scripts y destruir el registro saliente.
+                std::vector<GameObject*> candidatos;
+                auto agregarCandidato = [&](GameObject* obj) {
+                    if (!obj || obj == contexto->registro().getRoot() ||
+                        !contexto->registro().contains(obj))
+                        return;
+                    if (std::find(candidatos.begin(), candidatos.end(), obj) == candidatos.end()) {
+                        candidatos.push_back(obj);
+                    }
+                };
+                for (GameObject* o : simEscenas.objetosPersistentes) agregarCandidato(o);
+                for (GameObject* o : simEscenas.objetosALlevar) agregarCandidato(o);
+                std::vector<GameObject*> raicesTransferir;
+                for (GameObject* c : candidatos) {
+                    if (!esDescendienteDeAlgunoSim(c, candidatos)) {
+                        raicesTransferir.push_back(c);
+                    }
+                }
+                std::unordered_set<GameObject*> conservados;
+                for (GameObject* r : raicesTransferir) {
+                    recolectarObjetosSubarbolSim(r, conservados);
+                }
+                std::vector<GameObject*> persistentesConservados;
+                for (GameObject* o : simEscenas.objetosPersistentes) {
+                    if (conservados.count(o) > 0) persistentesConservados.push_back(o);
+                }
+                std::vector<PersistenteUnicoSim> unicosConservados;
+                for (const PersistenteUnicoSim& u : simEscenas.persistentesUnicos) {
+                    if (conservados.count(u.objeto) > 0) unicosConservados.push_back(u);
+                }
+                simEscenas.objetosALlevar.clear();
+                simEscenas.objetosPersistentes.clear();
+                simEscenas.persistentesUnicos.clear();
+
+                std::vector<std::vector<std::unique_ptr<GameObject>>> transferidos;
+                transferidos.reserve(raicesTransferir.size());
+                for (GameObject* r : raicesTransferir) {
+                    auto sub = contexto->registro().takeSubtree(r);
+                    if (!sub.empty()) transferidos.push_back(std::move(sub));
+                }
+
+                detenerYDescargarScripts(f, /*finPartida=*/false, conservados);
                 tareasPrevias = ScriptRuntime::tareas().activas();
                 contexto = std::make_unique<ContextoEscena>(proyecto, destinoId);
+                simEscenas.registroActual = &contexto->registro();
+                simEscenas.editorActual = &contexto->editor();
                 simEscenas.actualizarActual(contexto->idEscena());
                 simEscenas.transiciones.push_back(simEscenas.actualNombre);
                 simEscenas.historial.push_back({f, origenNombre, origenId, simEscenas.actualNombre,
                                                 simEscenas.actualId, esRecarga ? "reload" : "load"});
-                MotorScript::inyectarServiciosScript(&audioHeadless, &contexto->registro(), &input);
-                cargarScriptsEscena(contexto->registro());
-                for (auto& inst : activos) {
-                    invocarCallbackSeguro(f, inst, "onStart", [&]() {
-                        ScriptRuntime::llamarInicio(inst.comp, inst.owner);
-                    });
+
+                // Descartar copias de disco de objetos mantenerUnico antes de restaurar
+                // persistentes y antes de compilar/iniciar scripts de duplicados.
+                for (const PersistenteUnicoSim& u : unicosConservados) {
+                    if (u.reemplazarCopiasPorNombre && !u.nombreOriginal.empty()) {
+                        std::vector<GameObject*> aBorrar;
+                        if (auto* lista = contexto->registro().getGameObjects();
+                            lista && !lista->isEmpty()) {
+                            for (auto* p = lista->first(); p != nullptr;
+                                 p = (p != lista->last()) ? lista->next(p) : nullptr) {
+                                GameObject* cand = p->getElement();
+                                if (cand && cand != contexto->registro().getRoot() &&
+                                    cand->getName() == u.nombreOriginal) {
+                                    aBorrar.push_back(cand);
+                                }
+                            }
+                        }
+                        for (GameObject* cand : aBorrar) {
+                            if (contexto->registro().contains(cand)) {
+                                contexto->editor().deleteGameObject(cand);
+                            }
+                        }
+                        continue;
+                    }
+                    if (u.escenaOrigenId != destinoId || u.idOriginal <= 0) continue;
+                    GameObject* dup = contexto->registro().getObjectByID(u.idOriginal);
+                    if (dup && dup != contexto->registro().getRoot()) {
+                        contexto->editor().deleteGameObject(dup);
+                    }
                 }
+
+                for (auto& sub : transferidos) {
+                    contexto->registro().restoreSubtree(std::move(sub),
+                                                        contexto->registro().getRoot());
+                }
+                for (GameObject* p : persistentesConservados) {
+                    if (p && contexto->registro().contains(p)) {
+                        simEscenas.objetosPersistentes.push_back(p);
+                    }
+                }
+                for (const PersistenteUnicoSim& u : unicosConservados) {
+                    if (u.objeto && contexto->registro().contains(u.objeto)) {
+                        simEscenas.persistentesUnicos.push_back(u);
+                    }
+                }
+
+                MotorScript::inyectarServiciosScript(&audioHeadless, &contexto->registro(), &input,
+                                                     &contexto->fisica(), &contexto->editor());
+                cargarScriptsEscena(contexto->registro());
+                iniciarScriptsPendientes(contexto->registro(), f);
                 MotorScript::procesarPeticionesObjetos();
+                AvisosEscenaScript::global().emitir(
+                    {AvisosEscenaScript::Aviso::CargarEscena, simEscenas.actualNombre, origenNombre});
+                MotorScript::procesarPeticionesObjetos();
+                sincronizarScriptsActivos(contexto->registro(), f);
+                MotorScript::procesarPeticionesObjetos();
+                actualizarUiSimulada(contexto->registro(), static_cast<float>(rw),
+                                     static_cast<float>(rh), {});
                 holdsActivos.clear();
             }
 
@@ -1375,18 +1824,36 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
         }
     }
 
+    // Capturar estado final de widgets solicitados en expect ANTES de detener/limpiar.
+    std::unordered_map<std::string, EstadoWidgetSim> widgetsFinales;
+    if (argumentos.contains("expect") && argumentos["expect"].is_object()) {
+        const auto& expPre = argumentos["expect"];
+        for (const char* campo : {"widgetText", "widgetVisible"}) {
+            if (expPre.contains(campo) && expPre[campo].is_object()) {
+                for (auto it = expPre[campo].begin(); it != expPre[campo].end(); ++it) {
+                    if (widgetsFinales.find(it.key()) == widgetsFinales.end()) {
+                        widgetsFinales[it.key()] = consultarWidgetEnEscena(registro, it.key());
+                    }
+                }
+            }
+        }
+    }
+
     audioHeadless.esperarPilaVacia();
     const std::string musicaActiva = obtenerMusicaActualAudio(audioHeadless);
     const bool musicaSonando = audioHeadless.musicaSonando();
 
+    MotorScript::esperarGuardadosUsuarioPendientes();
     {
         CapturaCoutGuard capturaStop;
-        detenerYDescargarScripts(frames);
+        detenerYDescargarScripts(frames, /*finPartida=*/true, {});
     }
     audioHeadless.detenerMusica(0.0f);
     audioHeadless.esperarPilaVacia();
     MotorScript::inyectarEscenasScript(nullptr);
     MotorScript::inyectarServiciosScript(nullptr, nullptr, nullptr);
+    DatosPartida::global().quitarOyentesDe(nullptr);
+    AvisosEscenaScript::global().quitarDe(nullptr);
     DatosPartida::global().limpiar();
 
     if (saveState) guardarEscena(*contexto, proyecto);
@@ -1481,6 +1948,103 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
                 }
                 if (!encontrado) {
                     fallosExp.push_back("no se encontro animador '" + clave + "'");
+                }
+            }
+        }
+        if (exp.contains("activeScene") && exp["activeScene"].is_string()) {
+            ++totalExp;
+            const std::string esperado = exp["activeScene"].get<std::string>();
+            if (simEscenas.actualNombre != esperado && simEscenas.actualId != esperado) {
+                fallosExp.push_back("activeScene actual '" + simEscenas.actualNombre + "' (" +
+                                    simEscenas.actualId + "), esperado '" + esperado + "'");
+            }
+        }
+        if (exp.contains("musicPlaying") && exp["musicPlaying"].is_boolean()) {
+            ++totalExp;
+            const bool esperado = exp["musicPlaying"].get<bool>();
+            if (musicaSonando != esperado) {
+                fallosExp.push_back(std::string("musicPlaying=") +
+                                    (musicaSonando ? "true" : "false") + ", esperado " +
+                                    (esperado ? "true" : "false"));
+            }
+        }
+        if (exp.contains("activeMusic") && exp["activeMusic"].is_string()) {
+            ++totalExp;
+            const std::string esperado = AssetPath::normalize(exp["activeMusic"].get<std::string>());
+            const std::string actualNorm = AssetPath::normalize(musicaActiva);
+            const bool coincide =
+                actualNorm == esperado ||
+                (!esperado.empty() && actualNorm.size() >= esperado.size() &&
+                 actualNorm.compare(actualNorm.size() - esperado.size(), esperado.size(),
+                                    esperado) == 0);
+            if (!coincide) {
+                fallosExp.push_back("activeMusic actual '" + actualNorm + "', esperado '" +
+                                    esperado + "'");
+            }
+        }
+        if (exp.contains("noRuntimeErrors") && exp["noRuntimeErrors"].is_boolean() &&
+            exp["noRuntimeErrors"].get<bool>()) {
+            ++totalExp;
+            if (!erroresRuntime.empty()) {
+                fallosExp.push_back("Se esperaban 0 errores de runtime, hubo " +
+                                    std::to_string(erroresRuntime.size()));
+            }
+        }
+        if (exp.contains("partida") && exp["partida"].is_object()) {
+            for (auto it = exp["partida"].begin(); it != exp["partida"].end(); ++it) {
+                ++totalExp;
+                const std::string& clave = it.key();
+                const auto& esperado = it.value();
+                if (esperado.is_null()) {
+                    if (mapaPartida.contains(clave)) {
+                        fallosExp.push_back("partida['" + clave + "'] existe, se esperaba ausente");
+                    }
+                    continue;
+                }
+                if (!mapaPartida.contains(clave)) {
+                    fallosExp.push_back("partida['" + clave + "'] no existe, esperado " +
+                                        esperado.dump());
+                    continue;
+                }
+                const auto& actual = mapaPartida[clave];
+                bool igual = false;
+                if (esperado.is_number() && actual.is_number()) {
+                    igual = std::abs(actual.get<double>() - esperado.get<double>()) <= 1e-4;
+                } else {
+                    igual = (actual == esperado);
+                }
+                if (!igual) {
+                    fallosExp.push_back("partida['" + clave + "']=" + actual.dump() +
+                                        ", esperado " + esperado.dump());
+                }
+            }
+        }
+        if (exp.contains("widgetText") && exp["widgetText"].is_object()) {
+            for (auto it = exp["widgetText"].begin(); it != exp["widgetText"].end(); ++it) {
+                ++totalExp;
+                const std::string& wid = it.key();
+                const std::string esperado = it.value().is_string() ? it.value().get<std::string>() : "";
+                const auto fit = widgetsFinales.find(wid);
+                if (fit == widgetsFinales.end() || !fit->second.encontrado) {
+                    fallosExp.push_back("widget '" + wid + "' no encontrado");
+                } else if (fit->second.texto != esperado) {
+                    fallosExp.push_back("widgetText['" + wid + "']='" + fit->second.texto +
+                                        "', esperado '" + esperado + "'");
+                }
+            }
+        }
+        if (exp.contains("widgetVisible") && exp["widgetVisible"].is_object()) {
+            for (auto it = exp["widgetVisible"].begin(); it != exp["widgetVisible"].end(); ++it) {
+                ++totalExp;
+                const std::string& wid = it.key();
+                const bool esperado = it.value().is_boolean() && it.value().get<bool>();
+                const auto fit = widgetsFinales.find(wid);
+                if (fit == widgetsFinales.end() || !fit->second.encontrado) {
+                    fallosExp.push_back("widget '" + wid + "' no encontrado");
+                } else if (fit->second.visible != esperado) {
+                    fallosExp.push_back("widgetVisible['" + wid + "']=" +
+                                        std::string(fit->second.visible ? "true" : "false") +
+                                        ", esperado " + (esperado ? "true" : "false"));
                 }
             }
         }

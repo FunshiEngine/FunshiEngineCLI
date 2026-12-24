@@ -78,6 +78,7 @@ public:
 
     SceneRegistry& registro();
     EditorController& editor();
+    PhysicsEngine& fisica() { return estado_->physics; }
     SceneSerializer& serializer() { return estado_->serializer; }
 
     const std::string& prefijoEscena() const noexcept { return estado_->prefijoEscena; }

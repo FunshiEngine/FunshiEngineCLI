@@ -152,6 +152,7 @@ bool esComandoMutadorEscena(ComandoCLI cmd) noexcept {
         case ComandoCLI::EscenaObjetoBorrar:
         case ComandoCLI::EscenaObjetosBorrar:
         case ComandoCLI::EscenaObjetoClonar:
+        case ComandoCLI::EscenaObjetoCopiarAEscena:
         case ComandoCLI::EscenaObjetoSetTransform:
         case ComandoCLI::EscenaObjetoSetComponente:
         case ComandoCLI::EscenaObjetoSetPadre:
@@ -202,6 +203,7 @@ bool esComandoConContextoEscena(ComandoCLI cmd) noexcept {
         case ComandoCLI::EscenaObjetoAgregarComponentes:
         case ComandoCLI::EscenaObjetoQuitarComponentes:
         case ComandoCLI::EscenaObjetoClonar:
+        case ComandoCLI::EscenaObjetoCopiarAEscena:
         case ComandoCLI::EscenaObjetoQuitarComponente:
         case ComandoCLI::EscenaObjetoDesvincularPadre:
         case ComandoCLI::EscenaObjetoSetTag:
@@ -411,6 +413,8 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return escenaObjetoQuitarComponentes(argumentos);
             case ComandoCLI::EscenaObjetoClonar:
                 return escenaObjetoClonar(argumentos);
+            case ComandoCLI::EscenaObjetoCopiarAEscena:
+                return escenaObjetoCopiarAEscena(argumentos);
             case ComandoCLI::EscenaObjetoQuitarComponente:
                 return escenaObjetoQuitarComponente(argumentos);
             case ComandoCLI::EscenaObjetoDesvincularPadre:

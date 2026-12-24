@@ -66,6 +66,7 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"scene.object.addcomponents", ComandoCLI::EscenaObjetoAgregarComponentes},
         {"scene.object.removecomponents", ComandoCLI::EscenaObjetoQuitarComponentes},
         {"scene.object.clone", ComandoCLI::EscenaObjetoClonar},
+        {"scene.object.copy_to_scene", ComandoCLI::EscenaObjetoCopiarAEscena},
         {"scene.object.removecomponent", ComandoCLI::EscenaObjetoQuitarComponente},
         {"scene.object.unparent", ComandoCLI::EscenaObjetoDesvincularPadre},
         {"scene.object.settag", ComandoCLI::EscenaObjetoSetTag},
@@ -130,6 +131,7 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"asset.shader.validate", ComandoCLI::AssetShaderValidar},
         {"script.list", ComandoCLI::ScriptListar},
         {"script.compile", ComandoCLI::ScriptCompilar},
+        {"script.compile_all", ComandoCLI::ScriptCompilar},
         {"scene.script.compile", ComandoCLI::EscenaScriptCompilar},
         {"scene.script.reload", ComandoCLI::EscenaScriptRecargar},
         {"scene.undo", ComandoCLI::EscenaUndo},
@@ -249,6 +251,7 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::EscenaObjetoAgregarComponentes: return "scene.object.addcomponents";
         case ComandoCLI::EscenaObjetoQuitarComponentes: return "scene.object.removecomponents";
         case ComandoCLI::EscenaObjetoClonar: return "scene.object.clone";
+        case ComandoCLI::EscenaObjetoCopiarAEscena: return "scene.object.copy_to_scene";
         case ComandoCLI::EscenaObjetoQuitarComponente: return "scene.object.removecomponent";
         case ComandoCLI::EscenaObjetoDesvincularPadre: return "scene.object.unparent";
         case ComandoCLI::EscenaObjetoSetTag: return "scene.object.settag";
@@ -426,6 +429,7 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::EscenaObjetoAgregarComponentes,
         ComandoCLI::EscenaObjetoQuitarComponentes,
         ComandoCLI::EscenaObjetoClonar,
+        ComandoCLI::EscenaObjetoCopiarAEscena,
         ComandoCLI::EscenaObjetoQuitarComponente,
         ComandoCLI::EscenaObjetoDesvincularPadre,
         ComandoCLI::EscenaObjetoSetTag,

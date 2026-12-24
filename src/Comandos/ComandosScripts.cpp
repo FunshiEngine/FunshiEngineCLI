@@ -19,6 +19,7 @@
 #include "Comandos/ComandosScripts.h"
 
 #include <Assets/AssetPath.h>
+#include <Behaviour/Backends/BackendScript.h>
 #include <Behaviour/ScriptRuntime.h>
 #include <Configuracion/ProjectManager.h>
 #include <Configuracion/ProjectPaths.h>
@@ -127,10 +128,31 @@ ResultadoComando scriptCompilar(const nlohmann::json& argumentosIn) {
     ResultadoComando resultado;
     if (!resolverProyectoDesdeArgs(argumentos, nombreProyecto, resultado)) return resultado;
 
+    std::string errorArgs;
+    if (!validarArgumentos(argumentos,
+                           {{"path", false, nlohmann::json::value_t::string},
+                            {"strict", false, nlohmann::json::value_t::boolean},
+                            {"warningsAsErrors", false, nlohmann::json::value_t::boolean},
+                            {"captureWarnings", false, nlohmann::json::value_t::boolean}},
+                           errorArgs)) {
+        registrarErrorUso("invalid_request", errorArgs);
+        return ResultadoComando::fallo("invalid_request", errorArgs, codigosSalida::kErrorUso);
+    }
+
     const std::string filtro = argumentos.value("path", std::string());
+    const bool estricto = argumentos.value("strict", false) ||
+                          argumentos.value("warningsAsErrors", false);
+    const bool capturarWarnings =
+        argumentos.value("captureWarnings", false) || estricto;
+    OpcionesCompilacionScript opciones;
+    opciones.estricto = estricto;
+    opciones.capturarWarnings = capturarWarnings;
+
     const fs::path raizProyecto(ProjectPaths::directorioProyecto(nombreProyecto));
     std::error_code ec;
     nlohmann::json results = nlohmann::json::array();
+    nlohmann::json warningsList = nlohmann::json::array();
+    nlohmann::json errorsList = nlohmann::json::array();
     int compiled = 0, failed = 0, skipped = 0;
 
     for (const fs::path& p : recolectarScriptsProyecto(nombreProyecto, filtro)) {
@@ -140,28 +162,55 @@ ResultadoComando scriptCompilar(const nlohmann::json& argumentosIn) {
         const std::string className = AssetPath::basename(sourcePath);
         ComportamientoCargado comportamiento;
         std::string compileError;
-        if (ScriptRuntime::compilarYCargar(sourcePath, className, comportamiento, compileError)) {
+        std::string compileWarnings;
+        if (ScriptRuntime::compilarYCargar(sourcePath, className, comportamiento,
+                                           compileError, opciones,
+                                           capturarWarnings ? &compileWarnings : nullptr)) {
             ScriptRuntime::descargar(comportamiento);
-            results.push_back({{"file", p.filename().string()},
-                               {"path", relPath},
-                               {"language", lenguajeDesdeExt(ext)},
-                               {"status", "ok"},
-                               {"message", "Compilado y cargado correctamente"}});
+            nlohmann::json item = {
+                {"file", p.filename().string()},
+                {"path", relPath},
+                {"language", lenguajeDesdeExt(ext)},
+                {"status", "ok"},
+                {"message", "Compilado y cargado correctamente"},
+                {"warnings", compileWarnings},
+            };
+            if (!compileWarnings.empty()) {
+                warningsList.push_back({{"path", relPath}, {"warnings", compileWarnings}});
+            }
+            results.push_back(std::move(item));
             compiled++;
         } else {
             results.push_back({{"file", p.filename().string()},
                                {"path", relPath},
                                {"language", lenguajeDesdeExt(ext)},
                                {"status", "error"},
-                               {"message", compileError}});
+                               {"message", compileError},
+                               {"warnings", compileWarnings}});
+            errorsList.push_back({{"path", relPath}, {"error", compileError}});
             failed++;
         }
     }
+
+    if (estricto && failed > 0) {
+        std::string resumen = "Compilacion estricta fallida (" + std::to_string(failed) +
+                              " error(es), " + std::to_string(compiled) + " compilado(s)):";
+        for (const auto& e : errorsList) {
+            resumen += "\n- " + e.value("path", std::string()) + ": " +
+                       e.value("error", std::string());
+        }
+        return ResultadoComando::fallo("compile_failed", resumen, codigosSalida::kFalloGeneral);
+    }
+
     return ResultadoComando::exito({
         {"project", nombreProyecto},
+        {"strict", estricto},
         {"compiled", compiled},
         {"failed", failed},
         {"skipped", skipped},
+        {"warningCount", static_cast<int>(warningsList.size())},
+        {"warnings", std::move(warningsList)},
+        {"errors", std::move(errorsList)},
         {"results", std::move(results)}
     });
 }
