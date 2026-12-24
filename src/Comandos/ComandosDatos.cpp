@@ -338,8 +338,8 @@ ResultadoComando datosCopiar(const nlohmann::json& argumentosIn) {
     Copiados copiados;
     if (!copiarArbol(origen, destino, pisar, copiados, error))
         return falloOperacion("copy_failed", error, codigosSalida::kFalloEscritura);
-    registrarEvento("Datos copiados", relativaA(baseOrigen, origen) + " -> " +
-                                          relativaA(baseDestino, destino));
+    registrarEvento("Datos copiados: " + relativaA(baseOrigen, origen) + " -> " +
+                    relativaA(baseDestino, destino));
     return ResultadoComando::exito({{"from", argumentos["from"]},
                                     {"to", argumentos["to"]},
                                     {"source", relativaA(baseOrigen, origen)},

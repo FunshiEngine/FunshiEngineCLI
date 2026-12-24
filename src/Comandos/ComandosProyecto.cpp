@@ -210,7 +210,7 @@ ResultadoComando proyectoConfigEscribir(const nlohmann::json& argumentosIn) {
     }
     if (cambiados.empty()) return falloUso("No hay nada que cambiar (ver help project.config.set)");
     ConfigPersistence::guardarProyecto(config, nombreProyecto);
-    registrarEvento("Configuracion del proyecto", nombreProyecto + ": " + cambiados.dump());
+    registrarEvento("Configuracion del proyecto: " + cambiados.dump(), nombreProyecto);
     return ResultadoComando::exito({{"name", nombreProyecto},
                                     {"changed", std::move(cambiados)},
                                     {"camaraActivaId", config.camaraActivaId},
