@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.18)
 
-project(FunshiEngineCLI VERSION 0.6.11 LANGUAGES C CXX)
+project(FunshiEngineCLI VERSION 0.6.12 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

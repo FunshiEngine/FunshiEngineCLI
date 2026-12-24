@@ -75,6 +75,9 @@ ResultadoComando escenaObjetoQuitarComponentes(const nlohmann::json& argumentos)
 // scene.object.clone: clona un objeto existente con sus componentes.
 ResultadoComando escenaObjetoClonar(const nlohmann::json& argumentos);
 
+// scene.object.copy_to_scene: copia un objeto o subarbol completo entre escenas.
+ResultadoComando escenaObjetoCopiarAEscena(const nlohmann::json& argumentos);
+
 // scene.object.removecomponent: quita un componente de un objeto.
 ResultadoComando escenaObjetoQuitarComponente(const nlohmann::json& argumentos);
 

@@ -428,14 +428,26 @@ ResultadoComando proyectoSrcRenombrar(const nlohmann::json& argumentosIn) {
 
 namespace {
 
+bool validarScopeSave(const std::string& scope, std::string& errorOut) {
+    if (scope.empty() || scope == "user" || scope == "memory") return true;
+    errorOut = "'scope' debe ser 'user' o 'memory' (recibido: '" + scope + "')";
+    return false;
+}
+
 fs::path resolverDirectorioSaveLocal(const std::string& nombreProyecto,
-                                     const std::string& saveDirExplicito) {
-    if (!saveDirExplicito.empty()) return fs::path(saveDirExplicito);
-    if (const char* envSave = std::getenv("FUNSHI_SAVE_DIR");
-        envSave && envSave[0] != '\0') {
-        return fs::path(envSave);
+                                     const std::string& saveDirExplicito,
+                                     const std::string& scope,
+                                     std::string& scopeEfectivoOut) {
+    if (!saveDirExplicito.empty()) {
+        scopeEfectivoOut = "custom";
+        return fs::u8path(saveDirExplicito);
     }
-    return fs::path(ProjectPaths::directorioMemory(nombreProyecto)) / "Saves";
+    if (scope == "memory") {
+        scopeEfectivoOut = "memory";
+        return fs::u8path(ProjectPaths::directorioMemory(nombreProyecto)) / "Saves";
+    }
+    scopeEfectivoOut = "user";
+    return fs::u8path(ProjectPaths::directorioGuardadoJuego(nombreProyecto));
 }
 
 bool validarNombreArchivoSave(const std::string& nombre, std::string& errorOut) {
@@ -496,11 +508,18 @@ ResultadoComando proyectoSaveLeer(const nlohmann::json& argumentosIn) {
     if (!validarArgumentos(argumentos,
                            {{"file", false, nlohmann::json::value_t::string},
                             {"saveDir", false, nlohmann::json::value_t::string},
+                            {"scope", false, nlohmann::json::value_t::string},
                             {"target", false, nlohmann::json::value_t::string},
                             {"android", false, nlohmann::json::value_t::boolean},
                             {"packageName", false, nlohmann::json::value_t::string},
                             {"serial", false, nlohmann::json::value_t::string}},
                            error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    const std::string scopePedido = argumentos.value("scope", std::string("user"));
+    if (!validarScopeSave(scopePedido, error)) {
         registrarErrorUso("invalid_request", error);
         return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
     }
@@ -575,8 +594,10 @@ ResultadoComando proyectoSaveLeer(const nlohmann::json& argumentosIn) {
         });
     }
 
+    std::string scopeEfectivo;
     const fs::path dirSave = resolverDirectorioSaveLocal(
-        nombreProyecto, argumentos.value("saveDir", std::string()));
+        nombreProyecto, argumentos.value("saveDir", std::string()),
+        scopePedido, scopeEfectivo);
     if (archivo.empty()) {
         nlohmann::json lista = nlohmann::json::array();
         if (fs::is_directory(dirSave, ec)) {
@@ -589,7 +610,8 @@ ResultadoComando proyectoSaveLeer(const nlohmann::json& argumentosIn) {
         return ResultadoComando::exito({
             {"project", nombreProyecto},
             {"android", false},
-            {"saveDir", dirSave.string()},
+            {"scope", scopeEfectivo},
+            {"saveDir", dirSave.u8string()},
             {"count", lista.size()},
             {"files", std::move(lista)},
         });
@@ -602,7 +624,8 @@ ResultadoComando proyectoSaveLeer(const nlohmann::json& argumentosIn) {
         return ResultadoComando::exito({
             {"project", nombreProyecto},
             {"android", false},
-            {"saveDir", dirSave.string()},
+            {"scope", scopeEfectivo},
+            {"saveDir", dirSave.u8string()},
             {"file", archivo},
             {"exists", false},
             {"content", ""},
@@ -614,7 +637,8 @@ ResultadoComando proyectoSaveLeer(const nlohmann::json& argumentosIn) {
     return ResultadoComando::exito({
         {"project", nombreProyecto},
         {"android", false},
-        {"saveDir", dirSave.string()},
+        {"scope", scopeEfectivo},
+        {"saveDir", dirSave.u8string()},
         {"file", archivo},
         {"exists", true},
         {"content", ss.str()},
@@ -632,11 +656,18 @@ ResultadoComando proyectoSaveEscribir(const nlohmann::json& argumentosIn) {
                            {{"file", true, nlohmann::json::value_t::string},
                             {"content", true, nlohmann::json::value_t::string},
                             {"saveDir", false, nlohmann::json::value_t::string},
+                            {"scope", false, nlohmann::json::value_t::string},
                             {"target", false, nlohmann::json::value_t::string},
                             {"android", false, nlohmann::json::value_t::boolean},
                             {"packageName", false, nlohmann::json::value_t::string},
                             {"serial", false, nlohmann::json::value_t::string}},
                            error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    const std::string scopePedido = argumentos.value("scope", std::string("user"));
+    if (!validarScopeSave(scopePedido, error)) {
         registrarErrorUso("invalid_request", error);
         return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
     }
@@ -697,8 +728,10 @@ ResultadoComando proyectoSaveEscribir(const nlohmann::json& argumentosIn) {
         });
     }
 
+    std::string scopeEfectivo;
     const fs::path dirSave = resolverDirectorioSaveLocal(
-        nombreProyecto, argumentos.value("saveDir", std::string()));
+        nombreProyecto, argumentos.value("saveDir", std::string()),
+        scopePedido, scopeEfectivo);
     const fs::path ruta = dirSave / archivo;
     ResultadoComando errRuta;
     if (!rutaSegura(dirSave, ruta, "La ruta intenta escapar de saveDir", errRuta)) return errRuta;
@@ -706,16 +739,17 @@ ResultadoComando proyectoSaveEscribir(const nlohmann::json& argumentosIn) {
     std::ofstream out(ruta, std::ios::binary | std::ios::trunc);
     if (!out) {
         return ResultadoComando::fallo("save_write_failed",
-                                       "No se pudo escribir " + ruta.string(),
+                                       "No se pudo escribir " + ruta.u8string(),
                                        codigosSalida::kFalloEscritura);
     }
     out.write(contenido.data(), static_cast<std::streamsize>(contenido.size()));
     return ResultadoComando::exito({
         {"project", nombreProyecto},
         {"android", false},
-        {"saveDir", dirSave.string()},
+        {"scope", scopeEfectivo},
+        {"saveDir", dirSave.u8string()},
         {"file", archivo},
-        {"path", ruta.string()},
+        {"path", ruta.u8string()},
         {"written", true},
         {"bytesWritten", static_cast<long long>(contenido.size())},
     });
@@ -731,11 +765,18 @@ ResultadoComando proyectoSaveLimpiar(const nlohmann::json& argumentosIn) {
     if (!validarArgumentos(argumentos,
                            {{"file", false, nlohmann::json::value_t::string},
                             {"saveDir", false, nlohmann::json::value_t::string},
+                            {"scope", false, nlohmann::json::value_t::string},
                             {"target", false, nlohmann::json::value_t::string},
                             {"android", false, nlohmann::json::value_t::boolean},
                             {"packageName", false, nlohmann::json::value_t::string},
                             {"serial", false, nlohmann::json::value_t::string}},
                            error)) {
+        registrarErrorUso("invalid_request", error);
+        return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
+    }
+
+    const std::string scopePedido = argumentos.value("scope", std::string("user"));
+    if (!validarScopeSave(scopePedido, error)) {
         registrarErrorUso("invalid_request", error);
         return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
     }
@@ -781,8 +822,10 @@ ResultadoComando proyectoSaveLimpiar(const nlohmann::json& argumentosIn) {
         });
     }
 
+    std::string scopeEfectivo;
     const fs::path dirSave = resolverDirectorioSaveLocal(
-        nombreProyecto, argumentos.value("saveDir", std::string()));
+        nombreProyecto, argumentos.value("saveDir", std::string()),
+        scopePedido, scopeEfectivo);
     int borrados = 0;
     if (!archivo.empty()) {
         const fs::path ruta = dirSave / archivo;
@@ -798,7 +841,8 @@ ResultadoComando proyectoSaveLimpiar(const nlohmann::json& argumentosIn) {
     return ResultadoComando::exito({
         {"project", nombreProyecto},
         {"android", false},
-        {"saveDir", dirSave.string()},
+        {"scope", scopeEfectivo},
+        {"saveDir", dirSave.u8string()},
         {"file", archivo},
         {"removed", borrados},
         {"cleared", true},

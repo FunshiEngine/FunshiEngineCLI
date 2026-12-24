@@ -598,6 +598,249 @@ extern "C" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAM
     r = env.ejecutar("ms_scenes_delete",
                      solicitudJson("scenes.delete", {{"project", proy}, {"name", "Juego"}}), rc);
     CHECK(esRespuestaOk(r) && r["result"]["deleted"].get<bool>(), "ms: scenes.delete Juego ok");
+
+    // 12. T-P3-C2: script.compile_all (alias + command.schema + captureWarnings + strict).
+    {
+        r = env.ejecutar("ms_schema_compile_all",
+                         solicitudJson("command.schema", {{"command", "script.compile_all"}}), rc);
+        CHECK(esRespuestaOk(r) && r["result"].value("command", "") == "script.compile",
+              "ms: command.schema resuelve alias script.compile_all: " + r.dump());
+
+        const std::string srcWarn =
+            "#include \"Behaviour/IScriptBehaviour.h\"\n"
+            "class WarnScript : public IScriptBehaviour {\n"
+            "public:\n"
+            "    void onStart(GameObject*) override {}\n"
+            "    void onUpdate(GameObject*, float) override { int sinUsar = 7; }\n"
+            "};\n"
+            "extern \"C\" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAMIENTO(\n"
+            "    const MotorScript::ApiScriptGameObject*) { return new WarnScript(); }\n";
+        r = env.ejecutar("ms_write_warn_script",
+                         solicitudJson("project.src.write",
+                                       {{"project", proy},
+                                        {"path", "Assets/Scripts/WarnScript.cpp"},
+                                        {"content", srcWarn}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "ms: script con warning creado");
+
+        r = env.ejecutar("ms_compile_warn",
+                         solicitudJson("script.compile_all",
+                                       {{"project", proy},
+                                        {"path", "Assets/Scripts/WarnScript.cpp"},
+                                        {"captureWarnings", true}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"].value("compiled", 0) == 1 &&
+                  r["result"].value("warningCount", 0) >= 1,
+              "ms: script.compile_all captureWarnings captura warning: " + r.dump());
+
+        r = env.ejecutar("ms_compile_strict",
+                         solicitudJson("script.compile_all",
+                                       {{"project", proy},
+                                        {"path", "Assets/Scripts/WarnScript.cpp"},
+                                        {"strict", true}}),
+                         rc);
+        CHECK(!esRespuestaOk(r) && codigoError(r) == "compile_failed",
+              "ms: script.compile_all strict=true falla ante warning: " + r.dump());
+
+        r = env.ejecutar("ms_del_warn_script",
+                         solicitudJson("script.delete",
+                                       {{"project", proy}, {"path", "Assets/Scripts/WarnScript.cpp"}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "ms: script con warning eliminado");
+    }
+
+    // 13. T-P3-C3: scene.object.copy_to_scene (subarbol, replaceExistingByName, includeChildren=false, id=0 error).
+    {
+        r = env.ejecutar("ms_copy_esc_dst",
+                         solicitudJson("scenes.create", {{"project", proy}, {"name", "ArenaCopia"}}), rc);
+        CHECK(esRespuestaOk(r), "ms: escena ArenaCopia creada");
+
+        r = env.ejecutar("ms_copy_padre",
+                         solicitudJson("scene.object.create",
+                                       {{"project", proy},
+                                        {"scene", "MenuPrincipal"},
+                                        {"name", "FondoCompartido_Arena"},
+                                        {"tag", "Escenario"}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "ms: objeto padre creado en MenuPrincipal");
+        const int padreId = r["result"]["id"].get<int>();
+
+        r = env.ejecutar("ms_copy_hijo",
+                         solicitudJson("scene.object.create",
+                                       {{"project", proy},
+                                        {"scene", "MenuPrincipal"},
+                                        {"name", "BrilloIzq"},
+                                        {"parentId", padreId}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "ms: objeto hijo creado en MenuPrincipal");
+
+        r = env.ejecutar("ms_copy_subarbol",
+                         solicitudJson("scene.object.copy_to_scene",
+                                       {{"project", proy},
+                                        {"sourceScene", "MenuPrincipal"},
+                                        {"targetScene", "ArenaCopia"},
+                                        {"id", padreId}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"].value("copiedCount", 0) == 2 &&
+                  r["result"].value("replacedCount", 0) == 0 &&
+                  r["result"]["idMap"].size() == 2,
+              "ms: scene.object.copy_to_scene copia subarbol completo: " + r.dump());
+
+        r = env.ejecutar("ms_copy_replace",
+                         solicitudJson("scene.object.copy_to_scene",
+                                       {{"project", proy},
+                                        {"sourceScene", "MenuPrincipal"},
+                                        {"targetScene", "ArenaCopia"},
+                                        {"name", "FondoCompartido_Arena"},
+                                        {"includeChildren", false},
+                                        {"replaceExistingByName", true}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"].value("copiedCount", 0) == 1 &&
+                  r["result"].value("replacedCount", 0) == 1,
+              "ms: scene.object.copy_to_scene replaceExistingByName ok: " + r.dump());
+
+        r = env.ejecutar("ms_copy_root_err",
+                         solicitudJson("scene.object.copy_to_scene",
+                                       {{"project", proy},
+                                        {"sourceScene", "MenuPrincipal"},
+                                        {"targetScene", "ArenaCopia"},
+                                        {"id", 0}}),
+                         rc);
+        CHECK(!esRespuestaOk(r), "ms: scene.object.copy_to_scene rechaza id=0");
+    }
+
+    // 14. T-P3-C1: scene.simulate paridad SDK v33+ (mantenerUnico, onEnable/onDisable,
+    //     AvisosEscenaScript, guardarEnUsuario aislado y nuevas aserciones expect).
+    {
+        const std::string proySim = "SimSdkV33Test";
+        r = env.ejecutar("sim33_create", solicitudJson("project.create", {{"name", proySim}}), rc);
+        CHECK(esRespuestaOk(r), "sim33: proyecto creado");
+
+        r = env.ejecutar("sim33_esc_dest",
+                         solicitudJson("scenes.create", {{"project", proySim}, {"name", "Destino"}}), rc);
+        CHECK(esRespuestaOk(r), "sim33: escena Destino creada");
+
+        const std::string srcPersist =
+            "#include \"Behaviour/IScriptBehaviour.h\"\n"
+            "#include <string>\n"
+            "class GestorPersistente : public IScriptBehaviour {\n"
+            "    int enables_ = 0;\n"
+            "    int disables_ = 0;\n"
+            "    int cargas_ = 0;\n"
+            "    int descargas_ = 0;\n"
+            "    int frames_ = 0;\n"
+            "    bool cargoDestino_ = false;\n"
+            "    int subCarga_ = 0;\n"
+            "    int subDescarga_ = 0;\n"
+            "public:\n"
+            "    void onStart(GameObject* self) override {\n"
+            "        escenas().mantenerUnico(self, \"gestor_unico\", true);\n"
+            "        partida().fijar(\"persistente_ok\", escenas().esPersistente(self) ? \"1\" : \"0\");\n"
+            "        subCarga_ = escenas().alCargarEscena([this](const std::string& esc, const std::string&) {\n"
+            "            ++cargas_;\n"
+            "            partida().fijar(\"ultima_cargada\", esc);\n"
+            "            partida().fijar(\"cargas\", std::to_string(cargas_));\n"
+            "        });\n"
+            "        subDescarga_ = escenas().alDescargarEscena([this](const std::string&, const std::string&) {\n"
+            "            ++descargas_;\n"
+            "            partida().fijar(\"descargas\", std::to_string(descargas_));\n"
+            "        });\n"
+            "        partida().guardarEnUsuario(\"progreso_sim.txt\");\n"
+            "    }\n"
+            "    void onEnable(GameObject*) override {\n"
+            "        ++enables_;\n"
+            "        partida().fijar(\"enables\", std::to_string(enables_));\n"
+            "    }\n"
+            "    void onDisable(GameObject*) override {\n"
+            "        ++disables_;\n"
+            "        partida().fijar(\"disables\", std::to_string(disables_));\n"
+            "    }\n"
+            "    void onUpdate(GameObject*, float) override {\n"
+            "        ++frames_;\n"
+            "        if (frames_ == 2 && !cargoDestino_) {\n"
+            "            cargoDestino_ = true;\n"
+            "            escenas().cargar(\"Destino\");\n"
+            "        }\n"
+            "    }\n"
+            "    void onStop(GameObject*) override {\n"
+            "        escenas().quitarOyente(subCarga_);\n"
+            "        escenas().quitarOyente(subDescarga_);\n"
+            "    }\n"
+            "};\n"
+            "extern \"C\" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAMIENTO(\n"
+            "    const MotorScript::ApiScriptGameObject*) { return new GestorPersistente(); }\n";
+
+        r = env.ejecutar("sim33_write_script",
+                         solicitudJson("project.src.write",
+                                       {{"project", proySim},
+                                        {"path", "Scripts/GestorPersistente.cpp"},
+                                        {"content", srcPersist}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "sim33: script GestorPersistente escrito");
+
+        // Crear objeto Gestor en escena principal Y un duplicado en Destino para validar deduplicacion.
+        r = env.ejecutar("sim33_obj_p",
+                         solicitudJson("scene.object.create",
+                                       {{"project", proySim},
+                                        {"name", "Gestor"},
+                                        {"components",
+                                         {{{"componentType", "Script"},
+                                           {"value", "Scripts/GestorPersistente.cpp"}}}}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "sim33: Gestor con Script creado en principal: " + r.dump());
+
+        r = env.ejecutar("sim33_dup_dest",
+                         solicitudJson("scene.object.create",
+                                       {{"project", proySim},
+                                        {"scene", "Destino"},
+                                        {"name", "Gestor"}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "sim33: copia Gestor creada en Destino");
+
+        // Agregar Canvas con TextoUI visible en Destino para probar expect.widgetText y widgetVisible.
+        r = env.ejecutar("sim33_canvas",
+                         solicitudJson("scene.canvas.element.add",
+                                       {{"project", proySim},
+                                        {"scene", "Destino"},
+                                        {"type", "canvas"},
+                                        {"name", "HudDestino"}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "sim33: Canvas creado en Destino");
+
+        r = env.ejecutar("sim33_lbl",
+                         solicitudJson("scene.canvas.element.add",
+                                       {{"project", proySim},
+                                        {"scene", "Destino"},
+                                        {"type", "text"},
+                                        {"name", "lbl_estado"},
+                                        {"text", "Listo en Destino"}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "sim33: lbl_estado creado en Destino");
+
+        const fs::path saveAislado = env.tmp / "sim33_saves";
+        r = env.ejecutar("sim33_run",
+                         solicitudJson("scene.simulate",
+                                       {{"project", proySim},
+                                        {"frames", 10},
+                                        {"saveDir", saveAislado.string()},
+                                        {"expect",
+                                         {{"activeScene", "Destino"},
+                                          {"noRuntimeErrors", true},
+                                          {"musicPlaying", false},
+                                          {"partida",
+                                           {{"persistente_ok", "1"},
+                                            {"ultima_cargada", "Destino"},
+                                            {"enables", "1"}}},
+                                          {"widgetText", {{"lbl_estado", "Listo en Destino"}}},
+                                          {"widgetVisible", {{"lbl_estado", true}}}}}}),
+                         rc);
+        CHECK(esRespuestaOk(r) &&
+                  r["result"]["expectations"].value("passed", false) &&
+                  r["result"]["activeScene"].value("name", "") == "Destino",
+              "sim33: scene.simulate SDK v33+ y expect pasaron: " + r.dump());
+        CHECK(fs::exists(saveAislado / "progreso_sim.txt"),
+              "sim33: guardarEnUsuario escribio dentro de saveDir aislado");
+    }
 }
 
 }  // namespace pruebas_cli

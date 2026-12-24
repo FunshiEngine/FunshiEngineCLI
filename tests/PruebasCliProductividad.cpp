@@ -310,6 +310,36 @@ void probarProductividadYAndroid(const EntornoAislado& env) {
             rc);
         CHECK(rc == 0 && esRespuestaOk(r) && !resObj(r).value("exists", true),
               "prod: project.save.get reporta exists=false tras clear");
+        CHECK(resObj(r).value("scope", std::string()) == "user",
+              "prod: project.save.get usa scope=user por defecto");
+
+        // Ambito memory queda aislado en Memory/Saves y scope invalido devuelve invalid_request.
+        r = env.ejecutar(
+            "prod_save_mem_set",
+            solicitudJson("project.save.set",
+                          {{"project", proyecto},
+                           {"scope", "memory"},
+                           {"file", "legacy.txt"},
+                           {"content", "ok=1\n"}}),
+            rc);
+        CHECK(rc == 0 && esRespuestaOk(r) && resObj(r).value("scope", std::string()) == "memory",
+              "prod: project.save.set con scope=memory ok");
+
+        r = env.ejecutar(
+            "prod_save_user_isolated",
+            solicitudJson("project.save.get",
+                          {{"project", proyecto}, {"scope", "user"}, {"file", "legacy.txt"}}),
+            rc);
+        CHECK(rc == 0 && esRespuestaOk(r) && !resObj(r).value("exists", true),
+              "prod: scope=user no mezcla archivos de scope=memory");
+
+        r = env.ejecutar(
+            "prod_save_scope_bad",
+            solicitudJson("project.save.get",
+                          {{"project", proyecto}, {"scope", "invalido"}}),
+            rc);
+        CHECK(rc != 0 && codigoError(r) == "invalid_request",
+              "prod: project.save.get rechaza scope invalido");
     }
 
     // 5. export.inspect sobre un directorio exportado sintético con dotfile y asset faltante.
