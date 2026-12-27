@@ -10,6 +10,8 @@
 
 #include <Assets/AssetPath.h>
 #include <Audio/AudioEngine.h>
+#include <Audio/IAudioBackend.h>
+#include <Audio/IMusicaBackend.h>
 #include <Behaviour/AvisosEscenaScript.h>
 #include <Behaviour/DatosPartida.h>
 #include <Behaviour/IScriptBehaviour.h>
@@ -165,6 +167,74 @@ void agregarPunteroEntradaUI(T& entrada, int id, float x, float y, bool pulsado,
         (void)clic;
     }
 }
+
+// Backend de audio headless para scene.simulate: no requiere hardware pero
+// implementa IAudioBackend e IMusicaBackend para que GestorMusica reporte
+// fielmente musicPlaying y activeMusic (incluyendo fundidos y bucle).
+class BackendAudioSimulado final : public IAudioBackend, public IMusicaBackend {
+public:
+    bool iniciar() override { return true; }
+    void cerrar() override { pistas_.clear(); }
+    int reproducirArchivo(const std::string&, float, bool,
+                          const float* = nullptr) override {
+        return ++sigSfx_;
+    }
+    void detener(int) override {}
+    void detenerTodo() override {}
+    void setVolumenMaestro(float) override {}
+    void despachar(float) override {}
+    void setPosicionSonido(int, float, float, float) override {}
+    void setListenerPosition(float, float, float) override {}
+
+    IMusicaBackend* backendMusica() override { return this; }
+
+    int abrirPista(const std::string& ruta) override {
+        if (ruta.empty()) return 0;
+        const int id = ++sigPista_;
+        pistas_[id] = Pista{ruta, 0.0f, false, false};
+        return id;
+    }
+    void cerrarPista(int id) override { pistas_.erase(id); }
+    bool reproducirPista(int id, float volumen) override {
+        auto it = pistas_.find(id);
+        if (it == pistas_.end()) return false;
+        it->second.sonando = true;
+        it->second.volumen = volumen;
+        return true;
+    }
+    void detenerPista(int id) override {
+        auto it = pistas_.find(id);
+        if (it != pistas_.end()) it->second.sonando = false;
+    }
+    void volumenPista(int id, float volumen) override {
+        auto it = pistas_.find(id);
+        if (it != pistas_.end()) it->second.volumen = volumen;
+    }
+    void fijarBuclePista(int id, bool bucle) override {
+        auto it = pistas_.find(id);
+        if (it != pistas_.end()) it->second.bucle = bucle;
+    }
+    void volumenBus(float) override {}
+    void silenciarBus(bool) override {}
+    EstadoPista estadoPista(int id) override {
+        auto it = pistas_.find(id);
+        if (it == pistas_.end() || !it->second.sonando) return EstadoPista::Detenida;
+        return EstadoPista::Reproduciendo;
+    }
+    float posicionPista(int) override { return 0.0f; }
+    float duracionPista(int) override { return 120.0f; }
+
+private:
+    struct Pista {
+        std::string ruta;
+        float volumen = 0.0f;
+        bool sonando = false;
+        bool bucle = false;
+    };
+    int sigSfx_ = 0;
+    int sigPista_ = 0;
+    std::unordered_map<int, Pista> pistas_;
+};
 
 template <class T, class = void>
 struct TieneMusicaActualAudio : std::false_type {};
@@ -1172,7 +1242,7 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
     GuardSaveSimulacion guardSave(proyecto, saveDirExplicito, aislarSave);
 
     auto contexto = std::make_unique<ContextoEscena>(proyecto);
-    AudioEngine audioHeadless;
+    AudioEngine audioHeadless(std::make_unique<BackendAudioSimulado>());
     InputScripts input;
     {
         const std::string rutaAcciones =
@@ -1668,6 +1738,12 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
 
                 detenerYDescargarScripts(f, /*finPartida=*/false, conservados);
                 tareasPrevias = ScriptRuntime::tareas().activas();
+                // Destruir el ContextoEscena saliente antes de crear el nuevo:
+                // ~RaizAssets() restaura la raiz previa y, si corriera despues de
+                // construir el nuevo ContextoEscena, vaciaria EditorConfig::raizAssets.
+                simEscenas.registroActual = nullptr;
+                simEscenas.editorActual = nullptr;
+                contexto.reset();
                 contexto = std::make_unique<ContextoEscena>(proyecto, destinoId);
                 simEscenas.registroActual = &contexto->registro();
                 simEscenas.editorActual = &contexto->editor();
