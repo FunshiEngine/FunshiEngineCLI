@@ -111,6 +111,8 @@ void probarMultiEscenaCanvasYSimulacion(const EntornoAislado& env) {
                      solicitudJson("scenes.validate", {{"project", proy}}), rc);
     CHECK(esRespuestaOk(r), "ms: scenes.validate ok");
     CHECK(r["result"]["valid"].get<bool>(), "ms: proyecto limpio es valido: " + r.dump());
+    CHECK(r["result"]["warningCount"].get<int>() == 0,
+          "ms: proyecto limpio no reporta orphan_object_db falsos: " + r.dump());
     CHECK(r["result"]["scenesChecked"].get<int>() == 3, "ms: audito 3 escenas");
 
     // Agregar SpriteRenderer con textura rota en Juego para probar validacion.
@@ -840,6 +842,91 @@ extern "C" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAM
               "sim33: scene.simulate SDK v33+ y expect pasaron: " + r.dump());
         CHECK(fs::exists(saveAislado / "progreso_sim.txt"),
               "sim33: guardarEnUsuario escribio dentro de saveDir aislado");
+
+        // 13. Regresion: musica tras cambio de escena (ContextoEscena::RaizAssets +
+        //     BackendAudioSimulado reportando musicPlaying=true y activeMusic).
+        {
+            r = env.ejecutar("sim33_data_paths", solicitudJson("data.paths"), rc);
+            CHECK(esRespuestaOk(r), "sim33: data.paths ok");
+            const fs::path dataRoot(r["result"]["cli"]["root"].get<std::string>());
+            const fs::path rutaWav =
+                dataRoot / "Proyects" / proySim / ("src" + proySim) / "Musica" / "tema.wav";
+            fs::create_directories(rutaWav.parent_path());
+            // WAV PCM mono 22050 Hz de 16 muestras (valido para is_regular_file y audio audit).
+            const std::uint32_t dataSize = 32;
+            const std::uint32_t chunkSize = 36 + dataSize;
+            const std::uint32_t sampleRate = 22050;
+            const std::uint32_t byteRate = sampleRate * 2;
+            const std::uint16_t audioFmt = 1, channels = 1, blockAlign = 2, bps = 16;
+            const std::uint32_t subchunk1 = 16;
+            std::ofstream wav(rutaWav, std::ios::binary | std::ios::trunc);
+            wav.write("RIFF", 4);
+            wav.write(reinterpret_cast<const char*>(&chunkSize), 4);
+            wav.write("WAVEfmt ", 8);
+            wav.write(reinterpret_cast<const char*>(&subchunk1), 4);
+            wav.write(reinterpret_cast<const char*>(&audioFmt), 2);
+            wav.write(reinterpret_cast<const char*>(&channels), 2);
+            wav.write(reinterpret_cast<const char*>(&sampleRate), 4);
+            wav.write(reinterpret_cast<const char*>(&byteRate), 4);
+            wav.write(reinterpret_cast<const char*>(&blockAlign), 2);
+            wav.write(reinterpret_cast<const char*>(&bps), 2);
+            wav.write("data", 4);
+            wav.write(reinterpret_cast<const char*>(&dataSize), 4);
+            const char silencio[32] = {};
+            wav.write(silencio, sizeof(silencio));
+            CHECK(wav.good() && fs::exists(rutaWav), "sim33: WAV de prueba creado en Musica/tema.wav");
+        }
+
+        const std::string srcMusicaDest =
+            "#include <Behaviour/IScriptBehaviour.h>\n"
+            "class MusicaDestino : public IScriptBehaviour {\n"
+            "public:\n"
+            "    void onStart(GameObject*) override {\n"
+            "        if (servicios && servicios->reproducirMusicaBucle) {\n"
+            "            const bool ok = servicios->reproducirMusicaBucle(\n"
+            "                \"Musica/tema.wav\", 0.5f, 0.2f, true);\n"
+            "            partida().fijar(\"musica_ok\", ok ? \"1\" : \"0\");\n"
+            "        }\n"
+            "    }\n"
+            "    void onUpdate(GameObject*, float) override {}\n"
+            "};\n"
+            "extern \"C\" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAMIENTO(\n"
+            "    const MotorScript::ApiScriptGameObject*) { return new MusicaDestino(); }\n";
+        r = env.ejecutar("sim33_write_mus",
+                         solicitudJson("project.src.write",
+                                       {{"project", proySim},
+                                        {"path", "Scripts/MusicaDestino.cpp"},
+                                        {"content", srcMusicaDest}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "sim33: script MusicaDestino escrito");
+
+        r = env.ejecutar("sim33_obj_mus",
+                         solicitudJson("scene.object.create",
+                                       {{"project", proySim},
+                                        {"scene", "Destino"},
+                                        {"name", "ReproductorMusica"},
+                                        {"components",
+                                         {{{"componentType", "Script"},
+                                           {"value", "Scripts/MusicaDestino.cpp"}}}}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "sim33: ReproductorMusica creado en Destino");
+
+        r = env.ejecutar("sim33_run_musica",
+                         solicitudJson("scene.simulate",
+                                       {{"project", proySim},
+                                        {"frames", 12},
+                                        {"saveDir", saveAislado.string()},
+                                        {"expect",
+                                         {{"activeScene", "Destino"},
+                                          {"noRuntimeErrors", true},
+                                          {"musicPlaying", true},
+                                          {"partida", {{"musica_ok", "1"}}}}}}),
+                         rc);
+        CHECK(esRespuestaOk(r) &&
+                  r["result"]["expectations"].value("passed", false) &&
+                  r["result"].value("musicPlaying", false) &&
+                  r["result"].value("activeMusic", std::string()).find("tema.wav") != std::string::npos,
+              "sim33: musica tras cambio de escena suena y raizAssets persiste: " + r.dump());
     }
 }
 

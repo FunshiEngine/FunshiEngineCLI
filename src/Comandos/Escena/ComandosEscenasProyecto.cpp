@@ -140,9 +140,19 @@ bool leerIdsEnIndiceTxt(const fs::path& rutaTxt, std::unordered_set<int>& ids,
         std::istringstream iss(linea);
         std::string token;
         while (iss >> token) {
-            if (token == "{" || token == "}") continue;
+            if (token == "{" || token == "}" || token == "=>" || token == "<=") continue;
+            std::string numTok = token;
+            if (numTok.rfind("ObjectN", 0) == 0) {
+                numTok = numTok.substr(7);
+                if (numTok.size() > 3 &&
+                    numTok.compare(numTok.size() - 3, 3, ".db") == 0) {
+                    numTok.resize(numTok.size() - 3);
+                }
+            }
             try {
-                ids.insert(std::stoi(token));
+                std::size_t pos = 0;
+                const int id = std::stoi(numTok, &pos);
+                if (pos == numTok.size()) ids.insert(id);
             } catch (...) {}
         }
     }
