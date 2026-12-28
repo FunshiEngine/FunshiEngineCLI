@@ -29,8 +29,11 @@
 #include "Validacion/ValidacionArgs.h"
 
 #include <algorithm>
+#include <atomic>
 #include <filesystem>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "Comandos/ComandosComun.h"
@@ -133,7 +136,9 @@ ResultadoComando scriptCompilar(const nlohmann::json& argumentosIn) {
                            {{"path", false, nlohmann::json::value_t::string},
                             {"strict", false, nlohmann::json::value_t::boolean},
                             {"warningsAsErrors", false, nlohmann::json::value_t::boolean},
-                            {"captureWarnings", false, nlohmann::json::value_t::boolean}},
+                            {"captureWarnings", false, nlohmann::json::value_t::boolean},
+                            {"force", false, nlohmann::json::value_t::boolean},
+                            {"jobs", false, nlohmann::json::value_t::number_integer}},
                            errorArgs)) {
         registrarErrorUso("invalid_request", errorArgs);
         return ResultadoComando::fallo("invalid_request", errorArgs, codigosSalida::kErrorUso);
@@ -144,50 +149,122 @@ ResultadoComando scriptCompilar(const nlohmann::json& argumentosIn) {
                           argumentos.value("warningsAsErrors", false);
     const bool capturarWarnings =
         argumentos.value("captureWarnings", false) || estricto;
-    OpcionesCompilacionScript opciones;
-    opciones.estricto = estricto;
-    opciones.capturarWarnings = capturarWarnings;
+    const bool forzar = argumentos.value("force", false);
+    const int jobsPedidos = std::clamp(argumentos.value("jobs", 2), 1, 4);
 
     const fs::path raizProyecto(ProjectPaths::directorioProyecto(nombreProyecto));
-    std::error_code ec;
+    const std::vector<fs::path> scripts = recolectarScriptsProyecto(nombreProyecto, filtro);
+
+    struct ResultadoItem {
+        std::string file;
+        std::string relPath;
+        std::string language;
+        bool ok = false;
+        bool cached = false;
+        std::string message;
+        std::string warnings;
+    };
+    std::vector<ResultadoItem> salidaItems(scripts.size());
+
+    std::atomic<std::size_t> siguiente{0};
+    std::mutex mtxNoCpp;
+    const int numHilos =
+        static_cast<int>(std::min<std::size_t>(static_cast<std::size_t>(jobsPedidos),
+                                               std::max<std::size_t>(1, scripts.size())));
+
+    auto trabajador = [&]() {
+        while (true) {
+            const std::size_t idx = siguiente.fetch_add(1);
+            if (idx >= scripts.size()) break;
+            const fs::path& p = scripts[idx];
+            std::error_code ecLocal;
+            const std::string ext = p.extension().string();
+            const std::string sourcePath = p.string();
+            const std::string relPath =
+                AssetPath::normalize(fs::relative(p, raizProyecto, ecLocal).string());
+            const std::string className = AssetPath::basename(sourcePath);
+
+            bool reusadoCache = false;
+            OpcionesCompilacionScript opciones;
+            opciones.estricto = estricto;
+            opciones.capturarWarnings = capturarWarnings;
+            opciones.forzar = forzar;
+            opciones.reusadoCacheOut = &reusadoCache;
+
+            ComportamientoCargado comportamiento;
+            std::string compileError;
+            std::string compileWarnings;
+            bool ok = false;
+            if (ext == ".cpp") {
+                ok = ScriptRuntime::compilarYCargar(sourcePath, className, comportamiento,
+                                                    compileError, opciones,
+                                                    capturarWarnings ? &compileWarnings : nullptr);
+                if (ok) ScriptRuntime::descargar(comportamiento);
+            } else {
+                std::lock_guard<std::mutex> lock(mtxNoCpp);
+                ok = ScriptRuntime::compilarYCargar(sourcePath, className, comportamiento,
+                                                    compileError, opciones,
+                                                    capturarWarnings ? &compileWarnings : nullptr);
+                if (ok) ScriptRuntime::descargar(comportamiento);
+            }
+
+            ResultadoItem item;
+            item.file = p.filename().string();
+            item.relPath = relPath;
+            item.language = lenguajeDesdeExt(ext);
+            item.ok = ok;
+            item.cached = ok && reusadoCache;
+            item.message = ok ? (item.cached ? "Reutilizado desde cache (sin recompilar)"
+                                             : "Compilado y cargado correctamente")
+                              : compileError;
+            item.warnings = std::move(compileWarnings);
+            salidaItems[idx] = std::move(item);
+        }
+    };
+
+    if (numHilos <= 1 || scripts.size() <= 1) {
+        trabajador();
+    } else {
+        std::vector<std::thread> hilos;
+        hilos.reserve(static_cast<std::size_t>(numHilos));
+        for (int t = 0; t < numHilos; ++t) hilos.emplace_back(trabajador);
+        for (auto& h : hilos) h.join();
+    }
+
     nlohmann::json results = nlohmann::json::array();
     nlohmann::json warningsList = nlohmann::json::array();
     nlohmann::json errorsList = nlohmann::json::array();
-    int compiled = 0, failed = 0, skipped = 0;
+    int compiled = 0, failed = 0, skipped = 0, cachedCount = 0;
 
-    for (const fs::path& p : recolectarScriptsProyecto(nombreProyecto, filtro)) {
-        const std::string ext = p.extension().string();
-        const std::string sourcePath = p.string();
-        const std::string relPath = AssetPath::normalize(fs::relative(p, raizProyecto, ec).string());
-        const std::string className = AssetPath::basename(sourcePath);
-        ComportamientoCargado comportamiento;
-        std::string compileError;
-        std::string compileWarnings;
-        if (ScriptRuntime::compilarYCargar(sourcePath, className, comportamiento,
-                                           compileError, opciones,
-                                           capturarWarnings ? &compileWarnings : nullptr)) {
-            ScriptRuntime::descargar(comportamiento);
+    for (const auto& it : salidaItems) {
+        if (it.ok) {
             nlohmann::json item = {
-                {"file", p.filename().string()},
-                {"path", relPath},
-                {"language", lenguajeDesdeExt(ext)},
+                {"file", it.file},
+                {"path", it.relPath},
+                {"language", it.language},
                 {"status", "ok"},
-                {"message", "Compilado y cargado correctamente"},
-                {"warnings", compileWarnings},
+                {"cached", it.cached},
+                {"message", it.message},
+                {"warnings", it.warnings},
             };
-            if (!compileWarnings.empty()) {
-                warningsList.push_back({{"path", relPath}, {"warnings", compileWarnings}});
+            if (!it.warnings.empty()) {
+                warningsList.push_back({{"path", it.relPath}, {"warnings", it.warnings}});
             }
             results.push_back(std::move(item));
             compiled++;
+            if (it.cached) {
+                cachedCount++;
+                skipped++;
+            }
         } else {
-            results.push_back({{"file", p.filename().string()},
-                               {"path", relPath},
-                               {"language", lenguajeDesdeExt(ext)},
+            results.push_back({{"file", it.file},
+                               {"path", it.relPath},
+                               {"language", it.language},
                                {"status", "error"},
-                               {"message", compileError},
-                               {"warnings", compileWarnings}});
-            errorsList.push_back({{"path", relPath}, {"error", compileError}});
+                               {"cached", false},
+                               {"message", it.message},
+                               {"warnings", it.warnings}});
+            errorsList.push_back({{"path", it.relPath}, {"error", it.message}});
             failed++;
         }
     }
@@ -205,7 +282,10 @@ ResultadoComando scriptCompilar(const nlohmann::json& argumentosIn) {
     return ResultadoComando::exito({
         {"project", nombreProyecto},
         {"strict", estricto},
+        {"force", forzar},
+        {"jobs", numHilos},
         {"compiled", compiled},
+        {"cachedCount", cachedCount},
         {"failed", failed},
         {"skipped", skipped},
         {"warningCount", static_cast<int>(warningsList.size())},

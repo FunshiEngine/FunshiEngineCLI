@@ -13,6 +13,7 @@
 #include <vector>
 
 class SceneRegistry;
+class SistemaParticulas;
 
 namespace funshi {
 
@@ -28,6 +29,9 @@ struct OpcionesRender3D {
     float farPlane = 200.0f;
     int cameraId = -1;
     bool dibujarHud = true;
+    bool mostrarColliders = false;
+    bool evaluarAnimaciones = true;
+    const SistemaParticulas* particulas = nullptr;
     float fondo[3] = {0.35f, 0.52f, 0.74f};
 };
 
@@ -35,6 +39,8 @@ struct ResumenRender3D {
     int objetosDibujados = 0;
     int triangulosDibujados = 0;
     int widgetsHudDibujados = 0;
+    int collidersDibujados = 0;
+    int particulasDibujadas = 0;
     float camPos[3] = {0.0f, 0.0f, 0.0f};
     float camForward[3] = {0.0f, 0.0f, -1.0f};
     float fov = 65.0f;

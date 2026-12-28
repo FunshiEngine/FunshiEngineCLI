@@ -19,9 +19,17 @@
 
 #include <funshi_assets/ImagenesAsset.h>
 
+#if __has_include(<assimp/Importer.hpp>)
+#define FUNSHI_CLI_MALLAS_ASSIMP 1
+#include <assimp/Importer.hpp>
+#include <assimp/postprocess.h>
+#include <assimp/scene.h>
+#endif
+
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -223,14 +231,85 @@ ResultadoComando assetMeshInfo(const nlohmann::json& argumentosIn) {
                          true)) {
         return resultado;
     }
-    if (extensionMinusculas(abs) != ".obj") {
-        return falloUso("unsupported_extension",
-                        "asset.mesh.info solo analiza archivos .obj (recibido " + rel + ")");
-    }
-
+    const std::string ext = extensionMinusculas(abs);
     mallas::MallaObj malla;
-    if (!mallas::leerObj(abs, malla, error)) {
-        return falloOperativo("read_failed", error, codigosSalida::kRecursoNoEncontrado);
+    if (ext == ".obj") {
+        if (!mallas::leerObj(abs, malla, error)) {
+            return falloOperativo("read_failed", error, codigosSalida::kRecursoNoEncontrado);
+        }
+    } else {
+#ifdef FUNSHI_CLI_MALLAS_ASSIMP
+        static const std::set<std::string> extsAssimp = {
+            ".glb", ".gltf", ".fbx", ".dae", ".3ds", ".ply", ".stl"};
+        if (extsAssimp.count(ext) == 0) {
+            return falloUso("unsupported_extension",
+                            "Formato de malla no soportado en asset.mesh.info: " + rel);
+        }
+        Assimp::Importer importador;
+        const aiScene* escena = importador.ReadFile(
+            abs.string(),
+            aiProcess_Triangulate | aiProcess_PreTransformVertices | aiProcess_SortByPType);
+        if (!escena || !escena->mRootNode || (escena->mFlags & AI_SCENE_FLAGS_INCOMPLETE)) {
+            return falloOperativo(
+                "read_failed",
+                "Assimp no pudo leer " + rel + ": " + std::string(importador.GetErrorString()),
+                codigosSalida::kRecursoNoEncontrado);
+        }
+        for (unsigned int mi = 0; mi < escena->mNumMeshes; ++mi) {
+            const aiMesh* am = escena->mMeshes[mi];
+            if (!am || !am->HasPositions()) continue;
+            const int baseV = static_cast<int>(malla.posiciones.size());
+            const int baseVT = static_cast<int>(malla.uvs.size());
+            const int baseVN = static_cast<int>(malla.normales.size());
+            const bool tieneUV = am->HasTextureCoords(0);
+            const bool tieneN = am->HasNormals();
+            for (unsigned int vi = 0; vi < am->mNumVertices; ++vi) {
+                const aiVector3D& p = am->mVertices[vi];
+                malla.posiciones.push_back({p.x, p.y, p.z});
+                if (tieneUV) {
+                    const aiVector3D& uv = am->mTextureCoords[0][vi];
+                    malla.uvs.push_back({uv.x, uv.y});
+                }
+                if (tieneN) {
+                    const aiVector3D& n = am->mNormals[vi];
+                    malla.normales.push_back({n.x, n.y, n.z});
+                }
+            }
+            std::string matNombre;
+            if (am->mMaterialIndex < escena->mNumMaterials) {
+                aiString nMat;
+                if (escena->mMaterials[am->mMaterialIndex]->Get(AI_MATKEY_NAME, nMat) ==
+                    AI_SUCCESS) {
+                    matNombre = nMat.C_Str();
+                }
+            }
+            if (am->mName.length > 0) malla.grupos.push_back(am->mName.C_Str());
+            for (unsigned int fi = 0; fi < am->mNumFaces; ++fi) {
+                const aiFace& f = am->mFaces[fi];
+                if (f.mNumIndices < 3) continue;
+                mallas::Cara cara;
+                cara.material = matNombre;
+                cara.esquinas.reserve(f.mNumIndices);
+                for (unsigned int ci = 0; ci < f.mNumIndices; ++ci) {
+                    const int idx = static_cast<int>(f.mIndices[ci]);
+                    mallas::Esquina e;
+                    e.v = baseV + idx;
+                    if (tieneUV) e.vt = baseVT + idx;
+                    if (tieneN) e.vn = baseVN + idx;
+                    cara.esquinas.push_back(e);
+                }
+                malla.caras.push_back(std::move(cara));
+            }
+        }
+        if (malla.posiciones.empty()) {
+            return falloOperativo("read_failed", "La malla " + rel + " no contiene vertices",
+                                  codigosSalida::kRecursoNoEncontrado);
+        }
+#else
+        return falloUso("unsupported_extension",
+                        "asset.mesh.info solo analiza archivos .obj en esta compilacion (recibido " +
+                            rel + ")");
+#endif
     }
     const mallas::EstadisticasMalla stats = mallas::analizarMalla(malla);
     std::error_code ec;
@@ -241,6 +320,171 @@ ResultadoComando assetMeshInfo(const nlohmann::json& argumentosIn) {
         {"stats", mallas::estadisticasAJson(stats)},
         {"warnings", advertenciasDe(stats)},
     });
+}
+
+ResultadoComando assetMeshAnimations(const nlohmann::json& argumentosIn) {
+    nlohmann::json argumentos = argumentosIn;
+    std::string proyecto;
+    ResultadoComando resultado;
+    if (!resolverProyectoDesdeArgs(argumentos, proyecto, resultado)) return resultado;
+
+    std::string error;
+    if (!validarArgumentos(argumentos,
+                           {{"path", true, nlohmann::json::value_t::string},
+                            {"filter", false, nlohmann::json::value_t::string},
+                            {"includeBones", false, nlohmann::json::value_t::boolean},
+                            {"limit", false, nlohmann::json::value_t::number_unsigned}},
+                           error)) {
+        return falloUso("invalid_request", error);
+    }
+
+    std::string rel;
+    fs::path abs;
+    if (!prepararRutaSrc(proyecto, argumentos["path"].get<std::string>(), rel, abs, resultado,
+                         true)) {
+        return resultado;
+    }
+
+#ifdef FUNSHI_CLI_MALLAS_ASSIMP
+    const std::string ext = extensionMinusculas(abs);
+    static const std::set<std::string> extsAnim = {".glb", ".gltf", ".fbx", ".dae"};
+    if (extsAnim.count(ext) == 0) {
+        return falloUso("unsupported_extension",
+                        "asset.mesh.animations soporta .glb, .gltf, .fbx y .dae (recibido " +
+                            rel + ")");
+    }
+
+    Assimp::Importer importador;
+    const aiScene* escena = importador.ReadFile(abs.string(), aiProcess_Triangulate);
+    if (!escena || !escena->mRootNode || (escena->mFlags & AI_SCENE_FLAGS_INCOMPLETE)) {
+        return falloOperativo(
+            "read_failed",
+            "Assimp no pudo leer " + rel + ": " + std::string(importador.GetErrorString()),
+            codigosSalida::kRecursoNoEncontrado);
+    }
+
+    std::set<std::string> nombresHuesosSet;
+    std::vector<std::string> huesos;
+    for (unsigned int mi = 0; mi < escena->mNumMeshes; ++mi) {
+        const aiMesh* am = escena->mMeshes[mi];
+        if (!am) continue;
+        for (unsigned int bi = 0; bi < am->mNumBones; ++bi) {
+            const aiBone* b = am->mBones[bi];
+            if (!b) continue;
+            const std::string nm(b->mName.C_Str());
+            if (!nm.empty() && nombresHuesosSet.insert(nm).second) {
+                huesos.push_back(nm);
+            }
+        }
+    }
+
+    // Identificar el nodo hueso raiz (primer nodo en preorden que es hueso sin ancestro hueso)
+    std::string huesoRaiz;
+    auto buscarRaiz = [&](auto&& self, const aiNode* nodo, bool ancestroEsHueso) -> void {
+        if (!nodo || !huesoRaiz.empty()) return;
+        const std::string nm(nodo->mName.C_Str());
+        const bool esHueso = nombresHuesosSet.count(nm) > 0;
+        if (esHueso && !ancestroEsHueso) {
+            huesoRaiz = nm;
+            return;
+        }
+        for (unsigned int ci = 0; ci < nodo->mNumChildren; ++ci) {
+            self(self, nodo->mChildren[ci], ancestroEsHueso || esHueso);
+        }
+    };
+    buscarRaiz(buscarRaiz, escena->mRootNode, false);
+
+    std::string filtro = argumentos.value("filter", std::string());
+    std::transform(filtro.begin(), filtro.end(), filtro.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const bool includeBones = argumentos.value("includeBones", true);
+    const std::size_t limite = argumentos.contains("limit")
+                                   ? static_cast<std::size_t>(argumentos["limit"].get<unsigned>())
+                                   : static_cast<std::size_t>(10000);
+
+    auto r4 = [](double v) { return std::round(v * 10000.0) / 10000.0; };
+
+    nlohmann::json clipsJson = nlohmann::json::array();
+    int totalConRootMotion = 0;
+    int matched = 0;
+    for (unsigned int ai = 0; ai < escena->mNumAnimations; ++ai) {
+        const aiAnimation* anim = escena->mAnimations[ai];
+        if (!anim) continue;
+        const std::string nombre = anim->mName.length > 0
+                                       ? std::string(anim->mName.C_Str())
+                                       : ("clip_" + std::to_string(ai));
+        std::string nombreLow = nombre;
+        std::transform(nombreLow.begin(), nombreLow.end(), nombreLow.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (!filtro.empty() && nombreLow.find(filtro) == std::string::npos) continue;
+        ++matched;
+
+        const double tps = anim->mTicksPerSecond > 0.0 ? anim->mTicksPerSecond : 25.0;
+        const double dur = anim->mDuration > 0.0 ? (anim->mDuration / tps) : 0.0;
+
+        // Analizar desplazamiento de raiz en el canal del hueso raiz (o primer canal con >1 claves)
+        std::string canalRaizUsado;
+        double dx = 0.0, dy = 0.0, dz = 0.0, maxDisp = 0.0;
+        const aiNodeAnim* chRaiz = nullptr;
+        for (unsigned int ci = 0; ci < anim->mNumChannels; ++ci) {
+            const aiNodeAnim* ch = anim->mChannels[ci];
+            if (!ch || ch->mNumPositionKeys < 2) continue;
+            const std::string cName(ch->mNodeName.C_Str());
+            if (!huesoRaiz.empty() && cName == huesoRaiz) {
+                chRaiz = ch;
+                break;
+            }
+            if (!chRaiz && nombresHuesosSet.count(cName) > 0) chRaiz = ch;
+        }
+        if (chRaiz && chRaiz->mNumPositionKeys >= 2) {
+            canalRaizUsado = chRaiz->mNodeName.C_Str();
+            const aiVector3D p0 = chRaiz->mPositionKeys[0].mValue;
+            const aiVector3D pEnd = chRaiz->mPositionKeys[chRaiz->mNumPositionKeys - 1].mValue;
+            dx = pEnd.x - p0.x;
+            dy = pEnd.y - p0.y;
+            dz = pEnd.z - p0.z;
+            for (unsigned int ki = 1; ki < chRaiz->mNumPositionKeys; ++ki) {
+                const aiVector3D pk = chRaiz->mPositionKeys[ki].mValue;
+                const double d = std::sqrt(static_cast<double>(pk.x - p0.x) * (pk.x - p0.x) +
+                                           static_cast<double>(pk.y - p0.y) * (pk.y - p0.y) +
+                                           static_cast<double>(pk.z - p0.z) * (pk.z - p0.z));
+                if (d > maxDisp) maxDisp = d;
+            }
+        }
+        const bool hasRootMotion = maxDisp > 0.05;
+        if (hasRootMotion) ++totalConRootMotion;
+
+        if (clipsJson.size() < limite) {
+            clipsJson.push_back({
+                {"name", nombre},
+                {"durationSeconds", r4(dur)},
+                {"ticksPerSecond", r4(tps)},
+                {"channelCount", static_cast<int>(anim->mNumChannels)},
+                {"rootMotionBone", canalRaizUsado},
+                {"hasRootMotion", hasRootMotion},
+                {"rootMotionDelta", {r4(dx), r4(dy), r4(dz)}},
+                {"rootMotionMaxDisplacement", r4(maxDisp)},
+            });
+        }
+    }
+
+    nlohmann::json out = {
+        {"project", proyecto},
+        {"path", rel},
+        {"boneCount", static_cast<int>(huesos.size())},
+        {"rootBone", huesoRaiz},
+        {"clipCount", static_cast<int>(escena->mNumAnimations)},
+        {"matchedClipCount", matched},
+        {"rootMotionClipCount", totalConRootMotion},
+        {"clips", std::move(clipsJson)},
+    };
+    if (includeBones) out["bones"] = std::move(huesos);
+    return ResultadoComando::exito(std::move(out));
+#else
+    return falloOperativo("assimp_disabled",
+                          "asset.mesh.animations requiere compilacion con Assimp habilitado",
+                          codigosSalida::kFalloGeneral);
+#endif
 }
 
 ResultadoComando assetMeshOptimize(const nlohmann::json& argumentosIn) {

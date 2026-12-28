@@ -22,10 +22,11 @@ const std::set<std::string>& comandosLectura() {
         "scene.list", "scene.objects", "scene.object.get", "scene.object.getglobalpos",
         "scene.hierarchy", "scene.object.components", "scene.object.findbytag",
         "scene.object.findbyname", "scene.object.getglobaltransform", "asset.validar",
-        "asset.extensions", "asset.list", "asset.info", "asset.audio.info", "asset.mesh.info", "asset.orphans",
+        "asset.extensions", "asset.list", "asset.info", "asset.audio.info", "asset.mesh.info", "asset.mesh.animations", "asset.orphans",
         "asset.tileset.validate", "asset.shader.validate", "asset.pixel.palette", "asset.terrain.info",
         "script.list", "diagnostics.list", "cli.config.get", "cli.models.list", "trash.list",
-        "data.paths", "data.list", "component.schema", "diagnostics.tail",
+        "data.paths", "data.list", "component.schema", "command.schema", "diagnostics.tail",
+        "scene.level.audit", "scene.overlap.audit", "scene.physics.audit", "asset.audio.audit",
     };
     return s;
 }
@@ -43,7 +44,7 @@ const std::set<std::string>& comandosEscena() {
 
 const std::set<std::string>& comandosArchivos() {
     static const std::set<std::string> s = {
-        "project.src.create", "project.src.rename", "project.dir.import", "project.fs.create",
+        "project.src.create", "project.src.rename", "project.dir.import", "project.sync", "project.fs.create",
         "file.create", "asset.import", "asset.create", "asset.material.create", "asset.skybox.create",
         "asset.mesh.create", "asset.mesh.optimize", "asset.mesh.export", "asset.thumbnail", "asset.music.create",
         "assets.create", "asset.sprite.slice", "asset.pixel.render", "asset.pixel.quantize", "asset.pixel.tileset",

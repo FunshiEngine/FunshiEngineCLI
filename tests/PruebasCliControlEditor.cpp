@@ -157,6 +157,29 @@ void probarControlEditor(const EntornoAislado& env) {
               editor.ultimo()["args"]["button"] == "right",
           "editor.mouse manda el delta y el boton");
 
+    auto jMouseAbs = env.ejecutar("editor_mouse_abs",
+                                  solicitudJson("editor.mouse", {{"x", 400}, {"y", 250}, {"button", "left"}}), rc);
+    CHECK(rc == 0 && esRespuestaOk(jMouseAbs) && editor.ultimo()["args"]["x"] == 400.0 &&
+              editor.ultimo()["args"]["y"] == 250.0,
+          "editor.mouse manda x/y absolutos");
+
+    auto jMouseWidget = env.ejecutar("editor_mouse_widget",
+                                     solicitudJson("editor.mouse", {{"widget", "BtnJugar"}}), rc);
+    CHECK(rc == 0 && esRespuestaOk(jMouseWidget) &&
+              editor.ultimo()["args"]["widget"] == "BtnJugar",
+          "editor.mouse manda widget por nombre");
+
+    auto jMouseSoloX = env.ejecutar("editor_mouse_solo_x",
+                                    solicitudJson("editor.mouse", {{"x", 100}}), rc);
+    CHECK(rc != 0 && codigoError(jMouseSoloX) == "invalid_request",
+          "editor.mouse con x sin y -> invalid_request");
+
+    auto jTapDoble = env.ejecutar("editor_keys_tap_doble",
+                                  solicitudJson("editor.keys", {{"tap", {"E", "E"}}}), rc);
+    CHECK(rc == 0 && esRespuestaOk(jTapDoble) &&
+              editor.ultimo()["args"]["tap"] == nlohmann::json({"E", "E"}),
+          "editor.keys preserva taps repetidos en la lista");
+
     auto jConsola = env.ejecutar("editor_console",
                                  solicitudJson("editor.console", {{"since", "session"}, {"limit", "5"}}), rc);
     CHECK(rc == 0 && esRespuestaOk(jConsola) && editor.ultimo()["args"]["since"] == "session" &&

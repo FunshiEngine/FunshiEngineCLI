@@ -447,6 +447,136 @@ void probarHerramientas3D(const EntornoAislado& env) {
               jStats2["result"]["triangles"].get<std::uint64_t>() ==
                   jStats["result"]["triangles"].get<std::uint64_t>() + 2,
           "scene.stats cuenta los triangulos de un .gltf con Assimp: " + jStats2.dump());
+
+    // 14. B2 + M2 + B1: collider_conflict, replaceCollider, bounds3d con MallaCollider,
+    //     scene.collider.autofit y scene.simulate con stepPhysics real (Bullet).
+    {
+        // Objeto con Model escalado (1.5x) + MallaCollider + RigidBody
+        auto jObjMalla = env.ejecutar(
+            "malla_obj_create",
+            solicitudJson("scene.object.create",
+                          {{"project", proj},
+                           {"name", "PropAutofit"},
+                           {"position", {2.0, 5.0, 0.0}},
+                           {"scale", {1.5, 1.5, 1.5}},
+                           {"components",
+                            {{{"componentType", "Model"}, {"value", "Modelos/lote_caja.obj"}},
+                             {{"componentType", "MallaCollider"}, {"concave", false}},
+                             {{"componentType", "RigidBody"}, {"masa", 0.0}}}}}),
+            rc);
+        CHECK(rc == 0 && esRespuestaOk(jObjMalla), "crear PropAutofit con Model + MallaCollider + RigidBody");
+        const int idProp = jObjMalla["result"]["id"].get<int>();
+
+        // bounds3d debe reconocer MallaCollider y reportar colliderMismatch=false
+        auto jB3Malla = env.ejecutar(
+            "bounds3d_malla",
+            solicitudJson("scene.bounds3d", {{"project", proj}, {"id", idProp}}),
+            rc);
+        CHECK(rc == 0 && esRespuestaOk(jB3Malla) &&
+                  jB3Malla["result"]["objects"].size() == 1 &&
+                  jB3Malla["result"]["objects"][0].value("colliderType", std::string()) == "MallaCollider" &&
+                  !jB3Malla["result"]["objects"][0].value("colliderMismatch", true),
+              "scene.bounds3d reconoce MallaCollider alineado sin falsos positivos: " + jB3Malla.dump());
+
+        // Intentar agregar CubeCollider sin replaceCollider debe devolver collider_conflict
+        auto jConflicto = env.ejecutar(
+            "addcomp_collider_conflict",
+            solicitudJson("scene.object.addcomponent",
+                          {{"project", proj},
+                           {"id", idProp},
+                           {"componentType", "CubeCollider"},
+                           {"halfExtents", {0.2, 0.2, 0.2}}}),
+            rc);
+        CHECK(rc != 0 && !esRespuestaOk(jConflicto) && codigoError(jConflicto) == "collider_conflict",
+              "addcomponent devuelve collider_conflict cuando ya existe otro Collider: " + jConflicto.dump());
+
+        // Con replaceCollider=true reemplaza el MallaCollider y reconecta el RigidBody
+        auto jReemp = env.ejecutar(
+            "addcomp_collider_replace",
+            solicitudJson("scene.object.addcomponent",
+                          {{"project", proj},
+                           {"id", idProp},
+                           {"componentType", "CubeCollider"},
+                           {"halfExtents", {0.2, 0.2, 0.2}},
+                           {"replaceCollider", true}}),
+            rc);
+        CHECK(rc == 0 && esRespuestaOk(jReemp) && jReemp["result"]["updated"].get<bool>(),
+              "addcomponent replaceCollider=true reemplaza MallaCollider por CubeCollider");
+
+        // Verificar que bounds3d detecta el desajuste del CubeCollider mal dimensionado (0.2 != 0.5)
+        auto jB3Antes = env.ejecutar(
+            "bounds3d_antes_autofit",
+            solicitudJson("scene.bounds3d", {{"project", proj}, {"id", idProp}}),
+            rc);
+        CHECK(rc == 0 && esRespuestaOk(jB3Antes) && jB3Antes["result"]["mismatchCount"].get<int>() == 1,
+              "scene.bounds3d detecta desajuste en CubeCollider antes de autofit");
+
+        // scene.collider.autofit ajusta halfExtents y offset locales al AABB exacto del Model
+        auto jAutofit = env.ejecutar(
+            "collider_autofit",
+            solicitudJson("scene.collider.autofit", {{"project", proj}, {"id", idProp}}),
+            rc);
+        CHECK(rc == 0 && esRespuestaOk(jAutofit) && jAutofit["result"]["fittedCount"].get<int>() == 1,
+              "scene.collider.autofit ajusta CubeCollider al AABB local del Model: " + jAutofit.dump());
+
+        auto jB3Despues = env.ejecutar(
+            "bounds3d_despues_autofit",
+            solicitudJson("scene.bounds3d", {{"project", proj}, {"id", idProp}}),
+            rc);
+        CHECK(rc == 0 && esRespuestaOk(jB3Despues) && jB3Despues["result"]["mismatchCount"].get<int>() == 0,
+              "tras scene.collider.autofit, scene.bounds3d reporta mismatchCount=0: " + jB3Despues.dump());
+
+        // scene.simulate con stepPhysics=true simula caida libre real (Bullet) vs stepPhysics=false
+        auto jDyn = env.ejecutar(
+            "dyn_obj_create",
+            solicitudJson("scene.object.create",
+                          {{"project", proj},
+                           {"name", "CajaCaidaLibre"},
+                           {"position", {10.0, 12.0, 0.0}},
+                           {"components",
+                            {{{"componentType", "CubeCollider"}, {"halfExtents", {0.5, 0.5, 0.5}}},
+                             {{"componentType", "RigidBody"}, {"masa", 1.0}}}}}),
+            rc);
+        CHECK(rc == 0 && esRespuestaOk(jDyn), "crear CajaCaidaLibre dinamica para scene.simulate");
+
+        auto jSimNoPhys = env.ejecutar(
+            "sim_no_phys",
+            solicitudJson("scene.simulate",
+                          {{"project", proj},
+                           {"frames", 30},
+                           {"dt", 0.033},
+                           {"runScripts", false},
+                           {"stepPhysics", false},
+                           {"inspect", {"CajaCaidaLibre"}}}),
+            rc);
+        double ySinFis = 0.0;
+        if (esRespuestaOk(jSimNoPhys) && !jSimNoPhys["result"]["inspected"].empty()) {
+            for (const auto& c : jSimNoPhys["result"]["inspected"][0]["components"]) {
+                if (c.value("typeName", std::string()) == "Transform") ySinFis = c["position"][1].get<double>();
+            }
+        }
+        CHECK(rc == 0 && esRespuestaOk(jSimNoPhys) && std::fabs(ySinFis - 12.0) < 0.01,
+              "scene.simulate con stepPhysics=false mantiene posicion inicial (y=" + std::to_string(ySinFis) + ")");
+
+        auto jSimPhys = env.ejecutar(
+            "sim_with_phys",
+            solicitudJson("scene.simulate",
+                          {{"project", proj},
+                           {"frames", 30},
+                           {"dt", 0.033},
+                           {"runScripts", false},
+                           {"stepPhysics", true},
+                           {"inspect", {"CajaCaidaLibre"}}}),
+            rc);
+        double yConFis = 12.0;
+        if (esRespuestaOk(jSimPhys) && !jSimPhys["result"]["inspected"].empty()) {
+            for (const auto& c : jSimPhys["result"]["inspected"][0]["components"]) {
+                if (c.value("typeName", std::string()) == "Transform") yConFis = c["position"][1].get<double>();
+            }
+        }
+        CHECK(rc == 0 && esRespuestaOk(jSimPhys) && yConFis < 9.5,
+              "scene.simulate con stepPhysics=true simula gravedad Bullet (y=" + std::to_string(yConFis) + ")");
+    }
 }
 
 }  // namespace pruebas_cli

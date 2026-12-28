@@ -80,6 +80,22 @@ ResultadoComando escenaBounds(const nlohmann::json& argumentos);
 // con detección de desajustes entre malla visual y collider.
 ResultadoComando escenaBounds3D(const nlohmann::json& argumentos);
 
+// scene.physics.audit: audita colliders sin RigidBody, desajustes de tamaño
+// entre CubeCollider y Model, y MallaCollider convexos en geometría estática.
+ResultadoComando escenaFisicaAuditar(const nlohmann::json& argumentos);
+
+// scene.overlap.audit: detecta mallas 3D (Model) solapadas o coplanares con
+// riesgo de Z-fighting e informa si renderPriority resuelve la prioridad.
+ResultadoComando escenaSolapamientoAuditar(const nlohmann::json& argumentos);
+
+// scene.level.audit: auditoria espacial integral del nivel (personajes o puntos
+// dentro de un collider, puertas tapadas, geometria solapada y objetos en el aire).
+ResultadoComando escenaNivelAuditar(const nlohmann::json& argumentos);
+
+// scene.collider.autofit: ajusta CubeCollider (halfExtents y offset locales sin
+// escala) al AABB exacto del Model de uno o varios objetos.
+ResultadoComando escenaColliderAutofit(const nlohmann::json& argumentos);
+
 // scene.render: renderiza la escena 2D o 3D a PNG headless (sin ventana gráfica).
 ResultadoComando escenaRender(const nlohmann::json& argumentos);
 

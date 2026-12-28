@@ -210,6 +210,50 @@ nlohmann::json serializarNodoCanvas(
             {"blocksRaycasts", d.bloqueaRaton},
         };
     }
+    if (auto* grp = obj->getComponent<GrupoUI>()) {
+        const auto& d = grp->datos();
+        nodo["group"] = {
+            {"alpha", d.alfa},
+            {"interactable", d.interactivo},
+        };
+    }
+    if (auto* sl = obj->getComponent<DeslizadorUI>()) {
+        const auto& d = sl->datos();
+        nodo["slider"] = {
+            {"value", d.valor},
+            {"min", d.valorMin},
+            {"max", d.valorMax},
+            {"step", d.paso},
+            {"interactable", d.interactivo},
+            {"backgroundColor", {d.colorFondo[0], d.colorFondo[1], d.colorFondo[2], d.colorFondo[3]}},
+            {"fillColor", {d.colorRelleno[0], d.colorRelleno[1], d.colorRelleno[2], d.colorRelleno[3]}},
+            {"handleColor", {d.colorPerilla[0], d.colorPerilla[1], d.colorPerilla[2], d.colorPerilla[3]}},
+        };
+    }
+    if (auto* cb = obj->getComponent<CasillaUI>()) {
+        const auto& d = cb->datos();
+        nodo["checkbox"] = {
+            {"checked", d.marcada},
+            {"text", d.texto},
+            {"fontSize", d.tamanoFuente},
+            {"interactable", d.interactivo},
+            {"backgroundColor", {d.colorFondo[0], d.colorFondo[1], d.colorFondo[2], d.colorFondo[3]}},
+            {"checkColor", {d.colorMarca[0], d.colorMarca[1], d.colorMarca[2], d.colorMarca[3]}},
+            {"textColor", {d.colorTexto[0], d.colorTexto[1], d.colorTexto[2], d.colorTexto[3]}},
+        };
+    }
+    if (auto* dd = obj->getComponent<DesplegableUI>()) {
+        const auto& d = dd->datos();
+        nodo["dropdown"] = {
+            {"options", d.opciones},
+            {"selectedIndex", d.indiceSeleccionado},
+            {"fontSize", d.tamanoFuente},
+            {"interactable", d.interactivo},
+            {"backgroundColor", {d.colorFondo[0], d.colorFondo[1], d.colorFondo[2], d.colorFondo[3]}},
+            {"listColor", {d.colorLista[0], d.colorLista[1], d.colorLista[2], d.colorLista[3]}},
+            {"textColor", {d.colorTexto[0], d.colorTexto[1], d.colorTexto[2], d.colorTexto[3]}},
+        };
+    }
 
     auto itRect = rectsResueltos.find(obj->getId());
     if (itRect != rectsResueltos.end()) {
@@ -366,6 +410,122 @@ bool aplicarPropiedadesCanvas(GameObject* obj, const nlohmann::json& args,
         }
     }
 
+    if (auto* grp = obj->getComponent<GrupoUI>()) {
+        auto& d = grp->datos();
+        if (args.contains("alpha") && args["alpha"].is_number()) {
+            d.alfa = std::clamp(static_cast<float>(args["alpha"].get<double>()), 0.0f, 1.0f);
+        }
+        if (args.contains("interactable") && args["interactable"].is_boolean()) {
+            d.interactivo = args["interactable"].get<bool>();
+        }
+    }
+
+    if (auto* sl = obj->getComponent<DeslizadorUI>()) {
+        auto& d = sl->datos();
+        if (args.contains("min") && args["min"].is_number()) {
+            d.valorMin = static_cast<float>(args["min"].get<double>());
+        }
+        if (args.contains("max") && args["max"].is_number()) {
+            d.valorMax = static_cast<float>(args["max"].get<double>());
+        }
+        if (args.contains("step") && args["step"].is_number()) {
+            d.paso = std::max(0.0f, static_cast<float>(args["step"].get<double>()));
+        }
+        if (args.contains("value") && args["value"].is_number()) {
+            d.valor = static_cast<float>(args["value"].get<double>());
+        }
+        if (args.contains("interactable") && args["interactable"].is_boolean()) {
+            d.interactivo = args["interactable"].get<bool>();
+        }
+        if (args.contains("backgroundColor") && !leerColor4(args["backgroundColor"], d.colorFondo)) {
+            error = "backgroundColor debe ser [r, g, b, a]";
+            return false;
+        }
+        if (args.contains("fillColor") && !leerColor4(args["fillColor"], d.colorRelleno)) {
+            error = "fillColor debe ser [r, g, b, a]";
+            return false;
+        }
+        if (args.contains("handleColor") && !leerColor4(args["handleColor"], d.colorPerilla)) {
+            error = "handleColor debe ser [r, g, b, a]";
+            return false;
+        }
+    }
+
+    if (auto* cb = obj->getComponent<CasillaUI>()) {
+        auto& d = cb->datos();
+        if (args.contains("checked") && args["checked"].is_boolean()) {
+            d.marcada = args["checked"].get<bool>();
+        }
+        if (args.contains("text") && args["text"].is_string()) {
+            d.texto = args["text"].get<std::string>();
+        }
+        if (args.contains("fontSize") && args["fontSize"].is_number()) {
+            d.tamanoFuente = static_cast<float>(args["fontSize"].get<double>());
+        }
+        if (args.contains("interactable") && args["interactable"].is_boolean()) {
+            d.interactivo = args["interactable"].get<bool>();
+        }
+        if (args.contains("backgroundColor") && !leerColor4(args["backgroundColor"], d.colorFondo)) {
+            error = "backgroundColor debe ser [r, g, b, a]";
+            return false;
+        }
+        if (args.contains("checkColor") && !leerColor4(args["checkColor"], d.colorMarca)) {
+            error = "checkColor debe ser [r, g, b, a]";
+            return false;
+        }
+        if (args.contains("textColor") && !leerColor4(args["textColor"], d.colorTexto)) {
+            error = "textColor debe ser [r, g, b, a]";
+            return false;
+        }
+    }
+
+    if (auto* dd = obj->getComponent<DesplegableUI>()) {
+        auto& d = dd->datos();
+        if (args.contains("options")) {
+            if (args["options"].is_array()) {
+                d.opciones.clear();
+                for (const auto& item : args["options"]) {
+                    if (item.is_string()) d.opciones.push_back(item.get<std::string>());
+                }
+            } else if (args["options"].is_string()) {
+                d.opciones.clear();
+                std::string raw = args["options"].get<std::string>();
+                std::size_t ini = 0;
+                while (ini <= raw.size()) {
+                    const std::size_t fin = raw.find('\n', ini);
+                    if (fin == std::string::npos) {
+                        const std::string sub = raw.substr(ini);
+                        if (!sub.empty()) d.opciones.push_back(sub);
+                        break;
+                    }
+                    d.opciones.push_back(raw.substr(ini, fin - ini));
+                    ini = fin + 1;
+                }
+            }
+        }
+        if (args.contains("selectedIndex") && args["selectedIndex"].is_number_integer()) {
+            d.indiceSeleccionado = args["selectedIndex"].get<int>();
+        }
+        if (args.contains("fontSize") && args["fontSize"].is_number()) {
+            d.tamanoFuente = static_cast<float>(args["fontSize"].get<double>());
+        }
+        if (args.contains("interactable") && args["interactable"].is_boolean()) {
+            d.interactivo = args["interactable"].get<bool>();
+        }
+        if (args.contains("backgroundColor") && !leerColor4(args["backgroundColor"], d.colorFondo)) {
+            error = "backgroundColor debe ser [r, g, b, a]";
+            return false;
+        }
+        if (args.contains("listColor") && !leerColor4(args["listColor"], d.colorLista)) {
+            error = "listColor debe ser [r, g, b, a]";
+            return false;
+        }
+        if (args.contains("textColor") && !leerColor4(args["textColor"], d.colorTexto)) {
+            error = "textColor debe ser [r, g, b, a]";
+            return false;
+        }
+    }
+
     if (args.contains("active") && args["active"].is_boolean()) {
         obj->setState(args["active"].get<bool>());
     }
@@ -451,9 +611,11 @@ ResultadoComando escenaCanvasElementoAgregar(const nlohmann::json& argumentosIn)
     const std::string tipo = minusculas(argumentos.value("type", std::string("panel")));
     if (tipo != "canvas" && tipo != "panel" && tipo != "button" && tipo != "boton" &&
         tipo != "text" && tipo != "texto" && tipo != "image" && tipo != "imagen" &&
-        tipo != "container" && tipo != "contenedor") {
+        tipo != "container" && tipo != "contenedor" && tipo != "group" && tipo != "grupo" &&
+        tipo != "slider" && tipo != "deslizador" && tipo != "checkbox" && tipo != "casilla" &&
+        tipo != "dropdown" && tipo != "desplegable") {
         const std::string msg =
-            "type debe ser canvas, panel, button, text, image o container";
+            "type debe ser canvas, panel, button, text, image, container, group, slider, checkbox o dropdown";
         registrarErrorUso("invalid_request", msg);
         return ResultadoComando::fallo("invalid_request", msg, codigosSalida::kErrorUso);
     }
@@ -536,6 +698,17 @@ ResultadoComando escenaCanvasElementoAgregar(const nlohmann::json& argumentosIn)
             nuevo->addComponent(new TextoUI());
         } else if (tipo == "image" || tipo == "imagen") {
             nuevo->addComponent(new ImagenUI());
+        } else if (tipo == "group" || tipo == "grupo") {
+            nuevo->addComponent(new GrupoUI());
+        } else if (tipo == "slider" || tipo == "deslizador") {
+            nuevo->addComponent(new DeslizadorUI());
+        } else if (tipo == "checkbox" || tipo == "casilla") {
+            nuevo->addComponent(new CasillaUI());
+            if (argumentos.contains("text")) {
+                nuevo->addComponent(new TextoUI());
+            }
+        } else if (tipo == "dropdown" || tipo == "desplegable") {
+            nuevo->addComponent(new DesplegableUI());
         }
     }
 

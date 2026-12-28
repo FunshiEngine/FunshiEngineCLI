@@ -112,13 +112,17 @@ nlohmann::json comandoEsquemaAJson(const AyudaComando& ayuda) {
 }
 
 ResultadoComando respuestaEsquemaComandos(const nlohmann::json& argumentos) {
-    if (argumentos.contains("command") && !argumentos["command"].is_string()) {
+    const char* claveFiltro = nullptr;
+    if (argumentos.contains("command")) claveFiltro = "command";
+    else if (argumentos.contains("name")) claveFiltro = "name";
+    if (claveFiltro && !argumentos[claveFiltro].is_string()) {
         return ResultadoComando::fallo("invalid_request",
-                                       "command debe ser un texto con el comando a consultar",
+                                       std::string(claveFiltro) +
+                                           " debe ser un texto con el comando a consultar",
                                        codigosSalida::kErrorUso);
     }
-    if (argumentos.contains("command")) {
-        const std::string comando = argumentos["command"].get<std::string>();
+    if (claveFiltro) {
+        const std::string comando = argumentos[claveFiltro].get<std::string>();
         const AyudaComando* ayuda = buscarAyudaComando(comando);
         if (!ayuda) {
             return ResultadoComando::fallo("unknown_command",
@@ -215,6 +219,10 @@ bool esComandoConContextoEscena(ComandoCLI cmd) noexcept {
         case ComandoCLI::EscenaViewport:
         case ComandoCLI::EscenaBounds:
         case ComandoCLI::EscenaBounds3D:
+        case ComandoCLI::EscenaFisicaAuditar:
+        case ComandoCLI::EscenaSolapamientoAuditar:
+        case ComandoCLI::EscenaNivelAuditar:
+        case ComandoCLI::EscenaColliderAutofit:
         case ComandoCLI::EscenaRender:
         case ComandoCLI::EscenaRender3D:
         case ComandoCLI::EscenaSimular:
@@ -379,6 +387,8 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return proyectoRendimientoEscribir(argumentos);
             case ComandoCLI::ProyectoDirImportar:
                 return proyectoDirImportar(argumentos);
+            case ComandoCLI::ProyectoSincronizar:
+                return proyectoSincronizar(argumentos);
             case ComandoCLI::ProyectoFsCrear:
                 return proyectoFsCrear(argumentos);
             case ComandoCLI::ArchivoCrear:
@@ -437,6 +447,14 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return escenaBounds(argumentos);
             case ComandoCLI::EscenaBounds3D:
                 return escenaBounds3D(argumentos);
+            case ComandoCLI::EscenaFisicaAuditar:
+                return escenaFisicaAuditar(argumentos);
+            case ComandoCLI::EscenaSolapamientoAuditar:
+                return escenaSolapamientoAuditar(argumentos);
+            case ComandoCLI::EscenaNivelAuditar:
+                return escenaNivelAuditar(argumentos);
+            case ComandoCLI::EscenaColliderAutofit:
+                return escenaColliderAutofit(argumentos);
             case ComandoCLI::EscenaRender:
                 return escenaRender(argumentos);
             case ComandoCLI::EscenaRender3D:
@@ -493,6 +511,8 @@ ResultadoComando ejecutarSolicitud(const Solicitud& solicitud) {
                 return assetMallaCrear(argumentos);
             case ComandoCLI::AssetMeshInfo:
                 return assetMeshInfo(argumentos);
+            case ComandoCLI::AssetMeshAnimations:
+                return assetMeshAnimations(argumentos);
             case ComandoCLI::AssetMeshOptimize:
                 return assetMeshOptimize(argumentos);
             case ComandoCLI::AssetMeshExport:

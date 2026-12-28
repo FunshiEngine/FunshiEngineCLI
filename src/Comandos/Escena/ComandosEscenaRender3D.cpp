@@ -5,7 +5,16 @@
 */
 #include "Comandos/Escena/ComandosEscenaRender3D.h"
 
+#include <Assets/Mallas/Mesh.h>
 #include <Objetos/GameObject.h>
+#include <Objetos/Componentes/Colliders/CapsuleCollider.h>
+#include <Objetos/Componentes/Colliders/Collider.h>
+#include <Objetos/Componentes/Colliders/CubeCollider.h>
+#include <Objetos/Componentes/Colliders/EsfereCollider.h>
+#include <Objetos/Componentes/Colliders/MallaCollider.h>
+#include <Objetos/Componentes/Efectos/AnimadorEsqueletico.h>
+#include <Objetos/Componentes/RigidBody/RigidBody.h>
+#include <Particulas/SistemaParticulas.h>
 #include <Objetos/Componentes/Escena/CameraComponent.h>
 #include <Objetos/Componentes/Escena/Light.h>
 #include <Objetos/Componentes/Escena/Transform.h>
@@ -453,12 +462,16 @@ void dibujarHudEnFb(SceneRegistry& registro, std::vector<float>& fb, int W, int 
     for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
         GameObject* obj = p->getElement();
         if (!obj || !obj->estaActivoEnJerarquia()) continue;
-        std::vector<const LienzoUI*> lienzos;
+        struct EntradaLienzo {
+            const LienzoUI* lienzo = nullptr;
+            bool enPixelesPantalla = false;
+        };
+        std::vector<EntradaLienzo> lienzos;
         if (auto* ig = obj->getComponent<InterfazGrafica>()) {
             if (ig->estaActiva()) {
                 for (CapaInterfaz* capa : ig->capasActivasOrdenadas()) {
                     if (capa && capa->tipo == TipoCapaInterfaz::Nativa) {
-                        lienzos.push_back(&capa->lienzoNativo);
+                        lienzos.push_back({&capa->lienzoNativo, false});
                     }
                 }
             }
@@ -466,11 +479,13 @@ void dibujarHudEnFb(SceneRegistry& registro, std::vector<float>& fb, int W, int 
         if (auto* canvas = obj->getComponent<Canvas>()) {
             RecolectorCanvas::construir(*obj, static_cast<float>(W), static_cast<float>(H),
                                         canvas->lienzo());
-            lienzos.push_back(&canvas->lienzo());
+            lienzos.push_back({&canvas->lienzo(), true});
         }
-        for (const LienzoUI* lienzo : lienzos)
-        for (const WidgetUI& w : lienzo->widgets()) {
+        for (const EntradaLienzo& ent : lienzos)
+        for (const WidgetUI& w : ent.lienzo->widgets()) {
             if (!w.visible) continue;
+            const float esx = ent.enPixelesPantalla ? 1.0f : sx;
+            const float esy = ent.enPixelesPantalla ? 1.0f : sy;
             float ax = 0.0f, ay = 0.0f;
             switch (w.ancla) {
                 case AnclaUI::ArribaIzquierda:  ax = 0.0f; ay = 0.0f; break;
@@ -483,10 +498,10 @@ void dibujarHudEnFb(SceneRegistry& registro, std::vector<float>& fb, int W, int 
                 case AnclaUI::AbajoCentro:      ax = 0.5f; ay = 1.0f; break;
                 case AnclaUI::AbajoDerecha:     ax = 1.0f; ay = 1.0f; break;
             }
-            const float rw = w.tamano.x * sx;
-            const float rh = w.tamano.y * sy;
-            const float cx = ax * static_cast<float>(W) + w.desplazamiento.x * sx;
-            const float cy = ay * static_cast<float>(H) + w.desplazamiento.y * sy;
+            const float rw = w.tamano.x * esx;
+            const float rh = w.tamano.y * esy;
+            const float cx = ax * static_cast<float>(W) + w.desplazamiento.x * esx;
+            const float cy = ay * static_cast<float>(H) + w.desplazamiento.y * esy;
             const int x0 = static_cast<int>(std::lround(cx - rw * ax));
             const int y0 = static_cast<int>(std::lround(cy - rh * ay));
             const int iw = std::max(1, static_cast<int>(std::lround(rw)));
@@ -520,11 +535,11 @@ void dibujarHudEnFb(SceneRegistry& registro, std::vector<float>& fb, int W, int 
             }
             if (!w.texto.empty() &&
                 (w.tipo == TipoWidgetUI::Etiqueta || w.tipo == TipoWidgetUI::Boton)) {
-                const int sc = std::max(1, static_cast<int>(std::lround((w.tamanoTexto * sy) / 9.0f)));
+                const int sc = std::max(1, static_cast<int>(std::lround((w.tamanoTexto * esy) / 9.0f)));
                 const int tw = static_cast<int>(w.texto.size()) * 6 * sc;
                 const int th = 7 * sc;
-                const int tx = (ax == 0.5f) ? (x0 + (iw - tw) / 2)
-                               : (ax == 1.0f ? (x0 + iw - tw - 4) : (x0 + 4));
+                const int tx = (w.alineacionTexto == AlineacionTextoUI::Centro) ? (x0 + (iw - tw) / 2)
+                               : (w.alineacionTexto == AlineacionTextoUI::Derecha ? (x0 + iw - tw - 4) : (x0 + 4));
                 const int ty = y0 + std::max(0, (ih - th) / 2);
                 dibujarTextoHud(fb, W, H, tx, ty, w.texto, sc, w.colorTexto);
             }
@@ -559,6 +574,7 @@ bool renderizarEscena3DPng(SceneRegistry& registro, const OpcionesRender3D& op,
     // 1. Resolver camara (libre, por id, MainCamera o primera CameraComponent)
     glm::mat4 viewMat(1.0f);
     glm::mat4 projMat(1.0f);
+    glm::mat4 projVmMat(1.0f);
     glm::vec3 camPos(op.camPos[0], op.camPos[1], op.camPos[2]);
     glm::vec3 camFwd(0.0f, 0.0f, -1.0f);
     float fov = op.fov;
@@ -572,6 +588,7 @@ bool renderizarEscena3DPng(SceneRegistry& registro, const OpcionesRender3D& op,
         if (std::fabs(glm::dot(camFwd, glm::normalize(up))) > 0.98f) up = glm::vec3(0.0f, 0.0f, -1.0f);
         viewMat = glm::lookAt(camPos, target, up);
         projMat = glm::perspective(glm::radians(fov), aspect, op.nearPlane, op.farPlane);
+        projVmMat = glm::perspective(glm::radians(60.0f), aspect, 0.005f, 30.0f);
     } else {
         CameraComponent* cam = nullptr;
         GameObject* camObj = nullptr;
@@ -593,11 +610,13 @@ bool renderizarEscena3DPng(SceneRegistry& registro, const OpcionesRender3D& op,
         if (cam && camObj) {
             cam->setUp(camObj);
             cam->sincronizarConTransform();
-            float vArr[16], pArr[16];
+            float vArr[16], pArr[16], pVmArr[16];
             cam->getViewMatrix(vArr);
             cam->getProjectionMatrix(pArr, aspect);
+            cam->getViewmodelProjectionMatrix(pVmArr, aspect);
             viewMat = glm::make_mat4(vArr);
             projMat = glm::make_mat4(pArr);
+            projVmMat = glm::make_mat4(pVmArr);
             const glm::mat4 invV = glm::inverse(viewMat);
             camPos = glm::vec3(invV[3]);
             camFwd = glm::normalize(-glm::vec3(invV[2]));
@@ -605,6 +624,7 @@ bool renderizarEscena3DPng(SceneRegistry& registro, const OpcionesRender3D& op,
         } else {
             viewMat = glm::lookAt(camPos, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
             projMat = glm::perspective(glm::radians(fov), aspect, op.nearPlane, op.farPlane);
+            projVmMat = glm::perspective(glm::radians(60.0f), aspect, 0.005f, 30.0f);
             camFwd = glm::normalize(-camPos);
         }
     }
@@ -718,15 +738,110 @@ bool renderizarEscena3DPng(SceneRegistry& registro, const OpcionesRender3D& op,
         }
     }
 
-    // 4. Rasterizar todas las mallas activas con Z-buffer
-    const glm::mat4 vpMat = projMat * viewMat;
+    // 4. Rasterizar mallas activas por Capas de Dibujado (0 = Mundo, 1 = PrimerPlano, 2 = Overlay3D).
+    // Las capas 1 y 2 limpian el Z-buffer y usan projVmMat (nearPrimerPlano + fovPrimerPlano).
+    const glm::mat4 vpMundo = projMat * viewMat;
+    const glm::mat4 vpVm = projVmMat * viewMat;
+    std::vector<GameObject*> objetosMundo;
+    std::vector<GameObject*> objetosPrimerPlano;
+    std::vector<GameObject*> objetosOverlay3D;
     if (objs && !objs->isEmpty()) {
         for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
             GameObject* obj = p->getElement();
             if (!obj || !obj->estaActivoEnJerarquia()) continue;
             Model* modelComp = obj->getComponent<Model>();
             if (!modelComp || modelComp->getPath().empty()) continue;
-            const MallaObjCpu* malla = cargarMalla(modelComp->getPath(), objCache, resumen.modelosOmitidos);
+            const std::uint8_t capa = modelComp->capaDibujo();
+            if (capa == 1u) objetosPrimerPlano.push_back(obj);
+            else if (capa >= 2u) objetosOverlay3D.push_back(obj);
+            else objetosMundo.push_back(obj);
+        }
+    }
+
+    auto rasterizarLista = [&](const std::vector<GameObject*>& listaObjs, const glm::mat4& vpMat) {
+        for (GameObject* obj : listaObjs) {
+            Model* modelComp = obj->getComponent<Model>();
+            if (!modelComp || modelComp->getPath().empty()) continue;
+
+            // Skinning CPU para mallas esqueleticas cuando el objeto tiene AnimadorEsqueletico.
+            MallaObjCpu mallaSkinnedTmp;
+            const MallaObjCpu* malla = nullptr;
+            if (op.evaluarAnimaciones) {
+                AnimadorEsqueletico* anim = obj->getComponent<AnimadorEsqueletico>();
+                const Mesh* meshMotor = modelComp->getMesh();
+                if (anim && meshMotor && meshMotor->hasSkinning() && meshMotor->esqueleto &&
+                    !meshMotor->indices.empty()) {
+                    if (!anim->tienePoseValida()) {
+                        anim->evaluar(*meshMotor->esqueleto, 0.0f);
+                    }
+                    const auto& huesos = anim->matricesHuesos();
+                    if (!huesos.empty()) {
+                        const std::size_t nVerts = meshMotor->vertices.size();
+                        std::vector<glm::vec3> posSk(nVerts);
+                        std::vector<glm::vec3> normSk(nVerts, glm::vec3(0.0f, 1.0f, 0.0f));
+                        const bool tieneNorms = meshMotor->hasNormals();
+                        const bool tieneUvs = meshMotor->hasUvs();
+                        for (std::size_t vi = 0; vi < nVerts; ++vi) {
+                            const vec3& vp = meshMotor->vertices[vi];
+                            const glm::vec4 p0(vp.x, vp.y, vp.z, 1.0f);
+                            const glm::vec3 n0 = tieneNorms
+                                ? glm::vec3(meshMotor->normals[vi].x, meshMotor->normals[vi].y, meshMotor->normals[vi].z)
+                                : glm::vec3(0.0f, 1.0f, 0.0f);
+                            glm::vec4 pAcc(0.0f);
+                            glm::vec3 nAcc(0.0f);
+                            float pesoTotal = 0.0f;
+                            for (int bi = 0; bi < kMaxInfluenciasVertice; ++bi) {
+                                const float w = meshMotor->boneWeights[vi][static_cast<std::size_t>(bi)];
+                                const int idH = meshMotor->boneIds[vi][static_cast<std::size_t>(bi)];
+                                if (w > 1e-5f && idH >= 0 && static_cast<std::size_t>(idH) < huesos.size()) {
+                                    pAcc += (huesos[static_cast<std::size_t>(idH)] * p0) * w;
+                                    nAcc += (glm::mat3(huesos[static_cast<std::size_t>(idH)]) * n0) * w;
+                                    pesoTotal += w;
+                                }
+                            }
+                            if (pesoTotal > 1e-4f) {
+                                posSk[vi] = glm::vec3(pAcc) / pesoTotal;
+                                normSk[vi] = (glm::length(nAcc) > 1e-5f) ? glm::normalize(nAcc) : n0;
+                            } else {
+                                posSk[vi] = glm::vec3(p0);
+                                normSk[vi] = n0;
+                            }
+                        }
+                        const auto& idx = meshMotor->indices;
+                        mallaSkinnedTmp.tris.reserve(idx.size() / 3);
+                        auto emitirRango = [&](unsigned int inicio, unsigned int cantidad, const std::string& matNombre) {
+                            const unsigned int fin = std::min(static_cast<unsigned int>(idx.size()), inicio + cantidad);
+                            for (unsigned int k = inicio; k + 2 < fin; k += 3) {
+                                const unsigned int i0 = idx[k], i1 = idx[k + 1], i2 = idx[k + 2];
+                                if (i0 >= nVerts || i1 >= nVerts || i2 >= nVerts) continue;
+                                TriObj t;
+                                t.p[0] = posSk[i0]; t.p[1] = posSk[i1]; t.p[2] = posSk[i2];
+                                t.n[0] = normSk[i0]; t.n[1] = normSk[i1]; t.n[2] = normSk[i2];
+                                if (tieneUvs) {
+                                    t.uv[0] = {meshMotor->uvs[i0].x, meshMotor->uvs[i0].y};
+                                    t.uv[1] = {meshMotor->uvs[i1].x, meshMotor->uvs[i1].y};
+                                    t.uv[2] = {meshMotor->uvs[i2].x, meshMotor->uvs[i2].y};
+                                } else {
+                                    t.uv[0] = t.uv[1] = t.uv[2] = glm::vec2(0.0f);
+                                }
+                                t.material = matNombre;
+                                mallaSkinnedTmp.tris.push_back(std::move(t));
+                            }
+                        };
+                        if (!meshMotor->subMallas.empty()) {
+                            for (const SubMalla& sm : meshMotor->subMallas) {
+                                emitirRango(sm.indiceInicio, sm.indiceCantidad, sm.nombreMaterial);
+                            }
+                        } else {
+                            emitirRango(0u, static_cast<unsigned int>(idx.size()), std::string());
+                        }
+                        if (!mallaSkinnedTmp.tris.empty()) malla = &mallaSkinnedTmp;
+                    }
+                }
+            }
+            if (!malla) {
+                malla = cargarMalla(modelComp->getPath(), objCache, resumen.modelosOmitidos);
+            }
             if (!malla) continue;
 
             Transform* gt = obj->getGlobalTransform();
@@ -744,6 +859,7 @@ bool renderizarEscena3DPng(SceneRegistry& registro, const OpcionesRender3D& op,
             Materiales* matsReg = obj->getComponent<Materiales>();
             Material* matBaseObj = obj->getComponent<Material>();
             Color* colBaseObj = obj->getComponent<Color>();
+            const float zBiasPrio = static_cast<float>(modelComp->prioridadRender()) * 1.5e-4f;
 
             ++resumen.objetosDibujados;
 
@@ -853,8 +969,9 @@ bool renderizarEscena3DPng(SceneRegistry& registro, const OpcionesRender3D& op,
                             const float w2 = 1.0f - w0 - w1;
                             if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue;
 
-                            const float z = w0 * scr[0].z + w1 * scr[1].z + w2 * scr[2].z;
-                            if (z < 0.0f || z > 1.0f) continue;
+                            const float zRaw = w0 * scr[0].z + w1 * scr[1].z + w2 * scr[2].z;
+                            if (zRaw < 0.0f || zRaw > 1.0f) continue;
+                            const float z = std::clamp(zRaw - zBiasPrio, 0.0f, 1.0f);
                             const std::size_t pIdx = static_cast<std::size_t>(y) * static_cast<std::size_t>(W) +
                                                      static_cast<std::size_t>(x);
                             if (z >= zbuf[pIdx]) continue;
@@ -878,6 +995,175 @@ bool renderizarEscena3DPng(SceneRegistry& registro, const OpcionesRender3D& op,
                         }
                     }
                 }
+            }
+        }
+    };
+
+    rasterizarLista(objetosMundo, vpMundo);
+
+    // 4a. Particulas activas (billboards con Z-test de mundo, alpha blending sin escribir Z)
+    if (op.particulas && !op.particulas->particulas().empty()) {
+        const glm::mat4 invView = glm::inverse(viewMat);
+        const glm::vec3 camRight = glm::normalize(glm::vec3(invView[0]));
+        const glm::vec3 camUp = glm::normalize(glm::vec3(invView[1]));
+        for (const Particula& pt : op.particulas->particulas()) {
+            if (!pt.viva() || pt.tamano <= 1e-4f) continue;
+            const glm::vec3 centro(pt.posicion[0], pt.posicion[1], pt.posicion[2]);
+            const glm::vec4 clipC = vpMundo * glm::vec4(centro, 1.0f);
+            if (clipC.w <= 1e-4f || (clipC.z + clipC.w) < 0.0f) continue;
+            const float invW = 1.0f / clipC.w;
+            const float zCenter = (clipC.z * invW) * 0.5f + 0.5f;
+            if (zCenter < 0.0f || zCenter > 1.0f) continue;
+            const float sxC = (clipC.x * invW * 0.5f + 0.5f) * static_cast<float>(W);
+            const float syC = (0.5f - clipC.y * invW * 0.5f) * static_cast<float>(H);
+            const glm::vec4 clipR = vpMundo * glm::vec4(centro + camRight * (pt.tamano * 0.5f), 1.0f);
+            const glm::vec4 clipU = vpMundo * glm::vec4(centro + camUp * (pt.tamano * 0.5f), 1.0f);
+            const float rx = std::fabs((clipR.x / std::max(clipR.w, 1e-4f) * 0.5f + 0.5f) * static_cast<float>(W) - sxC);
+            const float ry = std::fabs((0.5f - clipU.y / std::max(clipU.w, 1e-4f) * 0.5f) * static_cast<float>(H) - syC);
+            const float radPx = std::clamp(std::max(rx, ry), 1.0f, static_cast<float>(std::min(W, H)) * 0.25f);
+            const int x0 = std::max(0, static_cast<int>(std::floor(sxC - radPx)));
+            const int x1 = std::min(W - 1, static_cast<int>(std::ceil(sxC + radPx)));
+            const int y0 = std::max(0, static_cast<int>(std::floor(syC - radPx)));
+            const int y1 = std::min(H - 1, static_cast<int>(std::ceil(syC + radPx)));
+            if (x0 > x1 || y0 > y1) continue;
+            const std::string& texRuta = !pt.texturaOverride.empty()
+                                             ? pt.texturaOverride
+                                             : (pt.perfil ? pt.perfil->textura : std::string());
+            const TexturaCpu3D* texPt = texRuta.empty() ? nullptr : cargarTex(texRuta, texCache);
+            bool algunPixel = false;
+            for (int py = y0; py <= y1; ++py) {
+                const float dy = (static_cast<float>(py) + 0.5f - syC) / radPx;
+                for (int px = x0; px <= x1; ++px) {
+                    const float dx = (static_cast<float>(px) + 0.5f - sxC) / radPx;
+                    const float r2 = dx * dx + dy * dy;
+                    if (!texPt && r2 > 1.0f) continue;
+                    const std::size_t pIdx = static_cast<std::size_t>(py) * static_cast<std::size_t>(W) +
+                                             static_cast<std::size_t>(px);
+                    if (zCenter >= zbuf[pIdx]) continue;
+                    float cr = pt.color[0], cg = pt.color[1], cb = pt.color[2], ca = pt.color[3];
+                    if (texPt) {
+                        const float tu = std::clamp(dx * 0.5f + 0.5f, 0.0f, 1.0f);
+                        const float tv = std::clamp(dy * 0.5f + 0.5f, 0.0f, 1.0f);
+                        const int tx = std::clamp(static_cast<int>(tu * static_cast<float>(texPt->w)), 0, texPt->w - 1);
+                        const int ty = std::clamp(static_cast<int>(tv * static_cast<float>(texPt->h)), 0, texPt->h - 1);
+                        const std::uint8_t* sp = &texPt->rgba[(static_cast<std::size_t>(ty) * static_cast<std::size_t>(texPt->w) +
+                                                               static_cast<std::size_t>(tx)) * 4];
+                        cr *= (sp[0] / 255.0f);
+                        cg *= (sp[1] / 255.0f);
+                        cb *= (sp[2] / 255.0f);
+                        ca *= (sp[3] / 255.0f);
+                    } else {
+                        ca *= std::max(0.0f, 1.0f - r2);
+                    }
+                    if (ca > 0.01f) {
+                        mezclarPixel(fb, W, H, px, py, cr, cg, cb, std::clamp(ca, 0.0f, 1.0f));
+                        algunPixel = true;
+                    }
+                }
+            }
+            if (algunPixel) ++resumen.particulasDibujadas;
+        }
+    }
+
+    if (!objetosPrimerPlano.empty()) {
+        std::fill(zbuf.begin(), zbuf.end(), std::numeric_limits<float>::infinity());
+        rasterizarLista(objetosPrimerPlano, vpVm);
+    }
+    if (!objetosOverlay3D.empty()) {
+        std::fill(zbuf.begin(), zbuf.end(), std::numeric_limits<float>::infinity());
+        rasterizarLista(objetosOverlay3D, vpVm);
+    }
+
+    // 4b. Overlay opcional de colliders 3D en wireframe (showColliders=true)
+    if (op.mostrarColliders && objs && !objs->isEmpty()) {
+        auto dibujarLinea3D = [&](const glm::vec3& aW, const glm::vec3& bW, const glm::vec3& col) {
+            glm::vec4 ca = vpMundo * glm::vec4(aW, 1.0f);
+            glm::vec4 cb = vpMundo * glm::vec4(bW, 1.0f);
+            const float da = ca.z + ca.w;
+            const float db = cb.z + cb.w;
+            if (da < 0.0f && db < 0.0f) return;
+            if (da < 0.0f) {
+                const float t = da / std::min(-1e-5f, da - db);
+                ca = ca + (cb - ca) * t;
+            } else if (db < 0.0f) {
+                const float t = db / std::min(-1e-5f, db - da);
+                cb = cb + (ca - cb) * t;
+            }
+            const float invWa = 1.0f / std::max(ca.w, 1e-5f);
+            const float invWb = 1.0f / std::max(cb.w, 1e-5f);
+            const float x0 = (ca.x * invWa * 0.5f + 0.5f) * static_cast<float>(W);
+            const float y0 = (0.5f - ca.y * invWa * 0.5f) * static_cast<float>(H);
+            const float x1 = (cb.x * invWb * 0.5f + 0.5f) * static_cast<float>(W);
+            const float y1 = (0.5f - cb.y * invWb * 0.5f) * static_cast<float>(H);
+            const int pasos = std::max(1, static_cast<int>(std::ceil(std::max(std::fabs(x1 - x0), std::fabs(y1 - y0)))));
+            if (pasos > (W + H) * 4) return;
+            for (int i = 0; i <= pasos; ++i) {
+                const float t = static_cast<float>(i) / static_cast<float>(pasos);
+                const int px = static_cast<int>(std::lround(x0 + (x1 - x0) * t));
+                const int py = static_cast<int>(std::lround(y0 + (y1 - y0) * t));
+                mezclarPixel(fb, W, H, px, py, col.r, col.g, col.b, 0.90f);
+            }
+        };
+
+        auto dibujarCajaLocal = [&](const glm::mat4& m, const glm::vec3& cen,
+                                    const glm::vec3& half, const glm::vec3& col) {
+            glm::vec3 v[8];
+            for (int i = 0; i < 8; ++i) {
+                const glm::vec3 loc(cen.x + ((i & 1) ? half.x : -half.x),
+                                    cen.y + ((i & 2) ? half.y : -half.y),
+                                    cen.z + ((i & 4) ? half.z : -half.z));
+                v[i] = glm::vec3(m * glm::vec4(loc, 1.0f));
+            }
+            static constexpr int kAristas[12][2] = {
+                {0, 1}, {2, 3}, {4, 5}, {6, 7},
+                {0, 2}, {1, 3}, {4, 6}, {5, 7},
+                {0, 4}, {1, 5}, {2, 6}, {3, 7},
+            };
+            for (const auto& e : kAristas) dibujarLinea3D(v[e[0]], v[e[1]], col);
+        };
+
+        for (auto* p = objs->first(); p != nullptr; p = (p != objs->last()) ? objs->next(p) : nullptr) {
+            GameObject* obj = p->getElement();
+            if (!obj || !obj->estaActivoEnJerarquia()) continue;
+            Collider* col = obj->getComponent<Collider>();
+            if (!col) continue;
+
+            Transform cg = col->getGlobalTransform();
+            float cArr[16];
+            buildMatrixFromTransform(&cg, cArr);
+            const glm::mat4 cMat = glm::make_mat4(cArr);
+
+            RigidBody* rb = obj->getComponent<RigidBody>();
+            // Verde = estatico con RigidBody, Cian = dinamico, Naranja = sin RigidBody.
+            const glm::vec3 wireCol = !rb
+                ? glm::vec3(1.0f, 0.55f, 0.12f)
+                : (rb->masa() > 0.0f ? glm::vec3(0.12f, 0.88f, 1.0f) : glm::vec3(0.15f, 1.0f, 0.25f));
+
+            if (auto* cube = dynamic_cast<CubeCollider*>(col)) {
+                const float* he = cube->getHalfExtents();
+                dibujarCajaLocal(cMat, glm::vec3(0.0f), glm::vec3(he[0], he[1], he[2]), wireCol);
+                ++resumen.collidersDibujados;
+            } else if (auto* cap = dynamic_cast<CapsuleCollider*>(col)) {
+                float media[3] = {cap->getRadio(), cap->getRadio(), cap->getRadio()};
+                cap->mediaCaja(media);
+                dibujarCajaLocal(cMat, glm::vec3(0.0f), glm::vec3(media[0], media[1], media[2]), wireCol);
+                ++resumen.collidersDibujados;
+            } else if (auto* sph = dynamic_cast<EsfereCollider*>(col)) {
+                const float r = std::fabs(sph->getRadio());
+                dibujarCajaLocal(cMat, glm::vec3(0.0f), glm::vec3(r, r, r), wireCol);
+                ++resumen.collidersDibujados;
+            } else if (auto* mallaCol = dynamic_cast<MallaCollider*>(col)) {
+                vec3 bmin{0.0f, 0.0f, 0.0f}, bmax{0.0f, 0.0f, 0.0f};
+                auto* mod = obj->getComponent<Model>();
+                if (mod && mod->getBoundingBox(bmin, bmax)) {
+                    const glm::vec3 cen((bmin.x + bmax.x) * 0.5f, (bmin.y + bmax.y) * 0.5f, (bmin.z + bmax.z) * 0.5f);
+                    const glm::vec3 half((bmax.x - bmin.x) * 0.5f, (bmax.y - bmin.y) * 0.5f, (bmax.z - bmin.z) * 0.5f);
+                    dibujarCajaLocal(cMat, cen, half, mallaCol->esConcava() ? glm::vec3(0.75f, 1.0f, 0.20f) : wireCol);
+                } else {
+                    const float r = std::fabs(mallaCol->getRadio());
+                    dibujarCajaLocal(cMat, glm::vec3(0.0f), glm::vec3(r, r, r), wireCol);
+                }
+                ++resumen.collidersDibujados;
             }
         }
     }

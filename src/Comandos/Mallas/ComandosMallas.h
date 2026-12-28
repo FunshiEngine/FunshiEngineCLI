@@ -19,6 +19,10 @@ namespace funshi {
 // bordes abiertos, no-manifold, bbox, volumen) y advertencias.
 ResultadoComando assetMeshInfo(const nlohmann::json& argumentos);
 
+// asset.mesh.animations: inspecciona huesos, clips esqueléticos, duraciones y
+// detección de root-motion de un modelo .glb/.gltf/.fbx/.dae.
+ResultadoComando assetMeshAnimations(const nlohmann::json& argumentos);
+
 // asset.mesh.optimize: suelda vértices, quita vértices sueltos y cubos de
 // basura, unifica el winding y regenera normales suavizadas. Acepta path,
 // paths[] o all=true; devuelve un informe antes/después por archivo.

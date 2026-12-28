@@ -82,6 +82,8 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
         {"loop", false, nlohmann::json::value_t::boolean},
         {"autoplay", false, nlohmann::json::value_t::boolean},
         {"espacial", false, nlohmann::json::value_t::boolean},
+        {"replaceCollider", false, nlohmann::json::value_t::boolean},
+        {"deferCompile", false, nlohmann::json::value_t::boolean},
     };
     std::string errorValidacion;
     if (!validarArgumentos(argumentos, requisitos, errorValidacion)) {
@@ -143,6 +145,87 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
         }
         auto* script = new Script();
         script->setDllPath(fuente);
+        if (argumentos.contains("fields") && argumentos["fields"].is_object()) {
+            auto& valores = script->obtenerValores();
+            for (auto it = argumentos["fields"].begin(); it != argumentos["fields"].end(); ++it) {
+                const std::string& campoNombre = it.key();
+                const nlohmann::json& raw = it.value();
+                const nlohmann::json& val =
+                    (raw.is_object() && raw.contains("v")) ? raw["v"] : raw;
+                const std::string tipoHint =
+                    (raw.is_object() && raw.contains("type") && raw["type"].is_string())
+                        ? raw["type"].get<std::string>()
+                        : std::string();
+
+                ReflejoScripts::ValorCampo vc;
+                vc.nombre = campoNombre;
+                bool okCampo = true;
+                if (tipoHint == "int" || tipoHint == "entero") {
+                    vc.tag = ReflejoScripts::TagTipo::Entero;
+                    vc.contenido = val.is_number() ? static_cast<int>(val.get<double>()) : 0;
+                } else if (tipoHint == "float" || tipoHint == "flotante") {
+                    vc.tag = ReflejoScripts::TagTipo::Flotante;
+                    vc.contenido = val.is_number() ? static_cast<float>(val.get<double>()) : 0.0f;
+                } else if (tipoHint == "double" || tipoHint == "doble") {
+                    vc.tag = ReflejoScripts::TagTipo::Doble;
+                    vc.contenido = val.is_number() ? val.get<double>() : 0.0;
+                } else if (tipoHint == "bool" || tipoHint == "booleano") {
+                    vc.tag = ReflejoScripts::TagTipo::Booleano;
+                    vc.contenido = val.is_boolean() ? val.get<bool>() : false;
+                } else if (tipoHint == "string" || tipoHint == "texto") {
+                    vc.tag = ReflejoScripts::TagTipo::Texto;
+                    vc.contenido = val.is_string() ? val.get<std::string>() : val.dump();
+                } else if (tipoHint == "object" || tipoHint == "objeto") {
+                    vc.tag = ReflejoScripts::TagTipo::Objeto;
+                    vc.contenido = val.is_string() ? val.get<std::string>() : std::string();
+                } else if (tipoHint == "vec3") {
+                    if (val.is_array() && val.size() >= 3 &&
+                        val[0].is_number() && val[1].is_number() && val[2].is_number()) {
+                        vc.tag = ReflejoScripts::TagTipo::Vec3;
+                        vc.contenido = vec3{static_cast<float>(val[0].get<double>()),
+                                            static_cast<float>(val[1].get<double>()),
+                                            static_cast<float>(val[2].get<double>())};
+                    } else {
+                        okCampo = false;
+                    }
+                } else if (val.is_boolean()) {
+                    vc.tag = ReflejoScripts::TagTipo::Booleano;
+                    vc.contenido = val.get<bool>();
+                } else if (val.is_number_integer()) {
+                    vc.tag = ReflejoScripts::TagTipo::Entero;
+                    vc.contenido = static_cast<int>(val.get<long long>());
+                } else if (val.is_number()) {
+                    vc.tag = ReflejoScripts::TagTipo::Flotante;
+                    vc.contenido = static_cast<float>(val.get<double>());
+                } else if (val.is_string()) {
+                    vc.tag = ReflejoScripts::TagTipo::Texto;
+                    vc.contenido = val.get<std::string>();
+                } else if (val.is_array() && val.size() == 3 &&
+                           val[0].is_number() && val[1].is_number() && val[2].is_number()) {
+                    vc.tag = ReflejoScripts::TagTipo::Vec3;
+                    vc.contenido = vec3{static_cast<float>(val[0].get<double>()),
+                                        static_cast<float>(val[1].get<double>()),
+                                        static_cast<float>(val[2].get<double>())};
+                } else {
+                    okCampo = false;
+                }
+                if (okCampo) {
+                    bool reemplazado = false;
+                    for (auto& prev : valores) {
+                        if (prev.nombre == vc.nombre) {
+                            prev = vc;
+                            reemplazado = true;
+                            break;
+                        }
+                    }
+                    if (!reemplazado) valores.push_back(std::move(vc));
+                }
+            }
+        }
+        const bool deferCompile = argumentos.value("deferCompile", true);
+        if (!deferCompile) {
+            script->cargarSiNecesario();
+        }
         obj->addComponent(std::unique_ptr<Component>(script));
     } else if (componentType == "Model") {
         if (!argumentos.contains("value") || !argumentos["value"].is_string()) {
@@ -192,45 +275,119 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
         // forma; "Collider" la toma de value.tipo.
         if (componentType == "CubeCollider") tipo = "cubo";
         else if (componentType == "EsfereCollider") tipo = "esfera";
-        float radio = static_cast<float>(val.value("radio", 1.0));
+        else if (componentType == "MallaCollider") tipo = "malla";
+        else if (componentType == "TerrenoCollider") tipo = "terreno";
+        const bool esCubo = (tipo == "cubo" || tipo == "caja" || tipo == "box");
+        const bool esMalla = (tipo == "malla" || tipo == "mesh");
+        const bool esTerreno = (tipo == "terreno" || tipo == "terrain");
+        const std::string tipoCanonico = esCubo ? "CubeCollider"
+                                       : (esMalla ? "MallaCollider"
+                                       : (esTerreno ? "TerrenoCollider" : "EsfereCollider"));
+        // Para CubeCollider, 0.5 coincide 1:1 con mallas unitarias (1x1x1 en [-0.5, +0.5]).
+        const double radioDefecto = esCubo ? 0.5 : 1.0;
+        float radio = static_cast<float>(val.contains("radio")
+                                             ? val["radio"].get<double>()
+                                             : (argumentos.contains("radio") && argumentos["radio"].is_number()
+                                                    ? argumentos["radio"].get<double>()
+                                                    : radioDefecto));
+        const bool tieneHalfExtents =
+            (val.contains("halfExtents") && val["halfExtents"].is_array() && val["halfExtents"].size() >= 3) ||
+            (argumentos.contains("halfExtents") && argumentos["halfExtents"].is_array() &&
+             argumentos["halfExtents"].size() >= 3);
+        const nlohmann::json& heArr =
+            (val.contains("halfExtents") && val["halfExtents"].is_array() && val["halfExtents"].size() >= 3)
+                ? val["halfExtents"]
+                : (argumentos.contains("halfExtents") ? argumentos["halfExtents"] : nlohmann::json());
+        const bool concava = val.value("concave", false) || argumentos.value("concave", false);
+        const bool reemplazar = argumentos.value("replaceCollider", false);
+
         Transform* transform = obj->getComponent<Transform>();
         if (!transform) {
             registrarErrorUso("invalid_request", "El objeto no tiene Transform; no se puede agregar Collider");
             return ResultadoComando::fallo("invalid_request", "Falta Transform",
                                           codigosSalida::kErrorUso);
         }
-        Collider* collider = nullptr;
-        if (tipo == "cubo" || tipo == "caja" || tipo == "box") {
-            if (val.contains("halfExtents") && val["halfExtents"].is_array() && val["halfExtents"].size() >= 3) {
-                collider = new CubeCollider(
-                    static_cast<float>(val["halfExtents"][0].get<double>()),
-                    static_cast<float>(val["halfExtents"][1].get<double>()),
-                    static_cast<float>(val["halfExtents"][2].get<double>()),
-                    transform, obj);
-            } else if (argumentos.contains("halfExtents") && argumentos["halfExtents"].is_array() &&
-                       argumentos["halfExtents"].size() >= 3) {
-                collider = new CubeCollider(
-                    static_cast<float>(argumentos["halfExtents"][0].get<double>()),
-                    static_cast<float>(argumentos["halfExtents"][1].get<double>()),
-                    static_cast<float>(argumentos["halfExtents"][2].get<double>()),
-                    transform, obj);
+
+        Collider* previo = obj->getComponent<Collider>();
+        if (previo) {
+            const std::string tipoPrevio = tipoComponenteNombre(previo);
+            if (!reemplazar) {
+                if (tipoPrevio == tipoCanonico) {
+                    // Mismo tipo de collider: actualizar sus parametros in-place.
+                    if (auto* c = dynamic_cast<CubeCollider*>(previo)) {
+                        if (tieneHalfExtents) {
+                            c->setHalfExtents(static_cast<float>(heArr[0].get<double>()),
+                                              static_cast<float>(heArr[1].get<double>()),
+                                              static_cast<float>(heArr[2].get<double>()));
+                        } else if (val.contains("radio") || argumentos.contains("radio")) {
+                            c->setHalfExtents(radio, radio, radio);
+                        }
+                    } else if (auto* m = dynamic_cast<MallaCollider*>(previo)) {
+                        if (val.contains("concave") || argumentos.contains("concave")) {
+                            m->setConcava(concava);
+                        }
+                    } else if (auto* s = dynamic_cast<EsfereCollider*>(previo)) {
+                        if (val.contains("radio") || argumentos.contains("radio")) {
+                            s->setRadio(radio);
+                        }
+                    }
+                    if (RigidBody* rb = obj->getComponent<RigidBody>()) {
+                        rb->syncGameObjectToPhysics(true);
+                    }
+                    actualizado = true;
+                    componentType = tipoCanonico;
+                } else {
+                    const std::string msg =
+                        "El objeto ya tiene un collider de tipo " + tipoPrevio +
+                        " y solo admite uno. Pasa replaceCollider=true para reemplazarlo por " +
+                        tipoCanonico + " o quitalo antes con scene.object.removecomponent.";
+                    registrarErrorUso("collider_conflict", msg);
+                    return ResultadoComando::fallo("collider_conflict", msg, codigosSalida::kErrorUso);
+                }
             } else {
-                collider = new CubeCollider(radio, transform, obj);
+                // Reemplazo explicito: desacoplar RigidBody antes de liberar el collider previo.
+                RigidBody* rb = obj->getComponent<RigidBody>();
+                if (rb) rb->detachCollider();
+                obj->deleteComponent(previo);
+                previo = nullptr;
+                actualizado = true;
             }
-            componentType = "CubeCollider";
-        } else if (tipo == "malla" || tipo == "mesh" || componentType == "MallaCollider") {
-            collider = new MallaCollider(radio, transform, obj);
-            componentType = "MallaCollider";
-        } else if (tipo == "terreno" || tipo == "terrain" || componentType == "TerrenoCollider") {
-            collider = new TerrenoCollider(radio, transform, obj);
-            componentType = "TerrenoCollider";
-        } else {
-            collider = new EsfereCollider(radio, transform, obj);
-            componentType = "EsfereCollider";
         }
-        obj->addComponent(std::unique_ptr<Component>(collider));
+
+        if (!previo) {
+            Collider* collider = nullptr;
+            if (esCubo) {
+                if (tieneHalfExtents) {
+                    collider = new CubeCollider(
+                        static_cast<float>(heArr[0].get<double>()),
+                        static_cast<float>(heArr[1].get<double>()),
+                        static_cast<float>(heArr[2].get<double>()),
+                        transform, obj);
+                } else {
+                    collider = new CubeCollider(radio, transform, obj);
+                }
+                componentType = "CubeCollider";
+            } else if (esMalla) {
+                auto* mallaCol = new MallaCollider(radio, transform, obj);
+                if (concava) mallaCol->setConcava(true);
+                collider = mallaCol;
+                componentType = "MallaCollider";
+            } else if (esTerreno) {
+                collider = new TerrenoCollider(radio, transform, obj);
+                componentType = "TerrenoCollider";
+            } else {
+                collider = new EsfereCollider(radio, transform, obj);
+                componentType = "EsfereCollider";
+            }
+            obj->addComponent(std::unique_ptr<Component>(collider));
+            if (RigidBody* rb = obj->getComponent<RigidBody>()) {
+                rb->setCollider(collider);
+            }
+        }
     } else if (componentType == "RigidBody") {
-        float masa = static_cast<float>(argumentos.value("masa", 1.0));
+        float masa = static_cast<float>(argumentos.contains("masa")
+                                            ? argumentos["masa"].get<double>()
+                                            : argumentos.value("mass", 1.0));
         Collider* collider = obj->getComponent<Collider>();
         if (!collider) {
             Transform* transform = obj->getComponent<Transform>();
@@ -405,11 +562,23 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
         if (argumentos.contains("value") && argumentos["value"].is_string()) {
             anim->setClipActivo(argumentos["value"].get<std::string>());
         }
+        if (argumentos.contains("clip") && argumentos["clip"].is_string()) {
+            anim->setClipActivo(argumentos["clip"].get<std::string>());
+        }
         if (argumentos.contains("speed") && argumentos["speed"].is_number()) {
             anim->setVelocidad(static_cast<float>(argumentos["speed"].get<double>()));
         }
         if (argumentos.contains("loop") && argumentos["loop"].is_boolean()) {
             anim->setBucle(argumentos["loop"].get<bool>());
+        }
+        if (argumentos.contains("ignoreRootMotion") && argumentos["ignoreRootMotion"].is_boolean()) {
+            anim->setIgnorarRootMotion(argumentos["ignoreRootMotion"].get<bool>());
+        }
+        if (argumentos.contains("hiddenBones") && argumentos["hiddenBones"].is_string()) {
+            anim->setHuesosOcultos(argumentos["hiddenBones"].get<std::string>());
+        }
+        if (argumentos.contains("hideBonesInShadows") && argumentos["hideBonesInShadows"].is_boolean()) {
+            anim->setOcultarHuesosEnSombras(argumentos["hideBonesInShadows"].get<bool>());
         }
         if (!existente) obj->addComponent(std::unique_ptr<Component>(anim));
     } else if (componentType == "Light") {
@@ -592,6 +761,18 @@ ResultadoComando agregarComponenteAObjeto(GameObject* obj, nlohmann::json argume
     } else if (componentType == "BotonUI") {
         actualizado = obj->getComponent<BotonUI>() != nullptr;
         if (!actualizado) obj->addComponent(std::make_unique<BotonUI>());
+    } else if (componentType == "GrupoUI") {
+        actualizado = obj->getComponent<GrupoUI>() != nullptr;
+        if (!actualizado) obj->addComponent(std::make_unique<GrupoUI>());
+    } else if (componentType == "DeslizadorUI") {
+        actualizado = obj->getComponent<DeslizadorUI>() != nullptr;
+        if (!actualizado) obj->addComponent(std::make_unique<DeslizadorUI>());
+    } else if (componentType == "CasillaUI") {
+        actualizado = obj->getComponent<CasillaUI>() != nullptr;
+        if (!actualizado) obj->addComponent(std::make_unique<CasillaUI>());
+    } else if (componentType == "DesplegableUI") {
+        actualizado = obj->getComponent<DesplegableUI>() != nullptr;
+        if (!actualizado) obj->addComponent(std::make_unique<DesplegableUI>());
     } else if (componentType == "UIComponent" || componentType == "InterfazGrafica") {
         // UIComponent fue retirado en el motor v0.6.32+ en favor de Canvas e
         // InterfazGrafica: se respalda con una capa nativa de InterfazGrafica
@@ -932,6 +1113,11 @@ ResultadoComando quitarComponenteDeObjeto(GameObject* obj, const std::string& co
             const bool coincide = tipoComponenteNombre(comp) == tipoBuscado ||
                                   (tipoBuscado == "Collider" && dynamic_cast<Collider*>(comp) != nullptr);
             if (coincide) {
+                if (dynamic_cast<Collider*>(comp) != nullptr) {
+                    if (RigidBody* rb = obj->getComponent<RigidBody>()) {
+                        rb->detachCollider();
+                    }
+                }
                 obj->deleteComponent(comp);
                 eliminado = true;
                 break;

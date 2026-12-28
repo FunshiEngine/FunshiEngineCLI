@@ -189,7 +189,8 @@ ResultadoComando escenaObjetoSetField(const nlohmann::json& argumentosIn) {
     const std::vector<RequisitoArg> requisitos = {
         {"id", true, nlohmann::json::value_t::number_unsigned},
         {"field", true, nlohmann::json::value_t::string},
-        {"value", true, nlohmann::json::value_t::object}, // value debe ser un objeto con el valor
+        {"deferCompile", false, nlohmann::json::value_t::boolean},
+        {"type", false, nlohmann::json::value_t::string},
     };
     std::string errorValidacion;
     if (!validarArgumentos(argumentos, requisitos, errorValidacion)) {
@@ -197,10 +198,22 @@ ResultadoComando escenaObjetoSetField(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("invalid_request", errorValidacion,
                                       codigosSalida::kErrorUso);
     }
+    if (!argumentos.contains("value")) {
+        registrarErrorUso("invalid_request", "Falta el argumento requerido 'value'");
+        return ResultadoComando::fallo("invalid_request", "Falta el argumento requerido 'value'",
+                                      codigosSalida::kErrorUso);
+    }
 
     int idObjeto = static_cast<int>(argumentos["id"].get<unsigned>());
     std::string nombreCampo = argumentos["field"].get<std::string>();
     const nlohmann::json& valorJson = argumentos["value"];
+    const bool deferCompile = argumentos.value("deferCompile", false);
+    if (!deferCompile && !valorJson.is_object()) {
+        registrarErrorUso("invalid_request", "value debe ser un objeto {\"v\": valor} (o usa deferCompile=true)");
+        return ResultadoComando::fallo("invalid_request",
+                                      "value debe ser un objeto {\"v\": valor}",
+                                      codigosSalida::kErrorUso);
+    }
 
     ContextoEscena contexto(nombreProyecto);
     SceneRegistry* registro = &contexto.registro();
@@ -218,6 +231,98 @@ ResultadoComando escenaObjetoSetField(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("component_not_found",
                                       "El objeto no tiene componente Script",
                                       codigosSalida::kRecursoNoEncontrado);
+    }
+
+    // Modo diferido (C-3): persiste el campo en Script::valores_ sin disparar
+    // compilacion inmediata. Al compilar/cargar mas tarde, alinearValores()
+    // casa por nombre y realiza coercion numerica/objeto segura.
+    if (deferCompile && !script->estaCargado()) {
+        const nlohmann::json& val =
+            (valorJson.is_object() && valorJson.contains("v")) ? valorJson["v"] : valorJson;
+        std::string tipoHint = argumentos.value("type", std::string());
+        if (tipoHint.empty() && valorJson.is_object() &&
+            valorJson.contains("type") && valorJson["type"].is_string()) {
+            tipoHint = valorJson["type"].get<std::string>();
+        }
+        ReflejoScripts::ValorCampo valor;
+        valor.nombre = nombreCampo;
+        bool ok = true;
+        if (tipoHint == "int" || tipoHint == "entero") {
+            valor.tag = ReflejoScripts::TagTipo::Entero;
+            valor.contenido = val.is_number() ? static_cast<int>(val.get<double>()) : 0;
+        } else if (tipoHint == "float" || tipoHint == "flotante") {
+            valor.tag = ReflejoScripts::TagTipo::Flotante;
+            valor.contenido = val.is_number() ? static_cast<float>(val.get<double>()) : 0.0f;
+        } else if (tipoHint == "double" || tipoHint == "doble") {
+            valor.tag = ReflejoScripts::TagTipo::Doble;
+            valor.contenido = val.is_number() ? val.get<double>() : 0.0;
+        } else if (tipoHint == "bool" || tipoHint == "booleano") {
+            valor.tag = ReflejoScripts::TagTipo::Booleano;
+            valor.contenido = val.is_boolean() ? val.get<bool>() : false;
+        } else if (tipoHint == "string" || tipoHint == "texto") {
+            valor.tag = ReflejoScripts::TagTipo::Texto;
+            valor.contenido = val.is_string() ? val.get<std::string>() : val.dump();
+        } else if (tipoHint == "object" || tipoHint == "objeto") {
+            valor.tag = ReflejoScripts::TagTipo::Objeto;
+            valor.contenido = val.is_string() ? val.get<std::string>() : std::string();
+        } else if (tipoHint == "vec3") {
+            if (val.is_array() && val.size() >= 3 &&
+                val[0].is_number() && val[1].is_number() && val[2].is_number()) {
+                valor.tag = ReflejoScripts::TagTipo::Vec3;
+                valor.contenido = vec3{static_cast<float>(val[0].get<double>()),
+                                       static_cast<float>(val[1].get<double>()),
+                                       static_cast<float>(val[2].get<double>())};
+            } else {
+                ok = false;
+            }
+        } else if (val.is_boolean()) {
+            valor.tag = ReflejoScripts::TagTipo::Booleano;
+            valor.contenido = val.get<bool>();
+        } else if (val.is_number_integer()) {
+            valor.tag = ReflejoScripts::TagTipo::Entero;
+            valor.contenido = static_cast<int>(val.get<long long>());
+        } else if (val.is_number()) {
+            valor.tag = ReflejoScripts::TagTipo::Flotante;
+            valor.contenido = static_cast<float>(val.get<double>());
+        } else if (val.is_string()) {
+            valor.tag = ReflejoScripts::TagTipo::Texto;
+            valor.contenido = val.get<std::string>();
+        } else if (val.is_array() && val.size() == 3 &&
+                   val[0].is_number() && val[1].is_number() && val[2].is_number()) {
+            valor.tag = ReflejoScripts::TagTipo::Vec3;
+            valor.contenido = vec3{static_cast<float>(val[0].get<double>()),
+                                   static_cast<float>(val[1].get<double>()),
+                                   static_cast<float>(val[2].get<double>())};
+        } else {
+            ok = false;
+        }
+        if (!ok) {
+            registrarErrorUso("invalid_field_value",
+                             "No se pudo convertir el valor diferido para '" + nombreCampo + "'");
+            return ResultadoComando::fallo("invalid_field_value",
+                                          "Valor invalido para el campo",
+                                          codigosSalida::kErrorUso);
+        }
+        auto& valores = script->obtenerValores();
+        bool actualizado = false;
+        for (auto& prev : valores) {
+            if (prev.nombre == nombreCampo) {
+                prev = valor;
+                actualizado = true;
+                break;
+            }
+        }
+        if (!actualizado) valores.push_back(std::move(valor));
+        obj->setDirty(true);
+        guardarEscena(contexto, nombreProyecto);
+        return ResultadoComando::exito({
+            {"project", nombreProyecto},
+            {"id", idObjeto},
+            {"field", nombreCampo},
+            {"value", valorJson},
+            {"deferred", true},
+            {"set", true}
+        });
     }
 
     // Cargar si aún no se intentó (p. ej. script agregado por CLI sin ciclo de play).

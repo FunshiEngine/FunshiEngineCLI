@@ -42,6 +42,11 @@ ResultadoComando proyectoConfigLeer(const nlohmann::json& argumentos);
 // estadoVentanas). Rechaza claves desconocidas y la dimension.
 ResultadoComando proyectoConfigEscribir(const nlohmann::json& argumentos);
 
+// project.sync (alias: project.copy_build): copia assets, escenas, binarios y
+// configuracion de juego desde un proyecto origen a uno destino, preservando
+// la camara del editor, imgui.ini, layout de ventanas e historial de deshacer.
+ResultadoComando proyectoSincronizar(const nlohmann::json& argumentos);
+
 }  // namespace funshi
 
 #endif  // FUNSHI_COMANDOS_PROYECTO_H
