@@ -106,6 +106,10 @@ std::string tipoComponenteNombre(Component* comp) {
     if (dynamic_cast<PanelUI*>(comp)) return "PanelUI";
     if (dynamic_cast<TextoUI*>(comp)) return "TextoUI";
     if (dynamic_cast<BotonUI*>(comp)) return "BotonUI";
+    if (dynamic_cast<GrupoUI*>(comp)) return "GrupoUI";
+    if (dynamic_cast<DeslizadorUI*>(comp)) return "DeslizadorUI";
+    if (dynamic_cast<CasillaUI*>(comp)) return "CasillaUI";
+    if (dynamic_cast<DesplegableUI*>(comp)) return "DesplegableUI";
     if (dynamic_cast<CameraComponent*>(comp)) return "CameraComponent";
     // Las clases de colision derivan de Collider: van antes.
     if (dynamic_cast<TilemapCollider*>(comp)) return "TilemapCollider";

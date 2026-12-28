@@ -928,6 +928,505 @@ extern "C" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAM
                   r["result"].value("activeMusic", std::string()).find("tema.wav") != std::string::npos,
               "sim33: musica tras cambio de escena suena y raizAssets persiste: " + r.dump());
     }
+
+    // --- V42: BUG-1 (scene.ui.widget.set/remove sobre Canvas nativo),
+    //          MEJORA-6 (asset.mesh.animations schema), MEJORA-7 (initialTransforms) ---
+    {
+        const std::string proyV42 = "ProyV42CanvasSim";
+        int rc = 0;
+        nlohmann::json r = env.ejecutar("v42_create",
+                                        solicitudJson("project.create", {{"name", proyV42}}), rc);
+        CHECK(esRespuestaOk(r), "v42: proyecto creado");
+
+        // 1) BUG-1: Canvas nativo + scene.ui.widget.set persiste entre procesos + widget.remove
+        r = env.ejecutar("v42_add_canvas",
+                         solicitudJson("scene.canvas.element.add",
+                                       {{"project", proyV42},
+                                        {"type", "canvas"},
+                                        {"name", "HUD_V42"}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"].contains("element"), "v42: Canvas nativo creado");
+        const int canvasId = r["result"]["element"]["id"].get<int>();
+
+        r = env.ejecutar("v42_widget_set",
+                         solicitudJson("scene.ui.widget.set",
+                                       {{"project", proyV42},
+                                        {"id", canvasId},
+                                        {"widgetId", "HS_Granada_V42"},
+                                        {"type", "label"},
+                                        {"anchor", "top_left"},
+                                        {"position", {120.0, 80.0}},
+                                        {"size", {220.0, 40.0}},
+                                        {"text", "[HE x3]"},
+                                        {"textSize", 28.0},
+                                        {"visible", true}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"].value("created", false) &&
+                  r["result"].contains("canvasElementId"),
+              "v42: scene.ui.widget.set crea elemento real en Canvas nativo: " + r.dump());
+
+        // Verificar persistencia real recargando desde disco en un proceso nuevo
+        r = env.ejecutar("v42_ui_list_post",
+                         solicitudJson("scene.ui.list",
+                                       {{"project", proyV42}, {"id", canvasId}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"].value("widgetCount", 0) == 1 &&
+                  r["result"]["widgets"][0].value("widgetId", std::string()) == "HS_Granada_V42" &&
+                  r["result"]["widgets"][0].value("text", std::string()) == "[HE x3]",
+              "v42: widget creado via scene.ui.widget.set sobre Canvas persiste en disco: " + r.dump());
+
+        r = env.ejecutar("v42_widget_remove",
+                         solicitudJson("scene.ui.widget.remove",
+                                       {{"project", proyV42},
+                                        {"id", canvasId},
+                                        {"widgetId", "HS_Granada_V42"}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"].value("remaining", -1) == 0,
+              "v42: scene.ui.widget.remove elimina elemento real del Canvas: " + r.dump());
+
+        r = env.ejecutar("v42_ui_list_after_rm",
+                         solicitudJson("scene.ui.list",
+                                       {{"project", proyV42}, {"id", canvasId}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"].value("widgetCount", -1) == 0,
+              "v42: eliminacion via scene.ui.widget.remove persiste en disco");
+
+        // 2) MEJORA-6: asset.mesh.animations registrado en schema
+        r = env.ejecutar("v42_schema_mesh_anim",
+                         solicitudJson("command.schema", {{"command", "asset.mesh.animations"}}), rc);
+        CHECK(esRespuestaOk(r) &&
+                  r["result"].value("command", std::string()) == "asset.mesh.animations",
+              "v42: command.schema reconoce asset.mesh.animations");
+
+        // 3) MEJORA-7: scene.simulate con initialTransforms efimeros (no modifica escena en disco)
+        r = env.ejecutar("v42_obj_sim",
+                         solicitudJson("scene.object.create",
+                                       {{"project", proyV42},
+                                        {"name", "ObjTestV42"},
+                                        {"position", {0.0, 0.0, 0.0}}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "v42: ObjTestV42 creado en origen");
+        const int objSimId = r["result"]["id"].get<int>();
+
+        r = env.ejecutar("v42_sim_initial_tr",
+                         solicitudJson("scene.simulate",
+                                       {{"project", proyV42},
+                                        {"frames", 3},
+                                        {"stepPhysics", false},
+                                        {"runScripts", false},
+                                        {"initialTransforms",
+                                         {{{"name", "ObjTestV42"},
+                                           {"position", {12.5, 3.0, -7.0}}}}},
+                                        {"inspect", {"ObjTestV42"}}}),
+                         rc);
+        CHECK(esRespuestaOk(r) &&
+                  r["result"].value("initialTransformsApplied", 0) == 1 &&
+                  r["result"]["inspected"].size() == 1 &&
+                  std::fabs(r["result"]["inspected"][0]["transform"]["position"][0].get<double>() - 12.5) < 0.01 &&
+                  std::fabs(r["result"]["inspected"][0]["transform"]["position"][2].get<double>() - (-7.0)) < 0.01,
+              "v42: scene.simulate aplica initialTransforms en memoria: " + r.dump());
+
+        r = env.ejecutar("v42_get_obj_post_sim",
+                         solicitudJson("scene.object.get",
+                                       {{"project", proyV42}, {"id", objSimId}}),
+                         rc);
+        CHECK(esRespuestaOk(r) &&
+                  std::fabs(r["result"]["object"]["transform"]["position"][0].get<double>()) < 0.01 &&
+                  std::fabs(r["result"]["object"]["transform"]["position"][2].get<double>()) < 0.01,
+              "v42: initialTransforms no modifica la escena en disco");
+    }
+
+    // --- V43: C-3..C-8 + nuevos controles Canvas + timeScale/quitRequested en scene.simulate ---
+    {
+        const std::string proyV43 = "ProyV43Suites";
+        int rc = 0;
+        nlohmann::json r = env.ejecutar("v43_create",
+                                        solicitudJson("project.create", {{"name", proyV43}, {"dimension", 3}}), rc);
+        CHECK(esRespuestaOk(r), "v43: proyecto 3D creado");
+
+        // C-7: command.schema name=X filtra exactamente al comando X
+        r = env.ejecutar("v43_schema_name",
+                         solicitudJson("command.schema", {{"name", "scene.level.audit"}}), rc);
+        CHECK(esRespuestaOk(r) &&
+                  r["result"].value("command", std::string()) == "scene.level.audit" &&
+                  r["result"]["commands"].size() == 1,
+              "v43 C-7: command.schema name=scene.level.audit devuelve solo ese comando: " + r.dump());
+
+        r = env.ejecutar("v43_schema_name_bad",
+                         solicitudJson("command.schema", {{"name", "no.existe.jamaz"}}), rc);
+        CHECK(!esRespuestaOk(r) && codigoError(r) == "unknown_command",
+              "v43 C-7: command.schema name desconocido -> unknown_command");
+
+        // C-6: project.dir.import exitoso NO registra error operacional dir_imported
+        const fs::path carpetaOrigen = env.tmp / "v43_import_src";
+        fs::create_directories(carpetaOrigen);
+        {
+            std::ofstream f(carpetaOrigen / "nota.txt");
+            f << "hola v43\n";
+        }
+        env.ejecutar("v43_diag_clear", solicitudJson("diagnostics.clear", {{"project", proyV43}}), rc);
+        r = env.ejecutar("v43_dir_import",
+                         solicitudJson("project.dir.import",
+                                       {{"project", proyV43},
+                                        {"source", carpetaOrigen.string()},
+                                        {"path", "Importados"}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"].value("filesCopied", 0) == 1,
+              "v43 C-6: project.dir.import ok");
+        r = env.ejecutar("v43_diag_after_import",
+                         solicitudJson("diagnostics.list", {{"project", proyV43}}), rc);
+        bool hayErrorDirImported = false;
+        if (esRespuestaOk(r) && r["result"].contains("events")) {
+            for (const auto& ev : r["result"]["events"]) {
+                if (ev.value("type", "") == "dir_imported" ||
+                    ev.value("level", "") == "Error") {
+                    hayErrorDirImported = true;
+                }
+            }
+        }
+        CHECK(!hayErrorDirImported,
+              "v43 C-6: project.dir.import no registra error operacional: " + r.dump());
+
+        // C-5: asset.audio.audit con LUFS (BS.1770-4) y comparacion por carpeta
+        r = env.ejecutar("v43_wav_musica",
+                         solicitudJson("asset.create",
+                                       {{"project", proyV43},
+                                        {"path", "Musica/fuerte.wav"},
+                                        {"wave", "sine"},
+                                        {"frequency", 440.0},
+                                        {"duration", 0.6},
+                                        {"volume", 0.85}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "v43 C-5: WAV fuerte en Musica/");
+        r = env.ejecutar("v43_wav_sfx",
+                         solicitudJson("asset.create",
+                                       {{"project", proyV43},
+                                        {"path", "Sonidos/suave.wav"},
+                                        {"wave", "sine"},
+                                        {"frequency", 880.0},
+                                        {"duration", 0.6},
+                                        {"volume", 0.12}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "v43 C-5: WAV suave en Sonidos/");
+
+        r = env.ejecutar("v43_audio_audit",
+                         solicitudJson("asset.audio.audit",
+                                       {{"project", proyV43}, {"maxFolderDeltaLufs", 6.0}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"].value("scanned", 0) == 2 &&
+                  r["result"].contains("byFolder") && r["result"]["byFolder"].size() == 2 &&
+                  r["result"].contains("folderComparisons") &&
+                  r["result"]["folderComparisons"].size() == 1 &&
+                  r["result"]["folderComparisons"][0].value("mismatch", false) &&
+                  r["result"]["files"][0].contains("lufs"),
+              "v43 C-5: asset.audio.audit reporta LUFS, byFolder y folderComparisons: " + r.dump());
+
+        // C-4: scene.level.audit detecta inside_collider, blocked_door, overlap y floating_object
+        r = env.ejecutar("v43_mesh_cubo",
+                         solicitudJson("asset.mesh.create",
+                                       {{"project", proyV43},
+                                        {"path", "Modelos/bloque.obj"},
+                                        {"primitive", "box"}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "v43 C-4: malla cubo creada");
+
+        // Muro estatico en (0, 1, 0) tamano 2x2x2
+        env.ejecutar("v43_muro",
+                     solicitudJson("scene.object.create",
+                                   {{"project", proyV43},
+                                    {"name", "MuroSolido"},
+                                    {"position", {0.0, 1.0, 0.0}},
+                                    {"components",
+                                     nlohmann::json::array(
+                                         {{{"componentType", "Model"}, {"value", "Modelos/bloque.obj"}},
+                                          {{"componentType", "CubeCollider"}, {"halfExtents", {1.0, 1.0, 1.0}}},
+                                          {{"componentType", "RigidBody"}, {"masa", 0.0}}})}}),
+                     rc);
+        // Enemigo metido dentro del muro
+        env.ejecutar("v43_enemigo_atrapado",
+                     solicitudJson("scene.object.create",
+                                   {{"project", proyV43},
+                                    {"name", "EnemigoAtrapado"},
+                                    {"position", {0.0, 1.0, 0.0}}}),
+                     rc);
+        // Puerta tapada por el mismo muro
+        env.ejecutar("v43_puerta_tapada",
+                     solicitudJson("scene.object.create",
+                                   {{"project", proyV43},
+                                    {"name", "PuertaPrincipal"},
+                                    {"position", {0.0, 1.0, 0.0}},
+                                    {"components",
+                                     nlohmann::json::array(
+                                         {{{"componentType", "Model"}, {"value", "Modelos/bloque.obj"}}})}}),
+                     rc);
+        // Dos mallas coplanares solapadas en (10, 0.5, 0)
+        for (const char* nm : {"PlacaA", "PlacaB"}) {
+            env.ejecutar(std::string("v43_") + nm,
+                         solicitudJson("scene.object.create",
+                                       {{"project", proyV43},
+                                        {"name", nm},
+                                        {"position", {10.0, 0.5, 0.0}},
+                                        {"components",
+                                         nlohmann::json::array(
+                                             {{{"componentType", "Model"}, {"value", "Modelos/bloque.obj"}}})}}),
+                         rc);
+        }
+        // Caja flotando a 5m del suelo sin soporte
+        env.ejecutar("v43_flotante",
+                     solicitudJson("scene.object.create",
+                                   {{"project", proyV43},
+                                    {"name", "CajaFlotante"},
+                                    {"position", {25.0, 5.0, 0.0}},
+                                    {"components",
+                                     nlohmann::json::array(
+                                         {{{"componentType", "Model"}, {"value", "Modelos/bloque.obj"}}})}}),
+                     rc);
+
+        r = env.ejecutar("v43_level_audit",
+                         solicitudJson("scene.level.audit",
+                                       {{"project", proyV43},
+                                        {"floorY", 0.0},
+                                        {"maxFloatingGap", 0.25},
+                                        {"points", nlohmann::json::array({{{"name", "SpawnMal"}, {"position", {0.0, 1.0, 0.0}}}})}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && !r["result"].value("valid", true) &&
+                  r["result"]["summary"].value("insideCollider", 0) >= 2 &&
+                  r["result"]["summary"].value("blockedDoor", 0) >= 1 &&
+                  r["result"]["summary"].value("overlap", 0) >= 1 &&
+                  r["result"]["summary"].value("floatingObject", 0) >= 1,
+              "v43 C-4: scene.level.audit detecta las 4 categorias: " + r.dump());
+
+        // M-4 y M-7 en CLI Canvas: group, slider, checkbox, dropdown
+        r = env.ejecutar("v43_canvas",
+                         solicitudJson("scene.canvas.element.add",
+                                       {{"project", proyV43}, {"type", "canvas"}, {"name", "CanvasV43"}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "v43 Canvas: creado");
+        const int cv43Id = r["result"]["element"]["id"].get<int>();
+
+        r = env.ejecutar("v43_grp",
+                         solicitudJson("scene.canvas.element.add",
+                                       {{"project", proyV43},
+                                        {"parentId", cv43Id},
+                                        {"type", "group"},
+                                        {"name", "GrupoOpciones"},
+                                        {"alpha", 0.6}}),
+                         rc);
+        CHECK(esRespuestaOk(r) &&
+                  std::fabs(r["result"]["element"]["group"]["alpha"].get<double>() - 0.6) < 0.01,
+              "v43 Canvas: GrupoUI creado con alpha=0.6");
+        const int grp43Id = r["result"]["element"]["id"].get<int>();
+
+        r = env.ejecutar("v43_sld",
+                         solicitudJson("scene.canvas.element.add",
+                                       {{"project", proyV43},
+                                        {"parentId", grp43Id},
+                                        {"type", "slider"},
+                                        {"name", "SldVol"},
+                                        {"min", 0.0},
+                                        {"max", 100.0},
+                                        {"step", 5.0},
+                                        {"value", 65.0}}),
+                         rc);
+        CHECK(esRespuestaOk(r) &&
+                  std::fabs(r["result"]["element"]["slider"]["value"].get<double>() - 65.0) < 0.01,
+              "v43 Canvas: DeslizadorUI creado");
+
+        r = env.ejecutar("v43_chk",
+                         solicitudJson("scene.canvas.element.add",
+                                       {{"project", proyV43},
+                                        {"parentId", grp43Id},
+                                        {"type", "checkbox"},
+                                        {"name", "ChkVsync"},
+                                        {"checked", true},
+                                        {"text", "VSync"}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"]["element"]["checkbox"].value("checked", false),
+              "v43 Canvas: CasillaUI creada");
+
+        r = env.ejecutar("v43_dd",
+                         solicitudJson("scene.canvas.element.add",
+                                       {{"project", proyV43},
+                                        {"parentId", grp43Id},
+                                        {"type", "dropdown"},
+                                        {"name", "DdRes"},
+                                        {"options", {"720p", "1080p", "4K"}},
+                                        {"selectedIndex", 1}}),
+                         rc);
+        CHECK(esRespuestaOk(r) &&
+                  r["result"]["element"]["dropdown"].value("selectedIndex", -1) == 1 &&
+                  r["result"]["element"]["dropdown"]["options"].size() == 3,
+              "v43 Canvas: DesplegableUI creado");
+
+        // C-3: deferCompile en addcomponent + setfield, cache reuse en script.compile strict=true,
+        // y verificacion de escalaTiempo + cerrarJuego en scene.simulate.
+        const std::string scriptV43 = R"CPP(
+#include "Behaviour/IScriptBehaviour.h"
+
+class FUNSHI_NOMBRE_CLASE : public IScriptBehaviour {
+public:
+    int meta = 1;
+    float factor = 1.0f;
+    int ticks = 0;
+
+    REFLECT_INICIO(FUNSHI_NOMBRE_CLASE)
+        REFLECT_CAMPO(meta)
+        REFLECT_CAMPO(factor)
+    REFLECT_FIN
+    std::vector<ReflejoScripts::DefCampo> camposReflejados() const override { return reflexion(); }
+
+    void onStart(GameObject*) override {
+        fijarEscalaTiempo(factor);
+        if (servicios && servicios->partidaFijarNumero) {
+            servicios->partidaFijarNumero("meta_leida", static_cast<double>(meta));
+        }
+    }
+    void onUpdate(GameObject*, float dt) override {
+        ++ticks;
+        if (servicios && servicios->partidaFijarNumero) {
+            servicios->partidaFijarNumero("ultimo_dt", static_cast<double>(dt));
+            servicios->partidaFijarNumero("ticks", static_cast<double>(ticks));
+        }
+        if (ticks >= 3) {
+            cerrarJuego();
+        }
+    }
+    void onStop(GameObject*) override {}
+};
+
+extern "C" FUNSHI_COMPORTAMIENTO_EXPORT IScriptBehaviour* FUNSHI_CREAR_COMPORTAMIENTO(
+    const MotorScript::ApiScriptGameObject*) { return new FUNSHI_NOMBRE_CLASE(); }
+)CPP";
+        r = env.ejecutar("v43_write_script",
+                         solicitudJson("project.src.write",
+                                       {{"project", proyV43},
+                                        {"path", "Scripts/ControlV43.cpp"},
+                                        {"content", scriptV43}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "v43 C-3: script escrito");
+
+        r = env.ejecutar("v43_obj_defer",
+                         solicitudJson("scene.object.create",
+                                       {{"project", proyV43},
+                                        {"name", "CtrlV43"},
+                                        {"components",
+                                         nlohmann::json::array(
+                                             {{{"componentType", "Script"},
+                                               {"value", "Scripts/ControlV43.cpp"},
+                                               {"deferCompile", true},
+                                               {"fields", {{"meta", 99}, {"factor", 0.5}}}}})}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "v43 C-3: addcomponent con fields y deferCompile=true ok");
+        const int ctrl43Id = r["result"]["id"].get<int>();
+
+        r = env.ejecutar("v43_setfield_defer",
+                         solicitudJson("scene.object.setfield",
+                                       {{"project", proyV43},
+                                        {"id", ctrl43Id},
+                                        {"field", "meta"},
+                                        {"value", 123},
+                                        {"deferCompile", true}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"].value("deferred", false),
+              "v43 C-3: setfield con deferCompile=true ok: " + r.dump());
+
+        // Primera compilacion estricta (desde cero con force=true), luego reutilizacion desde cache.
+        r = env.ejecutar("v43_compile_1",
+                         solicitudJson("script.compile",
+                                       {{"project", proyV43}, {"strict", true}, {"force", true}, {"jobs", 2}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"].value("compiled", 0) == 1 &&
+                  r["result"].value("cachedCount", -1) == 0,
+              "v43 C-3: primera compilacion strict+force compila: " + r.dump());
+
+        r = env.ejecutar("v43_compile_2",
+                         solicitudJson("script.compile",
+                                       {{"project", proyV43}, {"strict", true}, {"jobs", 2}}),
+                         rc);
+        CHECK(esRespuestaOk(r) && r["result"].value("compiled", 0) == 1 &&
+                  r["result"].value("cachedCount", 0) == 1,
+              "v43 C-3: segunda compilacion strict reutiliza cache sin recompilar: " + r.dump());
+
+        // Simular: los campos diferidos llegan al script, dt escala a 0.5x y cerrarJuego detiene en frame 3.
+        r = env.ejecutar("v43_sim_v32",
+                         solicitudJson("scene.simulate",
+                                       {{"project", proyV43}, {"frames", 20}, {"dt", 0.02}, {"stepPhysics", false}}),
+                         rc);
+        CHECK(esRespuestaOk(r) &&
+                  r["result"].value("quitRequested", false) &&
+                  r["result"].value("framesRun", 0) == 3 &&
+                  std::fabs(r["result"].value("timeScale", 0.0) - 0.5) < 0.01 &&
+                  std::fabs(r["result"]["partida"].value("meta_leida", 0.0) - 123.0) < 0.01 &&
+                  std::fabs(r["result"]["partida"].value("ultimo_dt", 0.0) - 0.01) < 0.002,
+              "v43: campos diferidos + escalaTiempo + cerrarJuego verificados en scene.simulate: " + r.dump());
+
+        // C-8: project.sync preserva imgui.ini, undo_history.json y estado de editor del destino
+        const std::string proyDst = "ProyV43Destino";
+        r = env.ejecutar("v43_dst_create",
+                         solicitudJson("project.create", {{"name", proyDst}, {"dimension", 3}}), rc);
+        CHECK(esRespuestaOk(r), "v43 C-8: proyecto destino creado");
+        const fs::path dstRoot(r["result"]["path"].get<std::string>());
+        const fs::path dstMem = dstRoot / "Memory";
+        fs::create_directories(dstMem);
+        {
+            std::ofstream fIni(dstMem / "imgui.ini");
+            fIni << "[Window][MiLayoutPersonalizado]\nPos=42,84\n";
+            std::ofstream fUndo(dstMem / "undo_history.json");
+            fUndo << R"([{"op":"test_preserve"}])";
+        }
+        r = env.ejecutar("v43_dst_cfg",
+                         solicitudJson("project.config.set",
+                                       {{"project", proyDst},
+                                        {"gizmoGlobal", true},
+                                        {"estadoVentanas", {{"PanelPropio", true}}}}),
+                         rc);
+        CHECK(esRespuestaOk(r), "v43 C-8: config de editor destino fijada");
+
+        r = env.ejecutar("v43_sync",
+                         solicitudJson("project.sync",
+                                       {{"source", proyV43},
+                                        {"target", proyDst},
+                                        {"preserveEditorState", true},
+                                        {"preserveHistory", true}}),
+                         rc);
+        CHECK(esRespuestaOk(r) &&
+                  r["result"].value("preservedEditorState", false) &&
+                  r["result"].value("preservedImGuiIni", false) &&
+                  r["result"].value("preservedHistory", false) &&
+                  r["result"].value("filesCopied", 0) > 0,
+              "v43 C-8: project.sync ok: " + r.dump());
+
+        const std::string iniPost = leerArchivo(dstMem / "imgui.ini");
+        const std::string undoPost = leerArchivo(dstMem / "undo_history.json");
+        CHECK(iniPost.find("MiLayoutPersonalizado") != std::string::npos,
+              "v43 C-8: imgui.ini preservado");
+        CHECK(undoPost.find("test_preserve") != std::string::npos,
+              "v43 C-8: undo_history.json preservado");
+        CHECK(fs::is_regular_file(dstRoot / ("src" + proyDst) / "Scripts" / "ControlV43.cpp"),
+              "v43 C-8: scripts de src sincronizados al destino");
+
+        r = env.ejecutar("v43_dst_cfg_post",
+                         solicitudJson("project.config.get", {{"project", proyDst}}), rc);
+        CHECK(esRespuestaOk(r) &&
+                  r["result"].value("gizmoGlobal", false) &&
+                  r["result"]["estadoVentanas"].value("PanelPropio", false),
+              "v43 C-8: gizmoGlobal y estadoVentanas preservados en destino: " + r.dump());
+
+        // Optimizacion de clusteres visibles + precarga cercana configurable via CLI
+        r = env.ejecutar("v43_perf_clusteres",
+                         solicitudJson("project.performance.set",
+                                       {{"project", proyV43},
+                                        {"values",
+                                         {{"dibujado.clusteresMinTriangulos", 256},
+                                          {"dibujado.clusteresMargenFrustum", 0.2},
+                                          {"dibujado.clusteresRadioCercano", 3.5}}}}),
+                         rc);
+        CHECK(esRespuestaOk(r) &&
+                  r["result"]["settings"]["dibujado"].value("clusteresMinTriangulos", 0) == 256 &&
+                  std::fabs(r["result"]["settings"]["dibujado"].value("clusteresMargenFrustum", 0.0) - 0.2) < 1e-3 &&
+                  std::fabs(r["result"]["settings"]["dibujado"].value("clusteresRadioCercano", 0.0) - 3.5) < 1e-3,
+              "v43: project.performance.set configura clusteresMinTriangulos/MargenFrustum/RadioCercano: " + r.dump());
+    }
 }
 
 }  // namespace pruebas_cli

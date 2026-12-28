@@ -85,6 +85,13 @@ bool esComandoDeSesion(const std::string& nombre) {
         case ComandoCLI::EscenaUiCapaEditar:
         case ComandoCLI::EscenaUiCapaQuitar:
         case ComandoCLI::EscenaUiAuditar:
+        case ComandoCLI::EscenaFisicaAuditar:
+        case ComandoCLI::EscenaSolapamientoAuditar:
+        case ComandoCLI::EscenaNivelAuditar:
+        case ComandoCLI::EscenaColliderAutofit:
+        case ComandoCLI::EscenaBounds:
+        case ComandoCLI::EscenaBounds3D:
+        case ComandoCLI::EscenaViewport:
         case ComandoCLI::EscenaCanvasArbol:
         case ComandoCLI::EscenaCanvasElementoAgregar:
         case ComandoCLI::EscenaCanvasElementoConfigurar:

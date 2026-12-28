@@ -7,6 +7,7 @@
 
 #include <Assets/AssetPath.h>
 #include <Assets/Tipos/TiposArchivo.h>
+#include <Audio/miniaudio.h>
 #include <Configuracion/ProjectPaths.h>
 
 #include "Comandos/ComandosBorrado.h"
@@ -28,7 +29,9 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
+#include <vector>
 
 namespace funshi {
 
@@ -626,9 +629,228 @@ struct InfoWav {
     double pico = 0.0;
     double peakDbfs = -120.0;
     double rmsDbfs = -120.0;
+    double lufs = -120.0;
+    bool tieneLufs = false;
     bool clipping = false;
     std::size_t bytes = 0;
 };
+
+struct BiquadK {
+    double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
+    double z1 = 0.0, z2 = 0.0;
+    double procesar(double x) {
+        const double y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+
+// ITU-R BS.1770-4 K-weighting + integrated gated loudness para cualquier sampleRate.
+void construirFiltrosKWeighting(double fs, BiquadK& preShelf, BiquadK& rlbHp) {
+    constexpr double kPi = 3.14159265358979323846;
+    const double fsSeguro = std::max(8000.0, fs);
+    // Etapa 1: filtro shelving (+4 dB agudos, f0 ~ 1681.97 Hz)
+    {
+        constexpr double db = 3.999843853973347;
+        constexpr double f0 = 1681.974450955533;
+        constexpr double Q = 0.7071752369554196;
+        const double K = std::tan(kPi * f0 / fsSeguro);
+        const double Vh = std::pow(10.0, db / 20.0);
+        const double Vb = std::pow(Vh, 0.4996667741545416);
+        const double a0 = 1.0 + K / Q + K * K;
+        preShelf.b0 = (Vh + Vb * K / Q + K * K) / a0;
+        preShelf.b1 = 2.0 * (K * K - Vh) / a0;
+        preShelf.b2 = (Vh - Vb * K / Q + K * K) / a0;
+        preShelf.a1 = 2.0 * (K * K - 1.0) / a0;
+        preShelf.a2 = (1.0 - K / Q + K * K) / a0;
+    }
+    // Etapa 2: filtro pasa-altos RLB (f0 ~ 38.14 Hz)
+    {
+        constexpr double f0 = 38.13547087602444;
+        constexpr double Q = 0.5003270373238773;
+        const double K = std::tan(kPi * f0 / fsSeguro);
+        const double a0 = 1.0 + K / Q + K * K;
+        rlbHp.b0 = 1.0 / a0;
+        rlbHp.b1 = -2.0 / a0;
+        rlbHp.b2 = 1.0 / a0;
+        rlbHp.a1 = 2.0 * (K * K - 1.0) / a0;
+        rlbHp.a2 = (1.0 - K / Q + K * K) / a0;
+    }
+}
+
+double pesoCanalBs1770(std::uint16_t canal, std::uint16_t totalCanales) {
+    if (totalCanales == 6) {
+        if (canal == 3) return 0.0;                  // LFE excluido
+        if (canal == 4 || canal == 5) return 1.41;   // Ls / Rs (+1.5 dB)
+        return 1.0;
+    }
+    if (totalCanales >= 4 && (canal == 3 || canal == 4)) return 1.41;
+    return 1.0;
+}
+
+double calcularLufsDesdePcmFloat(const std::vector<float>& pcm,
+                                 std::uint32_t sampleRate,
+                                 std::uint16_t channels,
+                                 bool& okOut) {
+    okOut = false;
+    if (pcm.empty() || sampleRate == 0 || channels == 0) return -120.0;
+    const std::size_t frames = pcm.size() / channels;
+    if (frames == 0) return -120.0;
+
+    BiquadK shelfBase, hpBase;
+    construirFiltrosKWeighting(static_cast<double>(sampleRate), shelfBase, hpBase);
+    std::vector<BiquadK> shelf(channels, shelfBase);
+    std::vector<BiquadK> hp(channels, hpBase);
+    std::vector<double> pesos(channels, 1.0);
+    for (std::uint16_t c = 0; c < channels; ++c) {
+        pesos[c] = pesoCanalBs1770(c, channels);
+    }
+
+    // Calcular energia ponderada por frame (suma ponderada de y_c^2).
+    std::vector<double> energiaFrame(frames, 0.0);
+    for (std::size_t f = 0; f < frames; ++f) {
+        double e = 0.0;
+        const std::size_t base = f * channels;
+        for (std::uint16_t c = 0; c < channels; ++c) {
+            const double y1 = shelf[c].procesar(static_cast<double>(pcm[base + c]));
+            const double y2 = hp[c].procesar(y1);
+            e += pesos[c] * y2 * y2;
+        }
+        energiaFrame[f] = e;
+    }
+
+    const std::size_t bloque =
+        std::max<std::size_t>(1, static_cast<std::size_t>(std::llround(0.4 * sampleRate)));
+    const std::size_t paso =
+        std::max<std::size_t>(1, static_cast<std::size_t>(std::llround(0.1 * sampleRate)));
+
+    // Suma prefija para bloques de 400ms con solapamiento 75% en O(N).
+    std::vector<double> pref(frames + 1, 0.0);
+    for (std::size_t f = 0; f < frames; ++f) pref[f + 1] = pref[f] + energiaFrame[f];
+
+    // Clips cortos (< 400 ms, muy comunes en SFX): medir sobre toda la duracion.
+    if (frames < bloque) {
+        const double z = pref[frames] / static_cast<double>(frames);
+        okOut = true;
+        return (z > 1e-12) ? (-0.691 + 10.0 * std::log10(z)) : -120.0;
+    }
+
+    std::vector<double> bloquesZ;
+    for (std::size_t ini = 0; ini + bloque <= frames; ini += paso) {
+        const double z = (pref[ini + bloque] - pref[ini]) / static_cast<double>(bloque);
+        bloquesZ.push_back(z);
+    }
+    if (bloquesZ.empty()) return -120.0;
+
+    // Compuerta absoluta: -70 LUFS.
+    double sumaAbs = 0.0;
+    std::size_t cntAbs = 0;
+    for (double z : bloquesZ) {
+        if (z <= 1e-12) continue;
+        const double l = -0.691 + 10.0 * std::log10(z);
+        if (l > -70.0) {
+            sumaAbs += z;
+            ++cntAbs;
+        }
+    }
+    if (cntAbs == 0) {
+        okOut = true;
+        return -120.0;
+    }
+    const double gammaRel =
+        (-0.691 + 10.0 * std::log10(sumaAbs / static_cast<double>(cntAbs))) - 10.0;
+
+    // Compuerta relativa: gamma_r = L_ungated - 10 LU.
+    double sumaRel = 0.0;
+    std::size_t cntRel = 0;
+    for (double z : bloquesZ) {
+        if (z <= 1e-12) continue;
+        const double l = -0.691 + 10.0 * std::log10(z);
+        if (l > gammaRel && l > -70.0) {
+            sumaRel += z;
+            ++cntRel;
+        }
+    }
+    const double zFinal = (cntRel > 0) ? (sumaRel / static_cast<double>(cntRel))
+                                       : (sumaAbs / static_cast<double>(cntAbs));
+    okOut = true;
+    return (zFinal > 1e-12) ? (-0.691 + 10.0 * std::log10(zFinal)) : -120.0;
+}
+
+bool decodificarAudioConMiniaudio(const std::vector<std::uint8_t>& bytes,
+                                  const std::string& formatoNombre,
+                                  InfoWav& out,
+                                  std::string& error) {
+    if (bytes.empty()) {
+        error = "Archivo de audio vacio";
+        return false;
+    }
+    ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 0, 0);
+    ma_decoder dec{};
+    const ma_result rInit =
+        ma_decoder_init_memory(bytes.data(), bytes.size(), &cfg, &dec);
+    if (rInit != MA_SUCCESS) {
+        error = "No se pudo decodificar audio (" + formatoNombre + ")";
+        return false;
+    }
+
+    const std::uint16_t canales = static_cast<std::uint16_t>(dec.outputChannels);
+    const std::uint32_t tasa = static_cast<std::uint32_t>(dec.outputSampleRate);
+    if (canales == 0 || tasa == 0) {
+        ma_decoder_uninit(&dec);
+        error = "Metadatos de canales o sampleRate invalidos";
+        return false;
+    }
+
+    std::vector<float> pcm;
+    constexpr ma_uint64 kChunk = 4096;
+    std::vector<float> buf(static_cast<std::size_t>(kChunk) * canales);
+    std::size_t framesTotales = 0;
+    double pico = 0.0;
+    double sumaCuad = 0.0;
+    std::size_t muestrasTotales = 0;
+    bool clip = false;
+
+    // Tope de seguridad de 20 minutos en memoria (~210 MB estereo 44.1kHz).
+    constexpr std::size_t kMaxFrames = 48000u * 60u * 20u;
+    while (framesTotales < kMaxFrames) {
+        ma_uint64 leidos = 0;
+        const ma_result rr = ma_decoder_read_pcm_frames(&dec, buf.data(), kChunk, &leidos);
+        if (leidos == 0) break;
+        const std::size_t nMuestras = static_cast<std::size_t>(leidos) * canales;
+        pcm.insert(pcm.end(), buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(nMuestras));
+        for (std::size_t i = 0; i < nMuestras; ++i) {
+            const double v = static_cast<double>(buf[i]);
+            const double av = std::fabs(v);
+            if (av > pico) pico = av;
+            if (av >= 0.999) clip = true;
+            sumaCuad += v * v;
+        }
+        framesTotales += static_cast<std::size_t>(leidos);
+        muestrasTotales += nMuestras;
+        if (rr != MA_SUCCESS) break;
+    }
+    ma_decoder_uninit(&dec);
+
+    out.formato = formatoNombre;
+    out.channels = canales;
+    out.sampleRate = tasa;
+    out.frames = framesTotales;
+    out.duracion = static_cast<double>(framesTotales) / static_cast<double>(tasa);
+    out.pico = pico;
+    out.clipping = clip;
+    out.bytes = bytes.size();
+    const double rms = (muestrasTotales > 0)
+                           ? std::sqrt(sumaCuad / static_cast<double>(muestrasTotales))
+                           : 0.0;
+    out.peakDbfs = (pico > 1e-9) ? (20.0 * std::log10(pico)) : -120.0;
+    out.rmsDbfs = (rms > 1e-9) ? (20.0 * std::log10(rms)) : -120.0;
+    out.lufs = calcularLufsDesdePcmFloat(pcm, tasa, canales, out.tieneLufs);
+    return true;
+}
+
+double redondear2(double v) { return std::round(v * 100.0) / 100.0; }
 
 bool analizarWavBytes(const std::vector<std::uint8_t>& bytes, InfoWav& out,
                       std::string& codigoError, std::string& error) {
@@ -694,11 +916,13 @@ bool analizarWavBytes(const std::vector<std::uint8_t>& bytes, InfoWav& out,
 
     double sumaCuadrados = 0.0;
     std::size_t muestrasAnalizadas = 0;
+    std::vector<float> pcmFloat;
 
     if ((audioFormat == 1 && (out.bitsPerSample == 8 || out.bitsPerSample == 16 ||
                               out.bitsPerSample == 24 || out.bitsPerSample == 32)) ||
         (audioFormat == 3 && out.bitsPerSample == 32)) {
         const std::size_t totalMuestras = (bytesPorMuestra > 0) ? (dataSize / bytesPorMuestra) : 0;
+        pcmFloat.reserve(totalMuestras);
         for (std::size_t i = 0; i < totalMuestras; ++i) {
             const std::size_t off = dataOffset + i * bytesPorMuestra;
             if (off + bytesPorMuestra > bytes.size()) break;
@@ -722,6 +946,7 @@ bool analizarWavBytes(const std::vector<std::uint8_t>& bytes, InfoWav& out,
                 const auto s = static_cast<std::int32_t>(u32(off));
                 v = static_cast<double>(s) / 2147483648.0;
             }
+            pcmFloat.push_back(static_cast<float>(v));
             const double av = std::fabs(v);
             if (av > out.pico) out.pico = av;
             if (av >= 0.999) out.clipping = true;
@@ -735,6 +960,7 @@ bool analizarWavBytes(const std::vector<std::uint8_t>& bytes, InfoWav& out,
                            : 0.0;
     out.peakDbfs = (out.pico > 1e-9) ? (20.0 * std::log10(out.pico)) : -120.0;
     out.rmsDbfs = (rms > 1e-9) ? (20.0 * std::log10(rms)) : -120.0;
+    out.lufs = calcularLufsDesdePcmFloat(pcmFloat, out.sampleRate, out.channels, out.tieneLufs);
     out.formato = (audioFormat == 3) ? "IEEE_FLOAT" : (audioFormat == 1 ? "PCM" : "OTHER");
     return true;
 }
@@ -817,14 +1043,26 @@ ResultadoComando assetAudioInfo(const nlohmann::json& argumentosIn) {
     InfoWav info;
     std::string codigoErr;
     std::string msgErr;
-    if (!analizarWavBytes(bytes, info, codigoErr, msgErr)) {
+    const std::string ext = extensionMinuscula(abs);
+    bool ok = false;
+    if (ext == ".wav") {
+        ok = analizarWavBytes(bytes, info, codigoErr, msgErr);
+    } else if (ext == ".ogg" || ext == ".mp3" || ext == ".flac") {
+        const std::string fmt = (ext == ".ogg") ? "OGG" : ((ext == ".mp3") ? "MP3" : "FLAC");
+        ok = decodificarAudioConMiniaudio(bytes, fmt, info, msgErr);
+        if (!ok) codigoErr = "corrupt_audio";
+    } else {
+        codigoErr = "unsupported_audio";
+        msgErr = "Formato de audio no soportado";
+    }
+    if (!ok) {
         const int salida = (codigoErr == "unsupported_audio")
                                ? codigosSalida::kErrorUso
                                : codigosSalida::kFalloGeneral;
         return ResultadoComando::fallo(codigoErr, msgErr + ": " + rel, salida);
     }
 
-    return ResultadoComando::exito({
+    nlohmann::json salida = {
         {"project", proyecto},
         {"path", rel},
         {"format", info.formato},
@@ -834,11 +1072,13 @@ ResultadoComando assetAudioInfo(const nlohmann::json& argumentosIn) {
         {"frames", info.frames},
         {"durationSeconds", info.duracion},
         {"peakLinear", info.pico},
-        {"peakDbfs", info.peakDbfs},
-        {"rmsDbfs", info.rmsDbfs},
+        {"peakDbfs", redondear2(info.peakDbfs)},
+        {"rmsDbfs", redondear2(info.rmsDbfs)},
+        {"lufs", redondear2(info.lufs)},
         {"clipping", info.clipping},
         {"bytes", info.bytes},
-    });
+    };
+    return ResultadoComando::exito(std::move(salida));
 }
 
 ResultadoComando assetAudioAudit(const nlohmann::json& argumentosIn) {
@@ -852,7 +1092,9 @@ ResultadoComando assetAudioAudit(const nlohmann::json& argumentosIn) {
                            {{"folder", false, nlohmann::json::value_t::string},
                             {"minDuration", false, nlohmann::json::value_t::number_float},
                             {"maxPeakDbfs", false, nlohmann::json::value_t::number_float},
-                            {"silenceDbfs", false, nlohmann::json::value_t::number_float}},
+                            {"silenceDbfs", false, nlohmann::json::value_t::number_float},
+                            {"maxFolderDeltaLufs", false, nlohmann::json::value_t::number_float},
+                            {"maxOutlierLufs", false, nlohmann::json::value_t::number_float}},
                            errValid)) {
         registrarErrorUso("invalid_request", errValid);
         return ResultadoComando::fallo("invalid_request", errValid, codigosSalida::kErrorUso);
@@ -861,6 +1103,8 @@ ResultadoComando assetAudioAudit(const nlohmann::json& argumentosIn) {
     const double minDuracion = argumentos.value("minDuration", 0.05);
     const double maxPicoDbfs = argumentos.value("maxPeakDbfs", -0.1);
     const double umbralSilencioDbfs = argumentos.value("silenceDbfs", -60.0);
+    const double maxDeltaCarpeta = argumentos.value("maxFolderDeltaLufs", 6.0);
+    const double maxOutlierLufs = argumentos.value("maxOutlierLufs", 6.0);
 
     const fs::path srcDir(ProjectPaths::directorioSrc(proyecto));
     fs::path raiz = srcDir;
@@ -907,28 +1151,46 @@ ResultadoComando assetAudioAudit(const nlohmann::json& argumentosIn) {
         });
     };
 
+    struct AcumCarpeta {
+        int count = 0;
+        int lufsCount = 0;
+        double sumLufs = 0.0;
+        double minLufs = 1e9;
+        double maxLufs = -1e9;
+        double sumRms = 0.0;
+        double sumPeak = 0.0;
+        double totalDur = 0.0;
+        std::vector<std::pair<std::string, double>> archivosLufs;
+    };
+    std::map<std::string, AcumCarpeta> porCarpeta;
+
     for (const fs::path& absPath : archivosAudio) {
         const std::string relPath =
             AssetPath::normalize(fs::relative(absPath, srcDir, ec).generic_string());
+        const fs::path parentRel = fs::path(relPath).parent_path();
+        const std::string carpeta = parentRel.empty() ? "." : AssetPath::normalize(parentRel.generic_string());
         const std::string ext = extensionMinuscula(absPath);
 
         std::ifstream in(absPath, std::ios::binary);
         if (!in) {
             emitirIssue("error", "read_failed", relPath, "No se pudo abrir el archivo de audio");
-            archivosJson.push_back({{"path", relPath}, {"valid", false}, {"error", "read_failed"}});
+            archivosJson.push_back({{"path", relPath}, {"folder", carpeta}, {"valid", false}, {"error", "read_failed"}});
             continue;
         }
         const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(in)),
                                               std::istreambuf_iterator<char>());
 
+        InfoWav info;
+        bool decodificadoOk = false;
+        std::string msgErr;
         if (ext == ".wav") {
-            InfoWav info;
             std::string codErr;
-            std::string msgErr;
-            if (!analizarWavBytes(bytes, info, codErr, msgErr)) {
+            decodificadoOk = analizarWavBytes(bytes, info, codErr, msgErr);
+            if (!decodificadoOk) {
                 emitirIssue("error", "invalid_wav", relPath, msgErr);
                 archivosJson.push_back({
                     {"path", relPath},
+                    {"folder", carpeta},
                     {"format", "WAV"},
                     {"bytes", bytes.size()},
                     {"valid", false},
@@ -936,58 +1198,160 @@ ResultadoComando assetAudioAudit(const nlohmann::json& argumentosIn) {
                 });
                 continue;
             }
-            nlohmann::json fileIssues = nlohmann::json::array();
-            if (info.clipping || info.peakDbfs > maxPicoDbfs) {
-                emitirIssue("warning", "clipping", relPath,
-                            "El audio satura o supera maxPeakDbfs");
-                fileIssues.push_back("clipping");
-            }
-            if (info.duracion < minDuracion) {
-                emitirIssue("warning", "too_short", relPath,
-                            "Duracion por debajo del umbral minDuration");
-                fileIssues.push_back("too_short");
-            }
-            if (info.rmsDbfs <= umbralSilencioDbfs) {
-                emitirIssue("warning", "near_silent", relPath,
-                            "Nivel RMS por debajo del umbral silenceDbfs");
-                fileIssues.push_back("near_silent");
-            }
-            archivosJson.push_back({
-                {"path", relPath},
-                {"format", info.formato},
-                {"channels", info.channels},
-                {"sampleRate", info.sampleRate},
-                {"bitsPerSample", info.bitsPerSample},
-                {"frames", info.frames},
-                {"durationSeconds", info.duracion},
-                {"peakLinear", info.pico},
-                {"peakDbfs", info.peakDbfs},
-                {"rmsDbfs", info.rmsDbfs},
-                {"clipping", info.clipping},
-                {"bytes", info.bytes},
-                {"valid", true},
-                {"warnings", std::move(fileIssues)},
-            });
         } else {
             std::string formato;
-            std::uint32_t sampleRate = 0;
-            std::uint16_t channels = 0;
-            const bool headerOk =
-                validarCabeceraComprimida(ext, bytes, formato, sampleRate, channels);
+            std::uint32_t srHdr = 0;
+            std::uint16_t chHdr = 0;
+            const bool headerOk = validarCabeceraComprimida(ext, bytes, formato, srHdr, chHdr);
             if (!headerOk) {
                 emitirIssue("error", "corrupt_audio", relPath,
                             "Cabecera de audio comprimido invalida o archivo vacio");
+                archivosJson.push_back({
+                    {"path", relPath},
+                    {"folder", carpeta},
+                    {"format", formato},
+                    {"bytes", bytes.size()},
+                    {"headerValid", false},
+                    {"valid", false},
+                });
+                continue;
             }
-            nlohmann::json item = {
-                {"path", relPath},
-                {"format", formato},
-                {"bytes", bytes.size()},
-                {"headerValid", headerOk},
-                {"valid", headerOk},
-            };
-            if (sampleRate > 0) item["sampleRate"] = sampleRate;
-            if (channels > 0) item["channels"] = channels;
-            archivosJson.push_back(std::move(item));
+            decodificadoOk = decodificarAudioConMiniaudio(bytes, formato, info, msgErr);
+            if (!decodificadoOk) {
+                // Cabecera valida pero miniaudio no decodifico (ej. stream truncado)
+                nlohmann::json item = {
+                    {"path", relPath},
+                    {"folder", carpeta},
+                    {"format", formato},
+                    {"bytes", bytes.size()},
+                    {"headerValid", true},
+                    {"decoded", false},
+                    {"valid", true},
+                    {"decodeWarning", msgErr},
+                };
+                if (srHdr > 0) item["sampleRate"] = srHdr;
+                if (chHdr > 0) item["channels"] = chHdr;
+                archivosJson.push_back(std::move(item));
+                continue;
+            }
+        }
+
+        nlohmann::json fileIssues = nlohmann::json::array();
+        if (info.clipping || info.peakDbfs > maxPicoDbfs) {
+            emitirIssue("warning", "clipping", relPath,
+                        "El audio satura o supera maxPeakDbfs");
+            fileIssues.push_back("clipping");
+        }
+        if (info.duracion < minDuracion) {
+            emitirIssue("warning", "too_short", relPath,
+                        "Duracion por debajo del umbral minDuration");
+            fileIssues.push_back("too_short");
+        }
+        if (info.rmsDbfs <= umbralSilencioDbfs) {
+            emitirIssue("warning", "near_silent", relPath,
+                        "Nivel RMS por debajo del umbral silenceDbfs");
+            fileIssues.push_back("near_silent");
+        }
+
+        AcumCarpeta& ac = porCarpeta[carpeta];
+        ac.count++;
+        ac.sumRms += info.rmsDbfs;
+        ac.sumPeak += info.peakDbfs;
+        ac.totalDur += info.duracion;
+        if (info.tieneLufs && info.lufs > -115.0) {
+            ac.lufsCount++;
+            ac.sumLufs += info.lufs;
+            ac.minLufs = std::min(ac.minLufs, info.lufs);
+            ac.maxLufs = std::max(ac.maxLufs, info.lufs);
+            ac.archivosLufs.emplace_back(relPath, info.lufs);
+        }
+
+        archivosJson.push_back({
+            {"path", relPath},
+            {"folder", carpeta},
+            {"format", info.formato},
+            {"channels", info.channels},
+            {"sampleRate", info.sampleRate},
+            {"bitsPerSample", info.bitsPerSample},
+            {"frames", info.frames},
+            {"durationSeconds", info.duracion},
+            {"peakLinear", info.pico},
+            {"peakDbfs", redondear2(info.peakDbfs)},
+            {"rmsDbfs", redondear2(info.rmsDbfs)},
+            {"lufs", redondear2(info.lufs)},
+            {"clipping", info.clipping},
+            {"bytes", info.bytes},
+            {"decoded", true},
+            {"valid", true},
+            {"warnings", std::move(fileIssues)},
+        });
+    }
+
+    // Estadisticas por carpeta + deteccion de outliers internos.
+    nlohmann::json carpetasJson = nlohmann::json::array();
+    struct ResumenCarpeta {
+        std::string nombre;
+        double avgLufs = -120.0;
+        bool tieneLufs = false;
+    };
+    std::vector<ResumenCarpeta> resumenesCarpetas;
+    for (const auto& [carpeta, ac] : porCarpeta) {
+        const bool tieneLufs = ac.lufsCount > 0;
+        const double avgLufs = tieneLufs ? (ac.sumLufs / static_cast<double>(ac.lufsCount)) : -120.0;
+        const double avgRms = ac.count > 0 ? (ac.sumRms / static_cast<double>(ac.count)) : -120.0;
+        const double avgPeak = ac.count > 0 ? (ac.sumPeak / static_cast<double>(ac.count)) : -120.0;
+        nlohmann::json fj = {
+            {"folder", carpeta},
+            {"count", ac.count},
+            {"avgLufs", redondear2(avgLufs)},
+            {"minLufs", tieneLufs ? redondear2(ac.minLufs) : -120.0},
+            {"maxLufs", tieneLufs ? redondear2(ac.maxLufs) : -120.0},
+            {"avgRmsDbfs", redondear2(avgRms)},
+            {"avgPeakDbfs", redondear2(avgPeak)},
+            {"totalDurationSeconds", redondear2(ac.totalDur)},
+        };
+        carpetasJson.push_back(std::move(fj));
+        resumenesCarpetas.push_back({carpeta, avgLufs, tieneLufs});
+
+        if (ac.archivosLufs.size() >= 2) {
+            for (const auto& [rutaArch, lufsArch] : ac.archivosLufs) {
+                const double diff = std::fabs(lufsArch - avgLufs);
+                if (diff > maxOutlierLufs) {
+                    emitirIssue("warning", "loudness_outlier", rutaArch,
+                                "Sonoridad (" + std::to_string(redondear2(lufsArch)) +
+                                    " LUFS) desvia " + std::to_string(redondear2(diff)) +
+                                    " LU respecto al promedio de la carpeta '" + carpeta + "' (" +
+                                    std::to_string(redondear2(avgLufs)) + " LUFS)");
+                }
+            }
+        }
+    }
+
+    // Comparacion par-a-par entre carpetas (p. ej. Musica vs Sonidos).
+    nlohmann::json comparacionesJson = nlohmann::json::array();
+    for (std::size_t i = 0; i < resumenesCarpetas.size(); ++i) {
+        if (!resumenesCarpetas[i].tieneLufs) continue;
+        for (std::size_t j = i + 1; j < resumenesCarpetas.size(); ++j) {
+            if (!resumenesCarpetas[j].tieneLufs) continue;
+            const double delta = resumenesCarpetas[i].avgLufs - resumenesCarpetas[j].avgLufs;
+            const double absDelta = std::fabs(delta);
+            const bool desbalance = absDelta > maxDeltaCarpeta;
+            comparacionesJson.push_back({
+                {"folderA", resumenesCarpetas[i].nombre},
+                {"folderB", resumenesCarpetas[j].nombre},
+                {"avgLufsA", redondear2(resumenesCarpetas[i].avgLufs)},
+                {"avgLufsB", redondear2(resumenesCarpetas[j].avgLufs)},
+                {"deltaLufs", redondear2(delta)},
+                {"absDeltaLufs", redondear2(absDelta)},
+                {"mismatch", desbalance},
+            });
+            if (desbalance) {
+                emitirIssue("warning", "folder_loudness_mismatch",
+                            resumenesCarpetas[i].nombre + " vs " + resumenesCarpetas[j].nombre,
+                            "Diferencia media de sonoridad de " +
+                                std::to_string(redondear2(absDelta)) +
+                                " LUFS entre carpetas (supera maxFolderDeltaLufs)");
+            }
         }
     }
 
@@ -999,7 +1363,11 @@ ResultadoComando assetAudioAudit(const nlohmann::json& argumentosIn) {
         {"warningCount", avisos},
         {"thresholds", {{"minDuration", minDuracion},
                         {"maxPeakDbfs", maxPicoDbfs},
-                        {"silenceDbfs", umbralSilencioDbfs}}},
+                        {"silenceDbfs", umbralSilencioDbfs},
+                        {"maxFolderDeltaLufs", maxDeltaCarpeta},
+                        {"maxOutlierLufs", maxOutlierLufs}}},
+        {"byFolder", std::move(carpetasJson)},
+        {"folderComparisons", std::move(comparacionesJson)},
         {"files", std::move(archivosJson)},
         {"issues", std::move(issues)},
     });

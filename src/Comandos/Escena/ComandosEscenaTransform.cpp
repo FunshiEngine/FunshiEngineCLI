@@ -175,7 +175,8 @@ ResultadoComando escenaObjetoSetComponente(const nlohmann::json& argumentosIn) {
 
     const std::vector<RequisitoArg> requisitos = {
         {"componentType", true, nlohmann::json::value_t::string},
-        {"field", true, nlohmann::json::value_t::string},
+        {"field", false, nlohmann::json::value_t::string},
+        {"fields", false, nlohmann::json::value_t::object},
     };
     std::string errorValidacion;
     if (!validarArgumentos(argumentos, requisitos, errorValidacion)) {
@@ -183,15 +184,36 @@ ResultadoComando escenaObjetoSetComponente(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("invalid_request", errorValidacion, codigosSalida::kErrorUso);
     }
 
-    const std::string componentType = argumentos["componentType"].get<std::string>();
-    const std::string field = argumentos["field"].get<std::string>();
+    const bool tieneFields = argumentos.contains("fields") && argumentos["fields"].is_object();
+    const bool tieneField = argumentos.contains("field") && argumentos["field"].is_string() &&
+                            !argumentos["field"].get<std::string>().empty();
+    if (!tieneField && (!tieneFields || argumentos["fields"].empty())) {
+        const std::string msg = "Se requiere args.field (string) o args.fields (objeto no vacio)";
+        registrarErrorUso("invalid_request", msg);
+        return ResultadoComando::fallo("invalid_request", msg, codigosSalida::kErrorUso);
+    }
 
-    if (componentType == "Transform" && (field == "position" || field == "rotation" || field == "scale")) {
-        const std::string mensaje =
-            errorVectorTransform(field, argumentos.value("value", nlohmann::json()));
-        if (!mensaje.empty()) {
-            registrarErrorUso("invalid_request", mensaje);
-            return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
+    const std::string componentType = argumentos["componentType"].get<std::string>();
+
+    std::vector<std::pair<std::string, nlohmann::json>> paresCampos;
+    if (tieneFields) {
+        for (auto it = argumentos["fields"].begin(); it != argumentos["fields"].end(); ++it) {
+            paresCampos.emplace_back(it.key(), it.value());
+        }
+    } else {
+        paresCampos.emplace_back(argumentos["field"].get<std::string>(),
+                                 argumentos.contains("value") ? argumentos["value"] : nlohmann::json());
+    }
+
+    if (componentType == "Transform") {
+        for (const auto& [f, v] : paresCampos) {
+            if (f == "position" || f == "rotation" || f == "scale") {
+                const std::string mensaje = errorVectorTransform(f, v);
+                if (!mensaje.empty()) {
+                    registrarErrorUso("invalid_request", mensaje);
+                    return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
+                }
+            }
         }
     }
 
@@ -221,94 +243,74 @@ ResultadoComando escenaObjetoSetComponente(const nlohmann::json& argumentosIn) {
                                        codigosSalida::kRecursoNoEncontrado);
     }
 
-    bool modificado = false;
     const bool esCasoEspecial =
         componentType == "Transform" || componentType == "Model" || componentType == "Script" ||
         componentType == "Collider" || componentType == "RigidBody" || componentType == "Color" ||
         componentType == "AudioSource" || componentType == "SpriteRenderer" || componentType == "Sprite";
 
-    if (componentType == "Transform") {
-        if (auto* t = obj->getComponent<Transform>()) {
-            if (field == "position") {
-                if (argumentos.contains("value") && argumentos["value"].is_array()) {
-                    const auto& arr = argumentos["value"];
-                    if (arr.size() >= 3) {
-                        t->setTranslatef(static_cast<float>(arr[0].get<double>()),
-                                         static_cast<float>(arr[1].get<double>()),
-                                         static_cast<float>(arr[2].get<double>()));
-                        modificado = true;
-                    }
-                }
-            } else if (field == "rotation") {
-                if (argumentos.contains("value") && argumentos["value"].is_array()) {
-                    const auto& arr = argumentos["value"];
-                    if (arr.size() >= 4) {
-                        t->setRotatef(static_cast<float>(arr[0].get<double>()),
-                                      static_cast<float>(arr[1].get<double>()),
-                                      static_cast<float>(arr[2].get<double>()),
-                                      static_cast<float>(arr[3].get<double>()));
-                        modificado = true;
-                    }
-                }
-            } else if (field == "scale") {
-                if (argumentos.contains("value") && argumentos["value"].is_array()) {
-                    const auto& arr = argumentos["value"];
-                    if (arr.size() >= 3) {
-                        t->setScalef(static_cast<float>(arr[0].get<double>()),
-                                     static_cast<float>(arr[1].get<double>()),
-                                     static_cast<float>(arr[2].get<double>()));
-                        modificado = true;
-                    }
+    auto aplicarUnCampo = [&](const std::string& field, const nlohmann::json& valJson,
+                              bool guardarSiCatalogo, ResultadoComando& respCatalogo) -> int {
+        // Retorna: 1 = modificado en caso especial, 2 = resuelto por catalogo (ver respCatalogo),
+        //          0 = no modificado.
+        bool modificado = false;
+        nlohmann::json argsCampo = {{"value", valJson}};
+
+        if (componentType == "Transform") {
+            if (auto* t = obj->getComponent<Transform>()) {
+                if (field == "position" && valJson.is_array() && valJson.size() >= 3) {
+                    t->setTranslatef(static_cast<float>(valJson[0].get<double>()),
+                                     static_cast<float>(valJson[1].get<double>()),
+                                     static_cast<float>(valJson[2].get<double>()));
+                    modificado = true;
+                } else if (field == "rotation" && valJson.is_array() && valJson.size() >= 4) {
+                    t->setRotatef(static_cast<float>(valJson[0].get<double>()),
+                                  static_cast<float>(valJson[1].get<double>()),
+                                  static_cast<float>(valJson[2].get<double>()),
+                                  static_cast<float>(valJson[3].get<double>()));
+                    modificado = true;
+                } else if (field == "scale" && valJson.is_array() && valJson.size() >= 3) {
+                    t->setScalef(static_cast<float>(valJson[0].get<double>()),
+                                 static_cast<float>(valJson[1].get<double>()),
+                                 static_cast<float>(valJson[2].get<double>()));
+                    modificado = true;
                 }
             }
-        }
-    } else if (componentType == "Model") {
-        if (auto* m = obj->getComponent<Model>()) {
-            if (field == "modelPath") {
-                if (argumentos.contains("value") && argumentos["value"].is_string()) {
-                    const std::string pathValue =
-                        rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto);
-                    const bool existe = std::filesystem::exists(pathValue);
-                    if (!existe) {
+        } else if (componentType == "Model") {
+            if (auto* m = obj->getComponent<Model>()) {
+                if (field == "modelPath" && valJson.is_string()) {
+                    const std::string pathValue = rutaAssetDeComponente(valJson.get<std::string>(), nombreProyecto);
+                    if (!std::filesystem::exists(pathValue)) {
                         registrarErrorOperacional("asset_not_found", "El asset no existe: " + pathValue);
                     }
                     m->setPath(pathValue);
                     modificado = true;
                 }
             }
-        }
-    } else if (componentType == "Script") {
-        if (auto* s = obj->getComponent<Script>()) {
-            if (field == "scriptPath") {
-                if (argumentos.contains("value") && argumentos["value"].is_string()) {
-                    const std::string pathValue =
-                        rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto);
-                    const bool existe = std::filesystem::exists(pathValue);
-                    if (!existe) {
+        } else if (componentType == "Script") {
+            if (auto* s = obj->getComponent<Script>()) {
+                if (field == "scriptPath" && valJson.is_string()) {
+                    const std::string pathValue = rutaAssetDeComponente(valJson.get<std::string>(), nombreProyecto);
+                    if (!std::filesystem::exists(pathValue)) {
                         registrarErrorOperacional("asset_not_found", "El asset no existe: " + pathValue);
                     }
                     s->setDllPath(pathValue);
                     modificado = true;
                 }
             }
-        }
-    } else if (componentType == "Collider") {
-        if (auto* col = obj->getComponent<Collider>()) {
-            auto leerFloat = [&](float& out) -> bool {
-                if (!argumentos.contains("value")) return false;
-                const auto& v = argumentos["value"];
-                if (v.is_number()) { out = static_cast<float>(v.get<double>()); return true; }
-                if (v.is_string()) {
-                    try { out = std::stof(v.get<std::string>()); return true; } catch (...) {}
-                }
-                return false;
-            };
-            if (field == "radio") {
-                float r = 1.0f;
-                if (leerFloat(r)) { col->setRadio(r); modificado = true; }
-            } else if (field == "tipo") {
-                if (argumentos.contains("value") && argumentos["value"].is_string()) {
-                    std::string tipo = argumentos["value"].get<std::string>();
+        } else if (componentType == "Collider") {
+            if (auto* col = obj->getComponent<Collider>()) {
+                auto leerFloat = [&](float& out) -> bool {
+                    if (valJson.is_number()) { out = static_cast<float>(valJson.get<double>()); return true; }
+                    if (valJson.is_string()) {
+                        try { out = std::stof(valJson.get<std::string>()); return true; } catch (...) {}
+                    }
+                    return false;
+                };
+                if (field == "radio") {
+                    float r = 1.0f;
+                    if (leerFloat(r)) { col->setRadio(r); modificado = true; }
+                } else if (field == "tipo" && valJson.is_string()) {
+                    std::string tipo = valJson.get<std::string>();
                     Transform* t = obj->getComponent<Transform>();
                     if (t) {
                         Collider* nuevo = nullptr;
@@ -319,136 +321,160 @@ ResultadoComando escenaObjetoSetComponente(const nlohmann::json& argumentosIn) {
                     }
                 }
             }
-        }
-    } else if (componentType == "RigidBody") {
-        if (auto* rb = obj->getComponent<RigidBody>()) {
-            auto leerFloat = [&](float& out) -> bool {
-                if (!argumentos.contains("value")) return false;
-                const auto& v = argumentos["value"];
-                if (v.is_number()) { out = static_cast<float>(v.get<double>()); return true; }
-                if (v.is_string()) {
-                    try { out = std::stof(v.get<std::string>()); return true; } catch (...) {}
+        } else if (componentType == "RigidBody") {
+            if (auto* rb = obj->getComponent<RigidBody>()) {
+                auto leerFloat = [&](float& out) -> bool {
+                    if (valJson.is_number()) { out = static_cast<float>(valJson.get<double>()); return true; }
+                    if (valJson.is_string()) {
+                        try { out = std::stof(valJson.get<std::string>()); return true; } catch (...) {}
+                    }
+                    return false;
+                };
+                if (field == "masa") {
+                    float masa = 1.0f;
+                    if (leerFloat(masa)) { rb->fijarMasa(masa); modificado = true; }
+                } else if (field == "gravedad") {
+                    if (valJson.is_boolean()) {
+                        rb->fijarUsoGravedad(valJson.get<bool>());
+                        modificado = true;
+                    } else if (valJson.is_string()) {
+                        const auto sv = valJson.get<std::string>();
+                        rb->fijarUsoGravedad(sv == "true" || sv == "1");
+                        modificado = true;
+                    }
                 }
-                return false;
-            };
-            if (field == "masa") {
-                float masa = 1.0f;
-                if (leerFloat(masa)) { rb->fijarMasa(masa); modificado = true; }
-            } else if (field == "gravedad") {
-                if (argumentos.contains("value") && argumentos["value"].is_boolean()) {
-                    rb->fijarUsoGravedad(argumentos["value"].get<bool>());
+            }
+        } else if (componentType == "Color") {
+            if (auto* c = obj->getComponent<Color>()) {
+                if (field == "value" && valJson.is_array() && valJson.size() >= 4) {
+                    c->setColor(static_cast<float>(valJson[0].get<double>()),
+                                static_cast<float>(valJson[1].get<double>()),
+                                static_cast<float>(valJson[2].get<double>()));
                     modificado = true;
-                } else if (argumentos.contains("value") && argumentos["value"].is_string()) {
-                    const auto sv = argumentos["value"].get<std::string>();
-                    rb->fijarUsoGravedad(sv == "true" || sv == "1");
+                }
+            }
+        } else if (componentType == "AudioSource") {
+            if (auto* a = obj->getComponent<AudioSource>()) {
+                auto leerFloat = [&](float& out) -> bool {
+                    if (valJson.is_number()) { out = static_cast<float>(valJson.get<double>()); return true; }
+                    if (valJson.is_string()) {
+                        try { out = std::stof(valJson.get<std::string>()); return true; } catch (...) {}
+                    }
+                    return false;
+                };
+                if (field == "clip" && valJson.is_string()) {
+                    a->setRutaClip(rutaAssetDeComponente(valJson.get<std::string>(), nombreProyecto)); modificado = true;
+                } else if (field == "volume") {
+                    float vol = 1.0f; if (leerFloat(vol)) { a->setVolume(vol); modificado = true; }
+                } else if (field == "loop" && !valJson.is_null()) {
+                    bool b = valJson.is_boolean() ? valJson.get<bool>() : (valJson.is_string() && valJson.get<std::string>() == "true");
+                    a->setLoop(b); modificado = true;
+                } else if (field == "autoplay" && !valJson.is_null()) {
+                    bool b = valJson.is_boolean() ? valJson.get<bool>() : (valJson.is_string() && valJson.get<std::string>() == "true");
+                    a->setReproduccionAutomatica(b); modificado = true;
+                } else if (field == "espacial" && !valJson.is_null()) {
+                    bool b = valJson.is_boolean() ? valJson.get<bool>() : (valJson.is_string() && valJson.get<std::string>() == "true");
+                    a->setEspacial(b); modificado = true;
+                }
+            }
+        } else if (componentType == "SpriteRenderer" || componentType == "Sprite") {
+            if (auto* sprite = obj->getComponent<SpriteRenderer>()) {
+                const auto numeros = [&](std::size_t minimo, float* out) {
+                    if (!valJson.is_array() || valJson.size() < minimo) return false;
+                    for (std::size_t i = 0; i < minimo; ++i) {
+                        if (!valJson[i].is_number()) return false;
+                        out[i] = static_cast<float>(valJson[i].get<double>());
+                    }
+                    return true;
+                };
+                if ((field == "texture" || field == "value") && valJson.is_string()) {
+                    sprite->setRutaTextura(rutaAssetDeComponente(valJson.get<std::string>(), nombreProyecto));
+                    modificado = true;
+                } else if (field == "tint") {
+                    float t[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+                    const bool conAlfa = valJson.is_array() && valJson.size() >= 4;
+                    if (numeros(conAlfa ? 4 : 3, t)) {
+                        sprite->setTint(t[0], t[1], t[2], t[3]);
+                        modificado = true;
+                    }
+                } else if (field == "size") {
+                    float tam[2] = {1.0f, 1.0f};
+                    if (numeros(2, tam)) {
+                        sprite->setTamano(tam[0], tam[1]);
+                        modificado = true;
+                    }
+                } else if (field == "filter" && valJson.is_string()) {
+                    const std::string f = valJson.get<std::string>();
+                    if (f == "nearest" || f == "pixel" || f == "cercano") {
+                        sprite->setFiltroCercano(true); modificado = true;
+                    } else if (f == "linear" || f == "lineal") {
+                        sprite->setFiltroCercano(false); modificado = true;
+                    }
+                } else if (field == "nearestFilter" && valJson.is_boolean()) {
+                    sprite->setFiltroCercano(valJson.get<bool>());
                     modificado = true;
                 }
             }
         }
-    } else if (componentType == "Color") {
-        if (auto* c = obj->getComponent<Color>()) {
-            if (field == "value" && argumentos.contains("value") && argumentos["value"].is_array()) {
-                const auto& arr = argumentos["value"];
-                if (arr.size() >= 4) {
-                    c->setColor(static_cast<float>(arr[0].get<double>()),
-                                static_cast<float>(arr[1].get<double>()),
-                                static_cast<float>(arr[2].get<double>()));
-                    // Alpha: Color no expone setAlpha; se ignora si no hay API.
-                    modificado = true;
-                }
-            }
+
+        if (modificado) return 1;
+        if (!tipoEnCatalogo(componentType).empty()) {
+            respCatalogo = asignarComponenteDesdeCatalogo(contexto, nombreProyecto, obj, componentType,
+                                                          field, argsCampo, guardarSiCatalogo);
+            return 2;
         }
-    } else if (componentType == "AudioSource") {
-        if (auto* a = obj->getComponent<AudioSource>()) {
-            auto leerFloat = [&](float& out) -> bool {
-                if (!argumentos.contains("value")) return false;
-                const auto& v = argumentos["value"];
-                if (v.is_number()) { out = static_cast<float>(v.get<double>()); return true; }
-                if (v.is_string()) {
-                    try { out = std::stof(v.get<std::string>()); return true; } catch (...) {}
-                }
-                return false;
-            };
-            if (field == "clip" && argumentos.contains("value") && argumentos["value"].is_string()) {
-                a->setRutaClip(rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto)); modificado = true;
-            } else if (field == "volume") {
-                float vol = 1.0f; if (leerFloat(vol)) { a->setVolume(vol); modificado = true; }
-            } else if (field == "loop" && argumentos.contains("value")) {
-                const auto& v = argumentos["value"];
-                bool b = v.is_boolean() ? v.get<bool>() : (v.is_string() && v.get<std::string>() == "true");
-                a->setLoop(b); modificado = true;
-            } else if (field == "autoplay" && argumentos.contains("value")) {
-                const auto& v = argumentos["value"];
-                bool b = v.is_boolean() ? v.get<bool>() : (v.is_string() && v.get<std::string>() == "true");
-                a->setReproduccionAutomatica(b); modificado = true;
-            } else if (field == "espacial" && argumentos.contains("value")) {
-                const auto& v = argumentos["value"];
-                bool b = v.is_boolean() ? v.get<bool>() : (v.is_string() && v.get<std::string>() == "true");
-                a->setEspacial(b); modificado = true;
+        return 0;
+    };
+
+    // Caso simple (1 solo campo con args.field): conserva 100% el formato de salida historico.
+    if (!tieneFields) {
+        const std::string& field = paresCampos[0].first;
+        ResultadoComando respCat;
+        const int r = aplicarUnCampo(field, paresCampos[0].second, /*guardarSiCatalogo=*/true, respCat);
+        if (r == 2) return respCat;
+        if (r == 0) {
+            if (!esCasoEspecial) {
+                std::string mensaje = "Tipo de componente no soportado: " + componentType;
+                registrarErrorUso("unsupported", mensaje);
+                return ResultadoComando::fallo("unsupported", mensaje, codigosSalida::kErrorUso);
             }
+            std::string mensaje = "No se pudo establecer el campo '" + field +
+                                  "' en el componente '" + componentType + "'";
+            registrarErrorUso("invalid_request", mensaje);
+            return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
         }
-    } else if (componentType == "SpriteRenderer" || componentType == "Sprite") {
-        if (auto* sprite = obj->getComponent<SpriteRenderer>()) {
-            const auto numeros = [&](std::size_t minimo, float* out) {
-                if (!argumentos.contains("value") || !argumentos["value"].is_array()) return false;
-                const auto& v = argumentos["value"];
-                if (v.size() < minimo) return false;
-                for (std::size_t i = 0; i < minimo; ++i) {
-                    if (!v[i].is_number()) return false;
-                    out[i] = static_cast<float>(v[i].get<double>());
-                }
-                return true;
-            };
-            if ((field == "texture" || field == "value") && argumentos.contains("value") &&
-                argumentos["value"].is_string()) {
-                sprite->setRutaTextura(rutaAssetDeComponente(argumentos["value"].get<std::string>(), nombreProyecto));
-                modificado = true;
-            } else if (field == "tint") {
-                float t[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-                const bool conAlfa = argumentos.contains("value") && argumentos["value"].is_array() &&
-                                     argumentos["value"].size() >= 4;
-                if (numeros(conAlfa ? 4 : 3, t)) {
-                    sprite->setTint(t[0], t[1], t[2], t[3]);
-                    modificado = true;
-                }
-            } else if (field == "size") {
-                float tam[2] = {1.0f, 1.0f};
-                if (numeros(2, tam)) {
-                    sprite->setTamano(tam[0], tam[1]);
-                    modificado = true;
-                }
-            } else if (field == "filter" && argumentos.contains("value") && argumentos["value"].is_string()) {
-                const std::string f = argumentos["value"].get<std::string>();
-                if (f == "nearest" || f == "pixel" || f == "cercano") {
-                    sprite->setFiltroCercano(true);
-                    modificado = true;
-                } else if (f == "linear" || f == "lineal") {
-                    sprite->setFiltroCercano(false);
-                    modificado = true;
-                }
-            } else if (field == "nearestFilter" && argumentos.contains("value") && argumentos["value"].is_boolean()) {
-                sprite->setFiltroCercano(argumentos["value"].get<bool>());
-                modificado = true;
-            }
-        }
+        guardarEscena(contexto, nombreProyecto);
+        return ResultadoComando::exito({
+            {"project", nombreProyecto},
+            {"id", obj->getId()},
+            {"name", obj->inputName},
+            {"componentType", componentType},
+            {"field", field},
+            {"modified", true}
+        });
     }
 
-    // Lo que los casos de arriba no conocen (otro componente, como la camara,
-    // u otro campo) va por el catalogo de propiedades del motor, con el tipo
-    // y el rango que declara.
-    if (!modificado && !tipoEnCatalogo(componentType).empty())
-        return asignarComponenteDesdeCatalogo(contexto, nombreProyecto, obj, componentType, field,
-                                              argumentos);
-    if (!modificado && !esCasoEspecial) {
-        std::string mensaje = "Tipo de componente no soportado: " + componentType;
-        registrarErrorUso("unsupported", mensaje);
-        return ResultadoComando::fallo("unsupported", mensaje, codigosSalida::kErrorUso);
-    }
-    if (!modificado) {
-        std::string mensaje = "No se pudo establecer el campo '" + field +
-                              "' en el componente '" + componentType + "'";
-        registrarErrorUso("invalid_request", mensaje);
-        return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
+    // Caso multi-campo (args.fields = {k: v, ...}): aplica todos y guarda la escena una sola vez.
+    nlohmann::json aplicados = nlohmann::json::array();
+    for (const auto& [field, valJson] : paresCampos) {
+        ResultadoComando respCat;
+        const int r = aplicarUnCampo(field, valJson, /*guardarSiCatalogo=*/false, respCat);
+        if (r == 2) {
+            if (!respCat.respuesta.correcta) return respCat;
+            aplicados.push_back(field);
+        } else if (r == 1) {
+            aplicados.push_back(field);
+        } else {
+            if (!esCasoEspecial) {
+                std::string mensaje = "Tipo de componente no soportado: " + componentType;
+                registrarErrorUso("unsupported", mensaje);
+                return ResultadoComando::fallo("unsupported", mensaje, codigosSalida::kErrorUso);
+            }
+            std::string mensaje = "No se pudo establecer el campo '" + field +
+                                  "' en el componente '" + componentType + "'";
+            registrarErrorUso("invalid_request", mensaje);
+            return ResultadoComando::fallo("invalid_request", mensaje, codigosSalida::kErrorUso);
+        }
     }
 
     guardarEscena(contexto, nombreProyecto);
@@ -458,7 +484,7 @@ ResultadoComando escenaObjetoSetComponente(const nlohmann::json& argumentosIn) {
         {"id", obj->getId()},
         {"name", obj->inputName},
         {"componentType", componentType},
-        {"field", field},
+        {"fields", std::move(aplicados)},
         {"modified", true}
     });
 }

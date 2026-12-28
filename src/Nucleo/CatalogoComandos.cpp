@@ -48,6 +48,8 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"project.save.set", ComandoCLI::ProyectoSaveEscribir},
         {"project.save.clear", ComandoCLI::ProyectoSaveLimpiar},
         {"project.dir.import", ComandoCLI::ProyectoDirImportar},
+        {"project.sync", ComandoCLI::ProyectoSincronizar},
+        {"project.copy_build", ComandoCLI::ProyectoSincronizar},
         {"project.fs.create", ComandoCLI::ProyectoFsCrear},
         {"file.create", ComandoCLI::ArchivoCrear},
         {"scene.list", ComandoCLI::EscenaListar},
@@ -78,6 +80,10 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"scene.viewport", ComandoCLI::EscenaViewport},
         {"scene.bounds", ComandoCLI::EscenaBounds},
         {"scene.bounds3d", ComandoCLI::EscenaBounds3D},
+        {"scene.physics.audit", ComandoCLI::EscenaFisicaAuditar},
+        {"scene.overlap.audit", ComandoCLI::EscenaSolapamientoAuditar},
+        {"scene.level.audit", ComandoCLI::EscenaNivelAuditar},
+        {"scene.collider.autofit", ComandoCLI::EscenaColliderAutofit},
         {"scene.render", ComandoCLI::EscenaRender},
         {"scene.render3d", ComandoCLI::EscenaRender3D},
         {"scene.simulate", ComandoCLI::EscenaSimular},
@@ -106,6 +112,7 @@ const std::unordered_map<std::string, ComandoCLI>& mapaComandos() {
         {"asset.skybox.create", ComandoCLI::AssetSkyboxCrear},
         {"asset.mesh.create", ComandoCLI::AssetMallaCrear},
         {"asset.mesh.info", ComandoCLI::AssetMeshInfo},
+        {"asset.mesh.animations", ComandoCLI::AssetMeshAnimations},
         {"asset.mesh.optimize", ComandoCLI::AssetMeshOptimize},
         {"asset.mesh.export", ComandoCLI::AssetMeshExport},
         {"asset.thumbnail", ComandoCLI::AssetThumbnail},
@@ -234,6 +241,7 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::ProyectoSaveEscribir: return "project.save.set";
         case ComandoCLI::ProyectoSaveLimpiar: return "project.save.clear";
         case ComandoCLI::ProyectoDirImportar: return "project.dir.import";
+        case ComandoCLI::ProyectoSincronizar: return "project.sync";
         case ComandoCLI::ProyectoFsCrear: return "project.fs.create";
         case ComandoCLI::ArchivoCrear: return "file.create";
         case ComandoCLI::EscenaListar: return "scene.list";
@@ -263,6 +271,10 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::EscenaViewport: return "scene.viewport";
         case ComandoCLI::EscenaBounds: return "scene.bounds";
         case ComandoCLI::EscenaBounds3D: return "scene.bounds3d";
+        case ComandoCLI::EscenaFisicaAuditar: return "scene.physics.audit";
+        case ComandoCLI::EscenaSolapamientoAuditar: return "scene.overlap.audit";
+        case ComandoCLI::EscenaNivelAuditar: return "scene.level.audit";
+        case ComandoCLI::EscenaColliderAutofit: return "scene.collider.autofit";
         case ComandoCLI::EscenaRender: return "scene.render";
         case ComandoCLI::EscenaRender3D: return "scene.render3d";
         case ComandoCLI::EscenaSimular: return "scene.simulate";
@@ -291,6 +303,7 @@ std::string textoDesdeComando(ComandoCLI comando) {
         case ComandoCLI::AssetSkyboxCrear: return "asset.skybox.create";
         case ComandoCLI::AssetMallaCrear: return "asset.mesh.create";
         case ComandoCLI::AssetMeshInfo: return "asset.mesh.info";
+        case ComandoCLI::AssetMeshAnimations: return "asset.mesh.animations";
         case ComandoCLI::AssetMeshOptimize: return "asset.mesh.optimize";
         case ComandoCLI::AssetMeshExport: return "asset.mesh.export";
         case ComandoCLI::AssetThumbnail: return "asset.thumbnail";
@@ -412,6 +425,7 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::ProyectoRendimientoLeer,
         ComandoCLI::ProyectoRendimientoEscribir,
         ComandoCLI::ProyectoDirImportar,
+        ComandoCLI::ProyectoSincronizar,
         ComandoCLI::ProyectoFsCrear,
         ComandoCLI::ArchivoCrear,
         ComandoCLI::EscenaListar,
@@ -441,6 +455,10 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::EscenaViewport,
         ComandoCLI::EscenaBounds,
         ComandoCLI::EscenaBounds3D,
+        ComandoCLI::EscenaFisicaAuditar,
+        ComandoCLI::EscenaSolapamientoAuditar,
+        ComandoCLI::EscenaNivelAuditar,
+        ComandoCLI::EscenaColliderAutofit,
         ComandoCLI::EscenaRender,
         ComandoCLI::EscenaRender3D,
         ComandoCLI::EscenaSimular,
@@ -469,6 +487,7 @@ const std::vector<ComandoCLI>& todosLosComandos() {
         ComandoCLI::AssetSkyboxCrear,
         ComandoCLI::AssetMallaCrear,
         ComandoCLI::AssetMeshInfo,
+        ComandoCLI::AssetMeshAnimations,
         ComandoCLI::AssetMeshOptimize,
         ComandoCLI::AssetMeshExport,
         ComandoCLI::AssetThumbnail,

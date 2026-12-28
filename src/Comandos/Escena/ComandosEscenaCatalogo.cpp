@@ -181,7 +181,8 @@ ResultadoComando asignarComponenteDesdeCatalogo(ContextoEscena& contexto,
                                                 GameObject* objeto,
                                                 const std::string& tipo,
                                                 const std::string& campo,
-                                                const nlohmann::json& argumentos) {
+                                                const nlohmann::json& argumentos,
+                                                bool guardar) {
     const std::string canonico = tipoEnCatalogo(tipo);
     if (canonico.empty())
         return falloUso("unsupported", "Tipo de componente no soportado: " + tipo +
@@ -217,7 +218,7 @@ ResultadoComando asignarComponenteDesdeCatalogo(ContextoEscena& contexto,
         sincronizarAnimador2D(objeto);
     }
 
-    guardarEscena(contexto, proyecto);
+    if (guardar) guardarEscena(contexto, proyecto);
     return ResultadoComando::exito({{"project", proyecto},
                                     {"id", objeto->getId()},
                                     {"name", objeto->inputName},

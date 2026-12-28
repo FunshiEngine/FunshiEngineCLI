@@ -18,7 +18,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -295,6 +297,215 @@ ResultadoComando escenaUiWidgetSet(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("not_found", "Objeto no encontrado: " + std::to_string(id),
                                        codigosSalida::kRecursoNoEncontrado);
     }
+
+    // BUG-1 fix: en objetos con Canvas nativo (sin InterfazGrafica legada),
+    // los widgets se construyen dinamicamente desde los GameObject hijos con
+    // RectTransformUI + PanelUI/TextoUI/ImagenUI/BotonUI. Persistimos el cambio
+    // directamente en el hijo real del Canvas en lugar de editar el snapshot efimero.
+    if (!obj->getComponent<InterfazGrafica>() && obj->getComponent<Canvas>()) {
+        auto buscarHijoCanvas = [&](auto&& self, GameObject* nodo) -> GameObject* {
+            if (!nodo) return nullptr;
+            for (Entity* e : nodo->getChildEntities()) {
+                auto* h = dynamic_cast<GameObject*>(e);
+                if (!h) continue;
+                if (widgetId == h->inputName) return h;
+                if (GameObject* rec = self(self, h)) return rec;
+            }
+            return nullptr;
+        };
+        GameObject* elem = buscarHijoCanvas(buscarHijoCanvas, obj);
+        const bool existiaCanvas = (elem != nullptr);
+        if (!existiaCanvas && !argumentos.value("createIfMissing", true)) {
+            return ResultadoComando::fallo("not_found", "No existe el widget '" + widgetId + "'",
+                                           codigosSalida::kRecursoNoEncontrado);
+        }
+
+        TipoWidgetUI tipo = TipoWidgetUI::Etiqueta;
+        if (argumentos.contains("type")) {
+            if (!tipoWidgetDesdeTexto(argumentos["type"].get<std::string>(), tipo)) {
+                return ResultadoComando::fallo("invalid_request",
+                                               "type invalido (usa panel, label, image o button)",
+                                               codigosSalida::kErrorUso);
+            }
+        } else if (existiaCanvas) {
+            if (elem->getComponent<BotonUI>()) tipo = TipoWidgetUI::Boton;
+            else if (elem->getComponent<ImagenUI>()) tipo = TipoWidgetUI::Imagen;
+            else if (elem->getComponent<PanelUI>()) tipo = TipoWidgetUI::Panel;
+            else tipo = TipoWidgetUI::Etiqueta;
+        }
+
+        AnclaUI ancla = AnclaUI::ArribaIzquierda;
+        const bool tieneAncla = argumentos.contains("anchor");
+        if (tieneAncla && !anclaDesdeTexto(argumentos["anchor"].get<std::string>(), ancla)) {
+            return ResultadoComando::fallo("invalid_request",
+                                           "anchor invalido (ej. top_left, center, bottom_right)",
+                                           codigosSalida::kErrorUso);
+        }
+        Vec2UI posVal{0.0f, 0.0f}, tamVal{100.0f, 40.0f};
+        const bool tienePos = argumentos.contains("position");
+        if (tienePos && !leerVec2(argumentos["position"], posVal)) {
+            return ResultadoComando::fallo("invalid_request", "position debe ser [x, y]",
+                                           codigosSalida::kErrorUso);
+        }
+        const bool tieneSize = argumentos.contains("size");
+        if (tieneSize && !leerVec2(argumentos["size"], tamVal)) {
+            return ResultadoComando::fallo("invalid_request", "size debe ser [w, h]",
+                                           codigosSalida::kErrorUso);
+        }
+        ColorUI colVal{1.0f, 1.0f, 1.0f, 1.0f}, colTxtVal{1.0f, 1.0f, 1.0f, 1.0f};
+        const bool tieneCol = argumentos.contains("color");
+        if (tieneCol && !leerColor4(argumentos["color"], colVal)) {
+            return ResultadoComando::fallo("invalid_request", "color debe ser [r, g, b, a]",
+                                           codigosSalida::kErrorUso);
+        }
+        const bool tieneTxtCol = argumentos.contains("textColor");
+        if (tieneTxtCol && !leerColor4(argumentos["textColor"], colTxtVal)) {
+            return ResultadoComando::fallo("invalid_request", "textColor debe ser [r, g, b, a]",
+                                           codigosSalida::kErrorUso);
+        }
+        AlineacionTextoUI alignVal = AlineacionTextoUI::Izquierda;
+        const bool tieneAlign = argumentos.contains("textAlign");
+        if (tieneAlign && !alineacionDesdeTexto(argumentos["textAlign"].get<std::string>(), alignVal)) {
+            return ResultadoComando::fallo("invalid_request",
+                                           "textAlign invalido (usa left, center o right)",
+                                           codigosSalida::kErrorUso);
+        }
+
+        if (!existiaCanvas) {
+            auto nuevoPtr = std::make_unique<GameObject>(obj);
+            std::strncpy(nuevoPtr->inputName, widgetId.c_str(), sizeof(nuevoPtr->inputName) - 1);
+            nuevoPtr->inputName[sizeof(nuevoPtr->inputName) - 1] = '\0';
+            elem = contexto.editor().createGameObject(std::move(nuevoPtr), obj);
+            if (!elem) {
+                return ResultadoComando::fallo("create_failed",
+                                               "No se pudo crear el elemento hijo en Canvas",
+                                               codigosSalida::kFalloGeneral);
+            }
+            elem->addComponent(new RectTransformUI());
+            if (tipo == TipoWidgetUI::Panel) elem->addComponent(new PanelUI());
+            else if (tipo == TipoWidgetUI::Imagen) elem->addComponent(new ImagenUI());
+            else if (tipo == TipoWidgetUI::Boton) {
+                elem->addComponent(new BotonUI());
+                if (argumentos.contains("text")) elem->addComponent(new TextoUI());
+            } else {
+                elem->addComponent(new TextoUI());
+            }
+        }
+
+        auto* rt = elem->getComponent<RectTransformUI>();
+        if (!rt) {
+            rt = new RectTransformUI();
+            elem->addComponent(rt);
+        }
+        if (tieneAncla || !existiaCanvas) {
+            float ax = 0.0f, ay = 0.0f;
+            switch (ancla) {
+                case AnclaUI::ArribaIzquierda: ax = 0.0f; ay = 0.0f; break;
+                case AnclaUI::ArribaCentro:    ax = 0.5f; ay = 0.0f; break;
+                case AnclaUI::ArribaDerecha:   ax = 1.0f; ay = 0.0f; break;
+                case AnclaUI::MedioIzquierda:  ax = 0.0f; ay = 0.5f; break;
+                case AnclaUI::Centro:          ax = 0.5f; ay = 0.5f; break;
+                case AnclaUI::MedioDerecha:    ax = 1.0f; ay = 0.5f; break;
+                case AnclaUI::AbajoIzquierda:  ax = 0.0f; ay = 1.0f; break;
+                case AnclaUI::AbajoCentro:     ax = 0.5f; ay = 1.0f; break;
+                case AnclaUI::AbajoDerecha:    ax = 1.0f; ay = 1.0f; break;
+            }
+            rt->datos().anclaMin[0] = rt->datos().anclaMax[0] = rt->datos().pivote[0] = ax;
+            rt->datos().anclaMin[1] = rt->datos().anclaMax[1] = rt->datos().pivote[1] = ay;
+        }
+        if (tienePos) {
+            rt->datos().posicion[0] = posVal.x;
+            rt->datos().posicion[1] = posVal.y;
+        }
+        if (tieneSize) {
+            rt->datos().tamano[0] = tamVal.x;
+            rt->datos().tamano[1] = tamVal.y;
+        }
+
+        if (auto* panel = elem->getComponent<PanelUI>()) {
+            if (tieneCol) {
+                panel->datos().color[0] = colVal.r;
+                panel->datos().color[1] = colVal.g;
+                panel->datos().color[2] = colVal.b;
+                panel->datos().color[3] = colVal.a;
+            }
+        }
+        if (auto* btn = elem->getComponent<BotonUI>()) {
+            if (tieneCol) {
+                btn->datos().colorNormal[0] = colVal.r;
+                btn->datos().colorNormal[1] = colVal.g;
+                btn->datos().colorNormal[2] = colVal.b;
+                btn->datos().colorNormal[3] = colVal.a;
+            }
+            if (argumentos.contains("text") && !elem->getComponent<TextoUI>()) {
+                elem->addComponent(new TextoUI());
+            }
+        }
+        if (auto* img = elem->getComponent<ImagenUI>()) {
+            if (tieneCol) {
+                img->datos().color[0] = colVal.r;
+                img->datos().color[1] = colVal.g;
+                img->datos().color[2] = colVal.b;
+                img->datos().color[3] = colVal.a;
+            }
+            if (argumentos.contains("texture")) {
+                const std::string raw = argumentos["texture"].get<std::string>();
+                img->datos().rutaTextura = raw.empty() ? std::string() : EditorConfig::absolutizarRuta(raw);
+            }
+        }
+        if (auto* txt = elem->getComponent<TextoUI>()) {
+            if (argumentos.contains("text")) txt->datos().texto = argumentos["text"].get<std::string>();
+            if (argumentos.contains("textSize")) {
+                txt->datos().tamanoFuente = std::max(1.0f, argumentos["textSize"].get<float>());
+            }
+            if (tieneTxtCol) {
+                txt->datos().color[0] = colTxtVal.r;
+                txt->datos().color[1] = colTxtVal.g;
+                txt->datos().color[2] = colTxtVal.b;
+                txt->datos().color[3] = colTxtVal.a;
+            } else if (tieneCol && !elem->getComponent<PanelUI>() && !elem->getComponent<BotonUI>()) {
+                txt->datos().color[0] = colVal.r;
+                txt->datos().color[1] = colVal.g;
+                txt->datos().color[2] = colVal.b;
+                txt->datos().color[3] = colVal.a;
+            }
+            if (tieneAlign) {
+                txt->datos().alineacion = (alignVal == AlineacionTextoUI::Izquierda)
+                                              ? 0u
+                                              : (alignVal == AlineacionTextoUI::Derecha ? 2u : 1u);
+            }
+            if (argumentos.contains("wordWrap")) {
+                txt->datos().ajustarLinea = argumentos["wordWrap"].get<bool>();
+            }
+        }
+        if (argumentos.contains("visible")) {
+            elem->setState(argumentos["visible"].get<bool>());
+        }
+
+        elem->setDirty(true);
+        obj->setDirty(true);
+        guardarEscena(contexto, proyecto);
+
+        const VistaUiNativa vistaPost = obtenerUiNativa(obj, false);
+        nlohmann::json widgetJson;
+        if (vistaPost.lienzo) {
+            const std::size_t idxPost = vistaPost.lienzo->indiceDe(widgetId);
+            if (idxPost != LienzoUI::kNoEncontrado) {
+                widgetJson = widgetAJson(vistaPost.lienzo->widgets()[idxPost], idxPost);
+            }
+        }
+        if (widgetJson.is_null()) {
+            widgetJson = {{"widgetId", widgetId}, {"visible", elem->getState()}};
+        }
+        return ResultadoComando::exito({
+            {"project", proyecto},
+            {"id", obj->getId()},
+            {"canvasElementId", elem->getId()},
+            {"created", !existiaCanvas},
+            {"widget", std::move(widgetJson)},
+        });
+    }
+
     const VistaUiNativa ui = obtenerUiNativa(obj, true);
     if (!ui.lienzo) {
         return ResultadoComando::fallo("component_not_found",
@@ -395,6 +606,37 @@ ResultadoComando escenaUiWidgetQuitar(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("not_found", "Objeto no encontrado: " + std::to_string(id),
                                        codigosSalida::kRecursoNoEncontrado);
     }
+
+    if (!obj->getComponent<InterfazGrafica>() && obj->getComponent<Canvas>()) {
+        auto buscarHijoCanvas = [&](auto&& self, GameObject* nodo) -> GameObject* {
+            if (!nodo) return nullptr;
+            for (Entity* e : nodo->getChildEntities()) {
+                auto* h = dynamic_cast<GameObject*>(e);
+                if (!h) continue;
+                if (widgetId == h->inputName) return h;
+                if (GameObject* rec = self(self, h)) return rec;
+            }
+            return nullptr;
+        };
+        GameObject* elem = buscarHijoCanvas(buscarHijoCanvas, obj);
+        if (!elem) {
+            return ResultadoComando::fallo("not_found", "No existe el widget '" + widgetId + "'",
+                                           codigosSalida::kRecursoNoEncontrado);
+        }
+        const int elemId = elem->getId();
+        contexto.editor().deleteGameObject(elem);
+        obj->setDirty(true);
+        guardarEscena(contexto, proyecto);
+        const VistaUiNativa vistaPost = obtenerUiNativa(obj, false);
+        return ResultadoComando::exito({
+            {"project", proyecto},
+            {"id", obj->getId()},
+            {"removed", widgetId},
+            {"removedElementId", elemId},
+            {"remaining", vistaPost.lienzo ? vistaPost.lienzo->widgets().size() : 0},
+        });
+    }
+
     const VistaUiNativa ui = obtenerUiNativa(obj);
     if (!ui.lienzo) {
         return ResultadoComando::fallo("component_not_found",

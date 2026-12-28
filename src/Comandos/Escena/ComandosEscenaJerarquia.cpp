@@ -59,6 +59,7 @@ ResultadoComando escenaObjetoSetPadre(const nlohmann::json& argumentosIn) {
     const std::vector<RequisitoArg> requisitos = {
         {"id", true, nlohmann::json::value_t::number_unsigned},
         {"parentId", true, nlohmann::json::value_t::number_unsigned},
+        {"keepWorldTransform", false, nlohmann::json::value_t::boolean},
     };
     std::string errorValidacion;
     if (!validarArgumentos(argumentos, requisitos, errorValidacion)) {
@@ -100,8 +101,9 @@ ResultadoComando escenaObjetoSetPadre(const nlohmann::json& argumentosIn) {
 
     Entity* padreAnteriorEnt = hijo->getParentEntity();
     GameObject* padreAnteriorGo = dynamic_cast<GameObject*>(padreAnteriorEnt); int padreAnteriorId = padreAnteriorGo ? padreAnteriorGo->getId() : 0;
+    const bool preservarPoseMundial = argumentos.value("keepWorldTransform", true);
 
-    if (!registro->reparent(hijo, padre)) {
+    if (!registro->reparent(hijo, padre, preservarPoseMundial)) {
         registrarErrorOperacional("reparent_failed", "No se pudo reparentar el objeto id=" + std::to_string(id));
         return ResultadoComando::fallo("reparent_failed", "No se pudo reparentar el objeto",
                                       codigosSalida::kFalloGeneral);
@@ -109,6 +111,7 @@ ResultadoComando escenaObjetoSetPadre(const nlohmann::json& argumentosIn) {
 
     hijo->setDirty(true);
     if (padre) padre->setDirty(true);
+    if (padreAnteriorGo) padreAnteriorGo->setDirty(true);
 
     registrarOperacionUndo(nombreProyecto, "setparent", id,
                            nlohmann::json{{"parentId", padreAnteriorId}},
@@ -120,6 +123,7 @@ ResultadoComando escenaObjetoSetPadre(const nlohmann::json& argumentosIn) {
         {"project", nombreProyecto},
         {"id", id},
         {"parentId", parentId},
+        {"keepWorldTransform", preservarPoseMundial},
         {"reparented", true}
     });
 }
@@ -297,6 +301,7 @@ ResultadoComando escenaObjetoDesvincularPadre(const nlohmann::json& argumentosIn
 
     obj->setDirty(true);
     if (raiz) raiz->setDirty(true);
+    if (padre) padre->setDirty(true);
 
     registrarOperacionUndo(nombreProyecto, "unparent", id,
                            nlohmann::json{{"parentId", padreAnteriorId}},

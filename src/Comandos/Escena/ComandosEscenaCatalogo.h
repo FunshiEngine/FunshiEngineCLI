@@ -46,7 +46,8 @@ ResultadoComando asignarComponenteDesdeCatalogo(ContextoEscena& contexto,
                                                 GameObject* objeto,
                                                 const std::string& tipo,
                                                 const std::string& campo,
-                                                const nlohmann::json& argumentos);
+                                                const nlohmann::json& argumentos,
+                                                bool guardar = true);
 
 // component.schema type=<opcional>: campos editables de cada componente
 // (nombre, etiqueta, tipo, valores admitidos, minimo, maximo y defecto).

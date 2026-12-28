@@ -132,9 +132,9 @@ ResultadoComando proyectoDirImportar(const nlohmann::json& argumentosIn) {
         if (entry.is_regular_file(ec)) fileCount++;
     }
 
-    registrarErrorOperacional("dir_imported",
-                              "Carpeta importada: " + rutaRelativa + " (" +
-                                  std::to_string(fileCount) + " archivos)");
+    registrarEvento("Carpeta importada: " + rutaRelativa + " (" +
+                        std::to_string(fileCount) + " archivos)",
+                    nombreProyecto);
     return ResultadoComando::exito({
         {"project", nombreProyecto},
         {"source", sourcePath},
@@ -341,7 +341,7 @@ ResultadoComando proyectoSrcBorrar(const nlohmann::json& argumentosIn) {
         return ResultadoComando::fallo("remove_failed", error, codigosSalida::kFalloEscritura);
     }
 
-    registrarErrorOperacional("src_deleted", "Eliminado de src (a la papelera): " + rutaRelativa);
+    registrarEvento("Eliminado de src (a la papelera): " + rutaRelativa, nombreProyecto);
     return ResultadoComando::exito({
         {"project", nombreProyecto},
         {"path", rutaRelativa},
@@ -416,7 +416,8 @@ ResultadoComando proyectoSrcRenombrar(const nlohmann::json& argumentosIn) {
     }
 
     bool esDirectorio = std::filesystem::is_directory(rutaDestino, ec);
-    registrarErrorOperacional("src_renamed", "Renombrado en src: " + rutaRelativa + " -> " + nuevaRutaRelativa);
+    registrarEvento("Renombrado en src: " + rutaRelativa + " -> " + nuevaRutaRelativa,
+                    nombreProyecto);
     return ResultadoComando::exito({
         {"project", nombreProyecto},
         {"path", rutaRelativa},

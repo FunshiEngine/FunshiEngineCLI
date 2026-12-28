@@ -22,13 +22,17 @@
 #include <Hilos/TareasScript.h>
 #include <Input/InputScripts.h>
 #include <Objetos/GameObject.h>
+#include <Objetos/Componentes/Colliders/Collider.h>
+#include <Objetos/Componentes/Efectos/EmisorParticulas.h>
 #include <Objetos/Componentes/Escena/CameraComponent.h>
 #include <Objetos/Componentes/Escena/Transform.h>
 #include <Objetos/Componentes/Interfaz/CanvasUI.h>
 #include <Objetos/Componentes/Interfaz/InterfazGrafica.h>
 #include <Objetos/Componentes/Juego2D/Animador2D.h>
 #include <Objetos/Componentes/Render/SpriteRenderer.h>
+#include <Objetos/Componentes/RigidBody/RigidBody.h>
 #include <Objetos/Componentes/Scripting/Script.h>
+#include <Particulas/SistemaParticulas.h>
 #include <Scenes/Indice/IndiceEscenas.h>
 #include <Scenes/Juego/RecolectorCanvas.h>
 #include <UI/EntradaUI.h>
@@ -828,7 +832,8 @@ ResultadoComando escenaRender(const nlohmann::json& argumentosIn) {
                             {"fov", false, nlohmann::json::value_t::number_float},
                             {"cameraId", false, nlohmann::json::value_t::number_integer},
                             {"orthoSize", false, nlohmann::json::value_t::number_float},
-                            {"renderHud", false, nlohmann::json::value_t::boolean}},
+                            {"renderHud", false, nlohmann::json::value_t::boolean},
+                            {"showColliders", false, nlohmann::json::value_t::boolean}},
                            error)) {
         registrarErrorUso("invalid_request", error);
         return ResultadoComando::fallo("invalid_request", error, codigosSalida::kErrorUso);
@@ -895,6 +900,7 @@ ResultadoComando escenaRender(const nlohmann::json& argumentosIn) {
         op.fov = static_cast<float>(argumentos.value("fov", 70.0));
         op.cameraId = camaraElegida;
         op.dibujarHud = argumentos.value("renderHud", !tieneCamLibre);
+        op.mostrarColliders = argumentos.value("showColliders", false);
         op.fondo[0] = fondo[0]; op.fondo[1] = fondo[1]; op.fondo[2] = fondo[2];
         if (tieneCamLibre) {
             op.usarCamaraLibre = true;
@@ -920,6 +926,7 @@ ResultadoComando escenaRender(const nlohmann::json& argumentosIn) {
             {"objectsDrawn", res.objetosDibujados},
             {"trianglesDrawn", res.triangulosDibujados},
             {"hudWidgetsDrawn", res.widgetsHudDibujados},
+            {"collidersDrawn", res.collidersDibujados},
             {"skybox", res.usoSkybox},
             {"fog", res.usoNiebla},
             {"skippedModels", res.modelosOmitidos},
@@ -972,10 +979,12 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
                             {"includeUI", false, nlohmann::json::value_t::boolean},
                             {"renderHud", false, nlohmann::json::value_t::boolean},
                             {"advanceAnimators", false, nlohmann::json::value_t::boolean},
+                            {"stepPhysics", false, nlohmann::json::value_t::boolean},
                             {"runScripts", false, nlohmann::json::value_t::boolean},
                             {"expect", false, nlohmann::json::value_t::object},
                             {"inspect", false, nlohmann::json::value_t::array},
                             {"captureFrames", false, nlohmann::json::value_t::array},
+                            {"initialTransforms", false, nlohmann::json::value_t::array},
                             {"flags", false, nlohmann::json::value_t::object},
                             {"renderOutput", false, nlohmann::json::value_t::string},
                             {"renderWidth", false, nlohmann::json::value_t::number_unsigned},
@@ -1004,8 +1013,10 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
     };
     const bool includeUI = flagBooleana("includeUI", flagBooleana("renderHud", true));
     const bool stepComponents = flagBooleana("stepComponents", flagBooleana("advanceAnimators", true));
+    const bool stepPhysics = flagBooleana("stepPhysics", true);
     const bool runScripts = flagBooleana("runScripts", true);
     const bool saveState = flagBooleana("saveState", false);
+    int totalContactosFisicos = 0;
 
     // inputsTimeline / inputs: eventos por frame. Cada entrada acepta
     // {frame, press?, release?, keys?}, {frame, key, action:"down"|"up"|"pressed"}
@@ -1035,6 +1046,11 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
         int frame = 0;
         std::vector<int> press;
         std::vector<int> release;
+        std::vector<int> pressMouse;
+        std::vector<int> releaseMouse;
+        bool tieneMouseDelta = false;
+        float mouseDx = 0.0f;
+        float mouseDy = 0.0f;
         std::vector<EventoAccionTimeline> acciones;
         std::vector<EventoWidgetPuntero> clickWidgets;
         std::vector<EventoHoldWidget> holdWidgets;
@@ -1043,6 +1059,39 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
     };
     std::vector<EventoTimeline> timeline;
     int totalHoldsDeclarados = 0;
+    const auto botonMouseDe = [](const nlohmann::json& v, int& outBtn) -> bool {
+        if (v.is_number_integer()) {
+            const int b = v.get<int>();
+            if (b >= 0 && b < 8) {
+                outBtn = b;
+                return true;
+            }
+            return false;
+        }
+        if (v.is_string()) {
+            std::string s = v.get<std::string>();
+            std::transform(s.begin(), s.end(), s.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            if (s == "left" || s == "lmb" || s == "0") { outBtn = 0; return true; }
+            if (s == "right" || s == "rmb" || s == "1") { outBtn = 1; return true; }
+            if (s == "middle" || s == "mmb" || s == "2") { outBtn = 2; return true; }
+        }
+        return false;
+    };
+    const auto botonesMouseDe = [&](const nlohmann::json& lista, std::vector<int>& dst) -> bool {
+        if (lista.is_array()) {
+            for (const auto& elem : lista) {
+                int b = -1;
+                if (!botonMouseDe(elem, b)) return false;
+                dst.push_back(b);
+            }
+            return true;
+        }
+        int b = -1;
+        if (!botonMouseDe(lista, b)) return false;
+        dst.push_back(b);
+        return true;
+    };
     const auto codigosDe = [&](const nlohmann::json& lista, std::vector<int>& codigos) -> bool {
         if (!lista.is_array()) return false;
         for (const auto& k : lista) {
@@ -1078,6 +1127,45 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
             if (entrada.contains("press")) valido = valido && codigosDe(entrada["press"], evento.press);
             if (entrada.contains("keys")) valido = valido && codigosDe(entrada["keys"], evento.press);
             if (entrada.contains("release")) valido = valido && codigosDe(entrada["release"], evento.release);
+            if (entrada.contains("pressMouse")) {
+                valido = valido && botonesMouseDe(entrada["pressMouse"], evento.pressMouse);
+            }
+            if (entrada.contains("releaseMouse")) {
+                valido = valido && botonesMouseDe(entrada["releaseMouse"], evento.releaseMouse);
+            }
+            if (entrada.contains("mouseButton")) {
+                int btn = -1;
+                const std::string act = entrada.value("action", std::string("down"));
+                if (!botonMouseDe(entrada["mouseButton"], btn)) {
+                    valido = false;
+                } else if (act == "up" || act == "release") {
+                    evento.releaseMouse.push_back(btn);
+                } else if (act == "down" || act == "press" || act == "pressed") {
+                    evento.pressMouse.push_back(btn);
+                    if (act == "pressed" && evento.frame + 1 < frames) {
+                        EventoTimeline soltar;
+                        soltar.frame = evento.frame + 1;
+                        soltar.releaseMouse.push_back(btn);
+                        timeline.push_back(std::move(soltar));
+                    }
+                } else {
+                    valido = false;
+                }
+            }
+            if (entrada.contains("mouseDelta")) {
+                const auto& md = entrada["mouseDelta"];
+                if (md.is_array() && md.size() == 2 && md[0].is_number() && md[1].is_number()) {
+                    evento.tieneMouseDelta = true;
+                    evento.mouseDx += static_cast<float>(md[0].get<double>());
+                    evento.mouseDy += static_cast<float>(md[1].get<double>());
+                } else if (md.is_object() && md.value("x", 0.0) == md.value("x", 0.0)) {
+                    evento.tieneMouseDelta = true;
+                    evento.mouseDx += static_cast<float>(md.value("x", 0.0));
+                    evento.mouseDy += static_cast<float>(md.value("y", 0.0));
+                } else {
+                    valido = false;
+                }
+            }
             if (entrada.contains("key")) {
                 if (!entrada["key"].is_string()) {
                     valido = false;
@@ -1337,8 +1425,10 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
                                      reemplazarCopiasPorNombre);
     };
 
+    SistemaParticulas sistemaParticulas;
     MotorScript::inyectarServiciosScript(&audioHeadless, &contexto->registro(), &input,
-                                         &contexto->fisica(), &contexto->editor());
+                                         &contexto->fisica(), &contexto->editor(),
+                                         nullptr, &sistemaParticulas);
     MotorScript::inyectarEscenasScript(&servEscenas);
 
     struct InstanciaScript {
@@ -1556,6 +1646,7 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
             op3d.width = rw;
             op3d.height = rh;
             op3d.dibujarHud = includeUI;
+            op3d.particulas = &sistemaParticulas;
             ResumenRender3D res3d;
             return renderizarEscena3DPng(regCap, op3d, destino, res3d, errRender);
         }
@@ -1566,8 +1657,98 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
                                      includeUI);
     };
 
+    auto prepararFisicaSim = [&](SceneRegistry& reg) {
+        if (!stepPhysics) return;
+        auto* lista = reg.getGameObjects();
+        if (!lista || lista->isEmpty()) return;
+        for (auto* p = lista->first(); p != nullptr;
+             p = (p != lista->last()) ? lista->next(p) : nullptr) {
+            GameObject* o = p->getElement();
+            if (!o) continue;
+            if (RigidBody* rb = o->getComponent<RigidBody>()) {
+                rb->setDuenoActivo(o->estaActivoEnJerarquia());
+                rb->syncGameObjectToPhysics(true);
+            }
+        }
+    };
+
+    // MEJORA-7: overrides efimeros en memoria (position/rotation/scale/active)
+    // aplicados antes de simular y restaurados al terminar si saveState=false.
+    struct RespaldoTransformInicial {
+        GameObject* obj = nullptr;
+        bool tieneTransform = false;
+        float pos[3] = {0.0f, 0.0f, 0.0f};
+        float rot[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        float esc[3] = {1.0f, 1.0f, 1.0f};
+        bool activo = true;
+    };
+    std::vector<RespaldoTransformInicial> respaldosIniciales;
+    int initialTransformsAplicados = 0;
+    if (argumentos.contains("initialTransforms") && argumentos["initialTransforms"].is_array()) {
+        SceneRegistry& regIni = contexto->registro();
+        for (const auto& item : argumentos["initialTransforms"]) {
+            if (!item.is_object()) continue;
+            GameObject* target = nullptr;
+            if (item.contains("id") && item["id"].is_number_integer()) {
+                target = findObjectById(&regIni, item["id"].get<int>());
+            } else if (item.contains("name") && item["name"].is_string()) {
+                const std::string nom = item["name"].get<std::string>();
+                auto* objsAll = regIni.getGameObjects();
+                if (objsAll && !objsAll->isEmpty()) {
+                    for (auto* p = objsAll->first(); p != nullptr;
+                         p = (p != objsAll->last()) ? objsAll->next(p) : nullptr) {
+                        GameObject* o = p->getElement();
+                        if (o && nom == o->inputName) {
+                            target = o;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!target) continue;
+            RespaldoTransformInicial resp;
+            resp.obj = target;
+            resp.activo = target->getState();
+            if (Transform* tr = target->getComponent<Transform>()) {
+                resp.tieneTransform = true;
+                std::copy(tr->getTranslatef(), tr->getTranslatef() + 3, resp.pos);
+                std::copy(tr->getRotatef(), tr->getRotatef() + 4, resp.rot);
+                std::copy(tr->getScalef(), tr->getScalef() + 3, resp.esc);
+                if (item.contains("position") && item["position"].is_array() &&
+                    item["position"].size() >= 3) {
+                    tr->setTranslatef(static_cast<float>(item["position"][0].get<double>()),
+                                      static_cast<float>(item["position"][1].get<double>()),
+                                      static_cast<float>(item["position"][2].get<double>()));
+                }
+                if (item.contains("rotation") && item["rotation"].is_array() &&
+                    item["rotation"].size() >= 4) {
+                    tr->setRotatef(static_cast<float>(item["rotation"][0].get<double>()),
+                                   static_cast<float>(item["rotation"][1].get<double>()),
+                                   static_cast<float>(item["rotation"][2].get<double>()),
+                                   static_cast<float>(item["rotation"][3].get<double>()));
+                }
+                if (item.contains("scale") && item["scale"].is_array() &&
+                    item["scale"].size() >= 3) {
+                    tr->setScalef(static_cast<float>(item["scale"][0].get<double>()),
+                                  static_cast<float>(item["scale"][1].get<double>()),
+                                  static_cast<float>(item["scale"][2].get<double>()));
+                }
+            }
+            if (item.contains("active") && item["active"].is_boolean()) {
+                target->setState(item["active"].get<bool>());
+            }
+            respaldosIniciales.push_back(resp);
+            ++initialTransformsAplicados;
+        }
+    }
+
+    int framesEjecutados = 0;
+    bool cierreSolicitado = false;
+    float escalaTiempoFinal = 1.0f;
+    MotorScript::reiniciarEstadoRuntimeV32();
     {
         CapturaCoutGuard captura;
+        prepararFisicaSim(contexto->registro());
         iniciarScriptsPendientes(contexto->registro(), 0);
         MotorScript::procesarPeticionesObjetos();
         AvisosEscenaScript::global().emitir(
@@ -1590,11 +1771,17 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
         }
 
         for (int f = 0; f < frames; ++f) {
+            ++framesEjecutados;
+            MotorScript::fijarDeltaTimeSinEscala(dt);
+            const float dtEsc = dt * MotorScript::obtenerEscalaTiempo();
             std::vector<EventoWidgetPuntero> clicksFrame;
             for (const EventoTimeline& evento : timeline) {
                 if (evento.frame != f) continue;
                 for (int code : evento.release) input.onKey(code, 0);
                 for (int code : evento.press) input.onKey(code, 1);
+                for (int btn : evento.releaseMouse) input.onMouseButton(btn, 0);
+                for (int btn : evento.pressMouse) input.onMouseButton(btn, 1);
+                if (evento.tieneMouseDelta) input.inyectarDeltaMouse(evento.mouseDx, evento.mouseDy);
                 for (const EventoAccionTimeline& act : evento.acciones) {
                     input.inyectarAccionSimulada(act.nombre, act.activa, act.x, act.y);
                 }
@@ -1650,33 +1837,95 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
                 if (inst.arrancado && inst.owner && contexto->registro().contains(inst.owner) &&
                     inst.owner->estaActivoEnJerarquia()) {
                     invocarCallbackSeguro(f, inst, "onUpdate", [&]() {
-                        ScriptRuntime::llamarActualizar(inst.comp, inst.owner, dt);
+                        ScriptRuntime::llamarActualizar(inst.comp, inst.owner, dtEsc);
                     });
                 }
             }
             MotorScript::procesarPeticionesObjetos();
             purgarScriptsDestruidos(contexto->registro(), f);
-            registrarMetricasTareas(dt);
+            registrarMetricasTareas(dtEsc);
             audioHeadless.actualizarMusica(dt);
 
-            // Componentes con estado propio (Animador2D, particulas, etc.).
+            // Paridad fisica Bullet con GameSceneUpdate: avanzar stepSimulation,
+            // sincronizar RigidBody -> Transform y notificar onCollision* a scripts.
+            if (stepPhysics && dtEsc > 0.0f) {
+                auto* objsFis = contexto->registro().getGameObjects();
+                if (objsFis && !objsFis->isEmpty()) {
+                    for (auto* p = objsFis->first(); p != nullptr;
+                         p = (p != objsFis->last()) ? objsFis->next(p) : nullptr) {
+                        GameObject* o = p->getElement();
+                        if (!o) continue;
+                        if (RigidBody* rb = o->getComponent<RigidBody>()) {
+                            rb->setDuenoActivo(o->estaActivoEnJerarquia());
+                        }
+                    }
+                }
+                contexto->fisica().stepSimulation(dtEsc);
+                if (objsFis && !objsFis->isEmpty()) {
+                    for (auto* p = objsFis->first(); p != nullptr;
+                         p = (p != objsFis->last()) ? objsFis->next(p) : nullptr) {
+                        GameObject* o = p->getElement();
+                        if (!o || !o->estaActivoEnJerarquia()) continue;
+                        if (RigidBody* rb = o->getComponent<RigidBody>()) {
+                            rb->syncPhysicsToGameObject();
+                        }
+                    }
+                }
+                const auto eventosContacto = contexto->fisica().tomarEventosContacto();
+                totalContactosFisicos += static_cast<int>(eventosContacto.size());
+                auto notificarPar = [&](Collider* propio, Collider* otro, TipoContacto tipo) {
+                    if (!propio || !otro) return;
+                    GameObject* owner = propio->getOwner();
+                    if (!owner || !contexto->registro().contains(owner) ||
+                        !owner->estaActivoEnJerarquia()) return;
+                    GameObject* otroOwner = otro->getOwner();
+                    if (otroOwner && !otroOwner->estaActivoEnJerarquia()) return;
+                    for (std::size_t i = 0; i < activos.size(); ++i) {
+                        auto& inst = activos[i];
+                        if (inst.arrancado && inst.owner == owner) {
+                            invocarCallbackSeguro(f, inst, "onCollision", [&]() {
+                                ScriptRuntime::llamarContacto(inst.comp, owner, propio, otro, tipo);
+                            });
+                        }
+                    }
+                };
+                for (const EventoContacto& ev : eventosContacto) {
+                    notificarPar(ev.colliderA, ev.colliderB, ev.tipo);
+                    notificarPar(ev.colliderB, ev.colliderA, ev.tipo);
+                }
+            }
+
+            // Componentes con estado propio (Animador2D, AnimadorEsqueletico, particulas, etc.).
+            if (stepComponents && dtEsc > 0.0f) {
+                sistemaParticulas.actualizar(dtEsc);
+            }
             auto* objs = contexto->registro().getGameObjects();
-            if (stepComponents && objs && !objs->isEmpty()) {
+            if (stepComponents && dtEsc > 0.0f && objs && !objs->isEmpty()) {
                 for (auto* p = objs->first(); p != nullptr;
                      p = (p != objs->last()) ? objs->next(p) : nullptr) {
                     GameObject* obj = p->getElement();
                     if (!obj || !obj->estaActivoEnJerarquia()) continue;
+                    if (auto* emisor = obj->getComponent<EmisorParticulas>()) {
+                        if (Transform* gt = obj->getGlobalTransform()) {
+                            emisor->emitir(sistemaParticulas, gt->getTranslatef(), dtEsc, 1.0f,
+                                           gt->getRotatef());
+                        }
+                    }
                     auto* comps = obj->getComponents();
                     if (!comps || comps->isEmpty()) continue;
                     for (auto* cp = comps->first(); cp != nullptr;
                          cp = (cp != comps->last()) ? comps->next(cp) : nullptr) {
                         Component* componente = cp->getElement();
                         if (!componente || dynamic_cast<Script*>(componente)) continue;
-                        componente->onUpdate(*obj, dt);
+                        componente->onUpdate(*obj, dtEsc);
                         if (dynamic_cast<Animador2D*>(componente))
                             sincronizarAnimador2D(obj);
                     }
                 }
+            }
+            if (MotorScript::cierreJuegoSolicitado()) {
+                cierreSolicitado = true;
+                break;
             }
 
             // Aplicar transicion de escena solicitada por scripts durante el frame.
@@ -1799,6 +2048,7 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
 
                 MotorScript::inyectarServiciosScript(&audioHeadless, &contexto->registro(), &input,
                                                      &contexto->fisica(), &contexto->editor());
+                prepararFisicaSim(contexto->registro());
                 cargarScriptsEscena(contexto->registro());
                 iniciarScriptsPendientes(contexto->registro(), f);
                 MotorScript::procesarPeticionesObjetos();
@@ -1887,6 +2137,7 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
             op3d.width = rw;
             op3d.height = rh;
             op3d.dibujarHud = includeUI;
+            op3d.particulas = &sistemaParticulas;
             ResumenRender3D res3d;
             if (renderizarEscena3DPng(registro, op3d, destino, res3d, errRender)) {
                 renderSalida = AssetPath::normalize(destino.string());
@@ -1919,20 +2170,38 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
     const std::string musicaActiva = obtenerMusicaActualAudio(audioHeadless);
     const bool musicaSonando = audioHeadless.musicaSonando();
 
+    escalaTiempoFinal = MotorScript::obtenerEscalaTiempo();
+    cierreSolicitado = cierreSolicitado || MotorScript::cierreJuegoSolicitado();
     MotorScript::esperarGuardadosUsuarioPendientes();
     {
         CapturaCoutGuard capturaStop;
-        detenerYDescargarScripts(frames, /*finPartida=*/true, {});
+        detenerYDescargarScripts(framesEjecutados, /*finPartida=*/true, {});
     }
     audioHeadless.detenerMusica(0.0f);
     audioHeadless.esperarPilaVacia();
     MotorScript::inyectarEscenasScript(nullptr);
     MotorScript::inyectarServiciosScript(nullptr, nullptr, nullptr);
+    MotorScript::reiniciarEstadoRuntimeV32();
     DatosPartida::global().quitarOyentesDe(nullptr);
     AvisosEscenaScript::global().quitarDe(nullptr);
     DatosPartida::global().limpiar();
 
-    if (saveState) guardarEscena(*contexto, proyecto);
+    if (saveState) {
+        guardarEscena(*contexto, proyecto);
+    } else if (!respaldosIniciales.empty()) {
+        // Restaurar overrides efimeros en memoria (crucial en batch session:true)
+        for (const auto& resp : respaldosIniciales) {
+            if (!resp.obj || !contexto->registro().contains(resp.obj)) continue;
+            resp.obj->setState(resp.activo);
+            if (resp.tieneTransform) {
+                if (Transform* tr = resp.obj->getComponent<Transform>()) {
+                    tr->setTranslatef(resp.pos[0], resp.pos[1], resp.pos[2]);
+                    tr->setRotatef(resp.rot[0], resp.rot[1], resp.rot[2], resp.rot[3]);
+                    tr->setScalef(resp.esc[0], resp.esc[1], resp.esc[2]);
+                }
+            }
+        }
+    }
 
     // Estado de los animadores al terminar.
     nlohmann::json animadores = nlohmann::json::array();
@@ -2154,8 +2423,10 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
         {"tasks", {{"dispatched", tareasDespachadas},
                    {"completed", tareasCompletadas},
                    {"pending", tareasPendientes}}},
-        {"framesRun", frames},
+        {"framesRun", framesEjecutados},
         {"dt", dt},
+        {"timeScale", escalaTiempoFinal},
+        {"quitRequested", cierreSolicitado},
         {"scriptsLoaded", scriptsCargadosFinal},
         {"scriptsFailed", static_cast<int>(erroresCarga.size())},
         {"errors", std::move(erroresCarga)},
@@ -2164,6 +2435,8 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
         {"animators", std::move(animadores)},
         {"includeUI", includeUI},
         {"stepComponents", stepComponents},
+        {"stepPhysics", stepPhysics},
+        {"physicsContactEvents", totalContactosFisicos},
         {"runScripts", runScripts},
         {"savedState", saveState},
         {"timelineEvents", static_cast<int>(timeline.size() + totalHoldsDeclarados)},
@@ -2172,6 +2445,9 @@ ResultadoComando escenaSimular(const nlohmann::json& argumentosIn) {
     };
     if (argumentos.contains("inspect")) out["inspected"] = std::move(inspeccionados);
     if (argumentos.contains("captureFrames")) out["captures"] = std::move(capturasJson);
+    if (argumentos.contains("initialTransforms")) {
+        out["initialTransformsApplied"] = initialTransformsAplicados;
+    }
     if (!expectativas.is_null()) out["expectations"] = std::move(expectativas);
     if (!renderSalida.empty()) out["renderOutput"] = renderSalida;
     return ResultadoComando::exito(std::move(out));

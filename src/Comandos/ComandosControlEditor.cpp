@@ -234,11 +234,21 @@ ResultadoComando controlEditor(const std::string& comandoCli, const nlohmann::js
         if (!pulsar.empty()) args["tap"] = pulsar;
         if (soltarTodo) args["releaseAll"] = true;
     } else if (cmd == "mouse") {
-        if (!leerNumero(argumentos, "dx", args, error) || !leerNumero(argumentos, "dy", args, error))
+        if (!leerNumero(argumentos, "dx", args, error) || !leerNumero(argumentos, "dy", args, error) ||
+            !leerNumero(argumentos, "x", args, error) || !leerNumero(argumentos, "y", args, error))
             return falloUso(error);
+        if (args.contains("x") != args.contains("y")) {
+            return falloUso("x e y deben indicarse juntos");
+        }
+        if (argumentos.contains("widget") && !argumentos["widget"].is_null()) {
+            if (!argumentos["widget"].is_string() || argumentos["widget"].get<std::string>().empty()) {
+                return falloUso("widget debe ser un texto no vacio");
+            }
+            args["widget"] = argumentos["widget"].get<std::string>();
+        }
         if (argumentos.contains("button")) args["button"] = argumentos["button"];
         if (argumentos.contains("action")) args["action"] = argumentos["action"];
-        if (args.empty()) return falloUso("falta dx/dy o button");
+        if (args.empty()) return falloUso("falta dx/dy, x/y, widget o button");
     } else if (cmd == "screenshot") {
         std::string ruta;
         if (!resolverSalida(argumentos, ruta, error)) return falloUso(error);
