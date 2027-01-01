@@ -1026,9 +1026,11 @@ bool renderizarEscena3DPng(SceneRegistry& registro, const OpcionesRender3D& op,
             const int y0 = std::max(0, static_cast<int>(std::floor(syC - radPx)));
             const int y1 = std::min(H - 1, static_cast<int>(std::ceil(syC + radPx)));
             if (x0 > x1 || y0 > y1) continue;
-            const std::string& texRuta = !pt.texturaOverride.empty()
-                                             ? pt.texturaOverride
-                                             : (pt.perfil ? pt.perfil->textura : std::string());
+            const std::string& texOverride = op.particulas->texturaOverride(pt.idTexturaOverride);
+            const PerfilParticula* perfilPt = op.particulas->perfil(pt.indicePerfil);
+            const std::string& texRuta = !texOverride.empty()
+                                             ? texOverride
+                                             : (perfilPt ? perfilPt->textura : std::string());
             const TexturaCpu3D* texPt = texRuta.empty() ? nullptr : cargarTex(texRuta, texCache);
             bool algunPixel = false;
             for (int py = y0; py <= y1; ++py) {

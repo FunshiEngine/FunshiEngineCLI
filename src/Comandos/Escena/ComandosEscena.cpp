@@ -170,9 +170,9 @@ ResultadoComando escenaObjetoPosicionGlobal(const nlohmann::json& argumentosIn) 
                                        codigosSalida::kRecursoNoEncontrado);
     }
 
-    float* pos = tGlobal->getTranslatef();
-    float* rot = tGlobal->getRotatef();
-    float* sca = tGlobal->getScalef();
+    const float* pos = tGlobal->getTranslatef();
+    const float* rot = tGlobal->getRotatef();
+    const float* sca = tGlobal->getScalef();
 
     return ResultadoComando::exito({
         {"project", nombreProyecto},
@@ -254,20 +254,20 @@ ResultadoComando escenaObjetoGetGlobalTransform(const nlohmann::json& argumentos
         {"project", nombreProyecto},
         {"id", id},
         {"position", {
-            globalTransform->arrTranslatef[0],
-            globalTransform->arrTranslatef[1],
-            globalTransform->arrTranslatef[2]
+            globalTransform->getTranslatef()[0],
+            globalTransform->getTranslatef()[1],
+            globalTransform->getTranslatef()[2]
         }},
         {"rotation", {
-            globalTransform->arrRotatef[0],
-            globalTransform->arrRotatef[1],
-            globalTransform->arrRotatef[2],
-            globalTransform->arrRotatef[3]
+            globalTransform->getRotatef()[0],
+            globalTransform->getRotatef()[1],
+            globalTransform->getRotatef()[2],
+            globalTransform->getRotatef()[3]
         }},
         {"scale", {
-            globalTransform->arrScalef[0],
-            globalTransform->arrScalef[1],
-            globalTransform->arrScalef[2]
+            globalTransform->getScalef()[0],
+            globalTransform->getScalef()[1],
+            globalTransform->getScalef()[2]
         }}
     });
 }
