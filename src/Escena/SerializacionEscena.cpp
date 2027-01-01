@@ -149,9 +149,9 @@ nlohmann::json componenteJson(Component* comp) {
     result["typeName"] = nombreDeClase(typeid(*comp));
 
     if (auto* transform = dynamic_cast<Transform*>(comp)) {
-        float* pos = transform->getTranslatef();
-        float* rot = transform->getRotatef();
-        float* scale = transform->getScalef();
+        const float* pos = transform->getTranslatef();
+        const float* rot = transform->getRotatef();
+        const float* scale = transform->getScalef();
         result["position"] = {pos[0], pos[1], pos[2]};
         result["rotation"] = {rot[0], rot[1], rot[2], rot[3]};
         result["scale"] = {scale[0], scale[1], scale[2]};
@@ -332,9 +332,9 @@ nlohmann::json gameObjectJson(GameObject* obj) {
 
     // Transform local del objeto.
     if (auto* transform = obj->getComponent<Transform>()) {
-        float* pos = transform->getTranslatef();
-        float* rot = transform->getRotatef();
-        float* scale = transform->getScalef();
+        const float* pos = transform->getTranslatef();
+        const float* rot = transform->getRotatef();
+        const float* scale = transform->getScalef();
         result["transform"] = {
             {"position", {pos[0], pos[1], pos[2]}},
             {"rotation", {rot[0], rot[1], rot[2], rot[3]}},
